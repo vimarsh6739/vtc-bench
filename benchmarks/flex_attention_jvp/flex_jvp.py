@@ -38,7 +38,12 @@ def emitted_kernel(q, k, v, score_mod=None, tile=None):
     with patch.object(op, "run", wraps=op.run) as capture:
         module.call([q, k, v])
     args = capture.call_args.args
-    names = op.fn.arg_names
+    # Inductor's worker strips the Python function when pickling the compiled
+    # launcher. VTC needs the emitted JIT function to compile a new derivative.
+    fn = op.fn
+    if fn.fn is None:
+        fn = op._reload_kernel().fn
+    names = fn.arg_names
     if names != [
         "arg_Q",
         "arg_K",
@@ -58,7 +63,7 @@ def emitted_kernel(q, k, v, score_mod=None, tile=None):
     # Optional full-block pointers are unused for a dense mask. Give Triton's direct
     # JIT binder a typed, non-null pointer when Inductor supplied an empty sentinel.
     extra = [a if a.numel() else a.new_empty((1,)) for a in args[3:9]]
-    return CapturedForward(op.fn, tuple(args[-3:]), config, extra, args[9])
+    return CapturedForward(fn, tuple(args[-3:]), config, extra, args[9])
 
 
 def make_jvp(kernel, primals, tangents):

@@ -45,6 +45,10 @@ def use_delta_rule(blocks, method):
             return forward_ad.make_dual(value, derivative[0]), None
 
     with ExitStack() as patches:
+        if method == "native":
+            # Transformers builds its recurrent state with torch.zeros(...).to(value).
+            # Allocate it on the model device so CUDA capture has no host copies.
+            patches.enter_context(torch.device(next(blocks[0].parameters()).device))
         for block in blocks:
             patches.enter_context(patch.object(block, "chunk_gated_delta_rule", fn))
         yield

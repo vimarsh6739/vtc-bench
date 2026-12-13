@@ -9,7 +9,8 @@ hf download Qwen/Qwen3.5-0.8B --revision 2fc06364715b967f1860aea9cf38778875588b1
 cd benchmarks/qwen_gdn_sensitivity
 python benchmark.py /tmp/qwen35-weights /tmp/qwen-gdn-results --cuda-graphs
 python plot.py /tmp/qwen-gdn-results /tmp/qwen-gdn-results/summary.png
-# Optional whole-graph Inductor control, with its own output directory
+# Measure the native recurrence and the full-graph Inductor control separately
+python benchmark.py /tmp/qwen35-weights /tmp/qwen-gdn-native --native-only --cuda-graphs
 python benchmark.py /tmp/qwen35-weights /tmp/qwen-gdn-inductor --compile-native --cuda-graphs
 ```
 
