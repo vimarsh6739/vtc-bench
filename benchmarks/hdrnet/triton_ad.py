@@ -3,7 +3,7 @@
 import torch
 import triton
 import triton.language as tl
-from vtc import Const, Duplicated, autodiff
+import vtc
 
 
 @triton.jit
@@ -48,39 +48,34 @@ def _slice(Grid, Guide, Image, Output, H: tl.constexpr, W: tl.constexpr,
     tl.store(Output + rgb, result, active)
 
 
-class _Bilateral(torch.autograd.Function):
-    @staticmethod
-    def forward(ctx, grid, guide, image):
-        n, gh, gw, depth, cout, cin = grid.shape
-        _, h, w = guide.shape
-        if (cout, cin) != (3, 4) or guide.shape != (n, h, w) or image.shape != (n, h, w, 3):
-            raise ValueError("expected a 3-by-4 affine grid, scalar guide and RGB image")
-        if not grid.is_cuda or min(n, gh, gw, depth, h, w) <= 0:
-            raise ValueError("expected nonempty CUDA tensors")
-        if any(t.dtype != torch.float32 or not t.is_contiguous() or t.device != grid.device
-               for t in (grid, guide, image)):
-            raise ValueError("expected contiguous FP32 tensors on one GPU")
-        if max(grid.numel(), image.numel()) > 2**31 - 1:
-            raise ValueError("grid and image must fit signed 32-bit indexing")
-        block = 32
-        ctx.launch = (triton.cdiv(h * w, block), n)
-        ctx.options = dict(H=h, W=w, GH=gh, GW=gw, D=depth, BLOCK=block, num_warps=4)
-        output = torch.empty_like(image)
-        _slice[ctx.launch](grid, guide, image, output, **ctx.options)
-        ctx.save_for_backward(grid, guide, image)
-        return output
-
-    @staticmethod
-    def backward(ctx, dy):
-        grid, guide, image = ctx.saved_tensors
-        dg, dh = torch.zeros_like(grid), torch.zeros_like(guide)
-        di = torch.zeros_like(image) if ctx.needs_input_grad[2] else None
-        scratch = torch.empty_like(image)
-        autodiff(_slice)[ctx.launch](Duplicated(grid, dg), Duplicated(guide, dh),
-                                    Const(image) if di is None else Duplicated(image, di),
-                                    Duplicated(scratch, dy.contiguous().clone()),
-                                    **ctx.options)
-        return dg, dh, di
+BLOCK = 32
 
 
-slice_apply = _Bilateral.apply
+def _grid(grid, guide, image):
+    n, h, w = guide.shape
+    return triton.cdiv(h * w, BLOCK), n
+
+
+def _slice_args(inputs, outputs, dinputs, doutputs):
+    grid, guide, image = inputs
+    # The operator check differentiates RGB too. Training uses fixed photos.
+    rgb = vtc.Duplicated(image, dinputs[2]) if image.requires_grad else vtc.Const(image)
+    return (vtc.Duplicated(grid, dinputs[0]), vtc.Duplicated(guide, dinputs[1]), rgb,
+            vtc.Duplicated(outputs[0], doutputs[0]), *guide.shape[1:], *grid.shape[1:4], BLOCK)
+
+
+@vtc.torch.autograd(grid=_grid, vjp=(vtc.autodiff(_slice), _slice_args))
+def slice_apply(grid, guide, image):
+    n, gh, gw, depth, cout, cin = grid.shape
+    _, h, w = guide.shape
+    if (cout, cin) != (3, 4) or guide.shape != (n, h, w) or image.shape != (n, h, w, 3):
+        raise ValueError("expected a 3-by-4 affine grid, scalar guide and RGB image")
+    if not grid.is_cuda or min(n, gh, gw, depth, h, w) <= 0:
+        raise ValueError("expected nonempty CUDA tensors")
+    if any(t.dtype != torch.float32 for t in (grid, guide, image)):
+        raise ValueError("expected FP32 tensors")
+    if max(grid.numel(), image.numel()) > 2**31 - 1:
+        raise ValueError("grid and image must fit signed 32-bit indexing")
+    output = torch.empty_like(image)
+    _slice[_grid(grid, guide, image)](grid, guide, image, output, h, w, gh, gw, depth, BLOCK)
+    return output

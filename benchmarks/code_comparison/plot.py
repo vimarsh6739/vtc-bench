@@ -48,7 +48,7 @@ EXAMPLES = [
     Example("groupnorm", "One GroupNorm forward, two backward implementations",
             "Liger benchmark shape  ·  4,096 channels × 512 positions  ·  four channels per group  ·  BF16",
             "common.py", "manual.py",
-            "Both versions share the forward kernel and PyTorch autograd wrapper. Every additional line appears below.",
+            "Both versions share the forward kernel and launcher. Each version’s PyTorch integration appears below.",
             (("timings.csv", "Forward + backward", None),), (2, 8), "batch",
             "The hand-tiled backward reuses saved statistics. The generated pointer pullback recomputes them. Upstream Liger supports additional shapes."),
     Example("adamw", "Forward and reverse AD for one AdamW update",

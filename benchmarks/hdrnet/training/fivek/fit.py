@@ -5,13 +5,13 @@ import csv
 import json
 import random
 import time
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 import torch
 import triton
 from PIL import Image
-from vtc._autodiff import _enzyme_version
 
 from training.fit import Job, check_step, difference, write_csv
 
@@ -124,7 +124,7 @@ def main():
     write_csv(args.output / "fit_checks.csv", ("trial", "seed", "method", "update_relative_l2", "update_max_abs",
               "max_test_psnr_difference_db", "within_tolerance"), fit_checks)
     metadata = {"torch": torch.__version__, "cuda": torch.version.cuda, "gpu": torch.cuda.get_device_name(),
-                "triton": triton.__version__, "enzyme": _enzyme_version(),
+                "triton": triton.__version__, "enzyme": version("enzyme-ad"),
                 "short_edge": args.short_edge, "epochs": args.epochs, "rounds": args.rounds, "lr": 1e-4,
                 "initial_head": "checkpoint", "repeat_reference": args.repeat_reference}
     (args.output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")

@@ -12,30 +12,52 @@ from unittest.mock import patch
 import torch
 import triton
 from liger_kernel.ops import swiglu
-from vtc import Const, Duplicated, autodiff
+import vtc
 
 
-def combined_backward(a, b, seed, scale):
-    rows, width = a.shape
-    if swiglu._should_tile(width):
-        kernel = swiglu._swiglu_forward_kernel_tiled
-        block, warps = swiglu._swiglu_tile_settings(width)
-        grid = (rows, triton.cdiv(width, block))
-    else:
-        kernel = swiglu._swiglu_forward_kernel
-        block, warps = swiglu.calculate_settings(width)
-        grid = (rows,)
-    da, db = torch.zeros_like(a), torch.zeros_like(b)
-    autodiff(kernel)[grid](
-        Duplicated(a, da), Duplicated(b, db),
-        Duplicated(torch.empty_like(a), seed.clone(memory_format=torch.contiguous_format)),
-        Const(a.stride(0)), Const(scale), width, BLOCK_SIZE=block, num_warps=warps,
-    )
-    return da, db
+def bind_swiglu(*, tiled):
+    """Bind a Liger kernel and its own launch settings to the dense PyTorch operation."""
+    settings = swiglu._swiglu_tile_settings if tiled else swiglu.calculate_settings
+
+    def kernel():
+        # Dynamo needs the Triton function to be reachable as a module attribute.
+        return swiglu._swiglu_forward_kernel_tiled if tiled else swiglu._swiglu_forward_kernel
+
+    def grid(a, b, scale):
+        width = a.shape[-1]
+        rows = a.numel() // width
+        return (rows, triton.cdiv(width, settings(width)[0])) if tiled else (rows,)
+
+    def args(inputs, outputs, dinputs, doutputs):
+        a, b, scale = inputs
+        width = a.shape[-1]
+        return (vtc.Duplicated(a, dinputs[0]), vtc.Duplicated(b, dinputs[1]),
+                vtc.Duplicated(outputs[0], doutputs[0]), width, scale, width, settings(width)[0])
+
+    schedule = triton.heuristics({"num_warps": lambda meta: settings(meta["n_cols"])[1]})
+
+    @vtc.torch.autograd(grid=grid, vjp=(schedule(vtc.autodiff(kernel())), args))
+    def apply(a, b, scale):
+        width = a.shape[-1]
+        block, warps = settings(width)
+        out = torch.empty_like(a)
+        kernel()[grid(a, b, scale)](a, b, out, width, scale, width, block, num_warps=warps)
+        return out
+
+    return apply
 
 
-class GeneratedSwiGLU(torch.autograd.Function):
-    """Reuse Liger's dense forward and dispatch the requested generated backward."""
+row_swiglu = bind_swiglu(tiled=False)
+tiled_swiglu = bind_swiglu(tiled=True)
+
+
+def combined_swiglu(a, b, scale):
+    apply = tiled_swiglu if swiglu._should_tile(a.shape[-1]) else row_swiglu
+    return apply(a.contiguous(), b.contiguous(), float(scale))
+
+
+class WritebackSwiGLU(torch.autograd.Function):
+    """The writeback ablations control gradient allocation and input donation."""
 
     @staticmethod
     def forward(ctx, a, b, scale, mode):
@@ -45,16 +67,15 @@ class GeneratedSwiGLU(torch.autograd.Function):
     @staticmethod
     def backward(ctx, seed):
         a, b = ctx.saved_tensors
-        if ctx.mode == "generated":
-            da, db = combined_backward(a, b, seed, ctx.gate_multiplier)
-        else:
-            from liger_writeback import backward
-            da, db = backward(a, b, seed, ctx.gate_multiplier, ctx.mode)
+        from liger_writeback import backward
+        da, db = backward(a, b, seed, ctx.gate_multiplier, ctx.mode)
         return da.view_as(seed), db.view_as(seed), None, None
 
 
 def generated_swiglu(mode):
-    return lambda a, b, scale: GeneratedSwiGLU.apply(a, b, scale, mode)
+    if mode == "generated":
+        return combined_swiglu
+    return lambda a, b, scale: WritebackSwiGLU.apply(a, b, scale, mode)
 
 
 def evaluate(fn, a, b, seed, scale):

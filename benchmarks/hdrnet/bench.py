@@ -110,10 +110,6 @@ def get_methods(names):
         if name == "torch":
             result[name] = torch_slice
         elif name == "compiled":
-            # Select the visible NVIDIA device for Inductor's Triton helpers.
-            from triton.backends.nvidia.driver import CudaDriver
-            from triton.runtime import driver
-            driver.set_active(CudaDriver())
             result[name] = torch.compile(torch_slice, fullgraph=True, dynamic=False)
         else:
             result[name] = importlib.import_module(modules.get(name, name)).slice_apply
@@ -138,7 +134,8 @@ def record_environment(args):
             inputs[height] = sha256(args.trained_inputs / f"{height}.npz")
     config = {"gpu": device.name, "gpu_uuid": str(device.uuid), "torch": torch.__version__,
               "cuda": torch.version.cuda, "triton": triton.__version__,
-              "frontend_sha256": sha256(vtc._autodiff.__file__), "enzyme_sha256": sha256(enzyme_call.__file__), "input_sha256": inputs,
+              "frontend_sha256": sha256(vtc._autodiff.__file__), "vtc_torch_sha256": sha256(vtc.torch.__file__),
+              "enzyme_sha256": sha256(enzyme_call.__file__), "input_sha256": inputs,
               "methods": args.methods, "seeds": args.seeds, "sizes": args.sizes, "batch": args.batch,
               "grid": args.grid, "rounds": args.rounds}
     # Installed wheels may have no Git checkout.

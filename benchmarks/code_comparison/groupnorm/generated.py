@@ -1,18 +1,16 @@
-import torch
-from vtc import Const, Duplicated, autodiff
+import vtc
 
-from common import GroupNorm, forward_kernel
-
-
-def pullback(ctx, x, w, b, stats, dy, dw, db):
-    dx = torch.zeros_like(x)
-    y = torch.empty_like(x)
-    autodiff(forward_kernel)[ctx.grid](
-        Duplicated(x, dx), Duplicated(w, dw), Duplicated(b, db),
-        Duplicated(y, dy.clone()), Const(x), EPS=ctx.eps, KEEP_STATS=False, **ctx.opts,
-    )
-    return dx
+from common import forward, forward_kernel, grid, shape
 
 
+def bind_args(inputs, outputs, dinputs, doutputs):
+    x, w, b, groups, eps = inputs
+    return (vtc.Duplicated(x, dinputs[0]), vtc.Duplicated(w, dinputs[1]),
+            vtc.Duplicated(b, dinputs[2]), vtc.Duplicated(outputs[0], doutputs[0]),
+            None, *shape(x, groups), eps, False)
+
+
+@vtc.torch.autograd(grid=grid, vjp=(vtc.autodiff(forward_kernel), bind_args))
 def groupnorm(x, w, b, groups, eps):
-    return GroupNorm.apply(x, w, b, groups, eps, pullback, False)
+    y, _ = forward(x, w, b, groups, eps, keep_stats=False)
+    return y

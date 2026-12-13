@@ -4,7 +4,7 @@ import torch
 import triton
 import triton.language as tl
 from liger_kernel.transformers.group_norm import LigerGroupNorm
-from vtc import Duplicated, autodiff
+import vtc
 
 
 @triton.jit
@@ -30,38 +30,50 @@ def group_primal(X, W, B, Y, GROUPS: tl.constexpr, K: tl.constexpr, H: tl.conste
     tl.store(Y + offset, normalized_affine(x, w, b, K * H, EPS), valid)
 
 
-class TiledGroupNorm(torch.autograd.Function):
+def group_grid(x, weight, bias, groups, eps):
+    return (x.shape[0] * groups,)
+
+
+def group_shape(x, groups):
+    k, h = x.shape[1] // groups, x.shape[2]
+    return groups, k, h, triton.next_power_of_2(k), triton.next_power_of_2(h)
+
+
+def group_forward(x, weight, bias, groups, eps):
+    y = torch.empty_like(x)
+    grid = group_grid(x, weight, bias, groups, eps)
+    group_primal[grid](x, weight, bias, y, *group_shape(x, groups), eps)
+    return y
+
+
+def group_args(inputs, outputs, dinputs, doutputs):
+    x, weight, bias, groups, eps = inputs
+    return (vtc.Duplicated(x, dinputs[0]), vtc.Duplicated(weight, dinputs[1]), vtc.Duplicated(bias, dinputs[2]),
+            vtc.Duplicated(outputs[0], doutputs[0]), *group_shape(x, groups), eps)
+
+
+pointer_groupnorm = vtc.torch.autograd(group_forward, grid=group_grid, vjp=(vtc.autodiff(group_primal), group_args))
+
+
+class ValueGroupNorm(torch.autograd.Function):
+    """The tile-value ablation writes dx directly and only accumulates dw and db."""
+
     @staticmethod
-    def forward(ctx, x, weight, bias, groups, eps, value_vjp):
-        batch, channels, spatial = x.shape
-        k = channels // groups
-        ctx.grid = (batch * groups,)
-        ctx.opts = dict(GROUPS=groups, K=k, H=spatial, CK=triton.next_power_of_2(k),
-                        SH=triton.next_power_of_2(spatial))
-        ctx.eps, ctx.value_vjp = eps, value_vjp
-        y = torch.empty_like(x)
-        group_primal[ctx.grid](x, weight, bias, y, EPS=eps, **ctx.opts)
+    def forward(ctx, x, weight, bias, groups, eps):
+        ctx.groups, ctx.eps = groups, eps
         ctx.save_for_backward(x, weight, bias)
-        return y
+        return group_forward(x, weight, bias, groups, eps)
 
     @staticmethod
     def backward(ctx, dy):
-        x, weight, bias = ctx.saved_tensors
-        dy = dy.contiguous()
-        dw, db = torch.zeros_like(weight), torch.zeros_like(bias)
-        if ctx.value_vjp:
-            from groupnorm_values import value_kernel
+        from groupnorm_values import value_kernel
 
-            dx = torch.empty_like(x)
-            opts = ctx.opts
-            kernel = value_kernel(group_primal, x.dtype, opts["GROUPS"], opts["K"], opts["H"], ctx.eps, x.device.index)
-            kernel[ctx.grid + (1, 1)](x, weight, bias, dy, dx, dw, db)
-        else:
-            dx = torch.zeros_like(x)
-            autodiff(group_primal)[ctx.grid](
-                Duplicated(x, dx), Duplicated(weight, dw), Duplicated(bias, db),
-                Duplicated(torch.empty_like(x), dy.clone()), EPS=ctx.eps, **ctx.opts)
-        return dx, dw, db, None, None, None
+        x, weight, bias = ctx.saved_tensors
+        dx, dw, db = torch.empty_like(x), torch.zeros_like(weight), torch.zeros_like(bias)
+        k, h = x.shape[1] // ctx.groups, x.shape[2]
+        kernel = value_kernel(group_primal, x.dtype, ctx.groups, k, h, ctx.eps, x.device.index)
+        kernel[(x.shape[0] * ctx.groups, 1, 1)](x, weight, bias, dy.contiguous(), dx, dw, db)
+        return dx, dw, db, None, None
 
 
 class ADGroupNorm(LigerGroupNorm):
@@ -73,8 +85,8 @@ class ADGroupNorm(LigerGroupNorm):
         if x.ndim < 3 or x.shape[1] != self.num_channels:
             raise ValueError("expected (batch, num_channels, spatial...)")
         tile = x.contiguous().reshape(x.shape[0], x.shape[1], -1)
-        return TiledGroupNorm.apply(tile, self.weight, self.bias, self.num_groups,
-                                   self.variance_epsilon, self.value_vjp).reshape_as(x)
+        apply = ValueGroupNorm.apply if self.value_vjp else pointer_groupnorm
+        return apply(tile, self.weight, self.bias, self.num_groups, self.variance_epsilon).reshape_as(x)
 
 
 if __name__ == "__main__":

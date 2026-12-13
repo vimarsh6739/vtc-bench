@@ -9,4 +9,4 @@ curl -fL https://raw.githubusercontent.com/google/hdrnet/e9a5bf59a232ee7562d02a6
 python bench.py /tmp/hdrnet-input.png /tmp/hdrnet-run
 ```
 
-[Original checkpoint and activation extraction](pretrained/README.md) · [Optional published CUDA baseline](cuda/README.md) · [Expert C retouching workload](training/fivek/README.md) · [Original measurements and figures](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/hdrnet)
+[Original checkpoint and activation extraction](pretrained/README.md) · [Published CUDA baseline](cuda/README.md) · [Expert C retouching workload](training/fivek/README.md) · [Original measurements and figures](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/hdrnet)

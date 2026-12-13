@@ -1,8 +1,9 @@
 """Check the memory contract and measure live allocations during backward."""
 
+import argparse
 import csv
 from pathlib import Path
-import argparse
+import sys
 
 import torch
 from liger_kernel.ops import swiglu
@@ -81,6 +82,9 @@ def sigmoid_tail(stream):
         b = torch.ones_like(a).requires_grad_()
         c = fn(a, b, 1.0)
         da, db = torch.autograd.grad(c, (a, b), torch.ones_like(c))
+        bad = x[~(torch.isfinite(da) & torch.isfinite(db))]
+        if bad.numel():
+            print(f"Sigmoid tail diagnostic: {mode} has nonfinite gradients at {bad.tolist()}", file=sys.stderr)
         for val, g1, r1, g2, r2 in zip(values, da.flatten().tolist(), ref_a.flatten().tolist(),
                                         db.flatten().tolist(), ref_b.flatten().tolist()):
             writer.writerow([mode, val, g1, r1, g2, r2])

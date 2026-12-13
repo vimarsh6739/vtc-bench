@@ -2,7 +2,7 @@ import torch
 import triton
 import triton.language as tl
 
-from common import GroupNorm, group_indices
+from common import forward, grid, group_indices, shape
 
 
 @triton.jit
@@ -26,11 +26,21 @@ def backward_kernel(X, W, Stats, DY, DX, DW, DB, GROUPS: tl.constexpr, K: tl.con
     tl.atomic_add(DB + ci, db, active, sem="relaxed")
 
 
-def pullback(ctx, x, w, b, stats, dy, dw, db):
-    dx = torch.empty_like(x)
-    backward_kernel[ctx.grid](x, w, stats, dy, dx, dw, db, **ctx.opts)
-    return dx
+class GroupNorm(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, w, b, groups, eps):
+        y, stats = forward(x, w, b, groups, eps, keep_stats=True)
+        ctx.grid = grid(x, w, b, groups, eps)
+        ctx.shape = shape(x, groups)
+        ctx.save_for_backward(x, w, stats)
+        return y
+
+    @staticmethod
+    def backward(ctx, dy):
+        x, w, stats = ctx.saved_tensors
+        dx, dw, db = torch.empty_like(x), torch.zeros_like(w), torch.zeros_like(w)
+        backward_kernel[ctx.grid](x, w, stats, dy.contiguous(), dx, dw, db, *ctx.shape)
+        return dx, dw, db, None, None
 
 
-def groupnorm(x, w, b, groups, eps):
-    return GroupNorm.apply(x, w, b, groups, eps, pullback, True)
+groupnorm = GroupNorm.apply

@@ -6,6 +6,7 @@ import hashlib
 import json
 import random
 import time
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +14,6 @@ import torch
 import triton
 from PIL import Image
 from torch.nn import functional as F
-from vtc._autodiff import _enzyme_version
 
 from cuda_warp import slice_apply as cuda_slice
 from torch_impl import slice_apply as torch_slice
@@ -154,7 +154,7 @@ def main():
             "parameter_tensors": len(list(oracle.net.parameters())),
             "tensorflow_checks": tf_checks,
             "torch": torch.__version__, "cuda": torch.version.cuda,
-            "triton": triton.__version__, "enzyme": _enzyme_version(),
+            "triton": triton.__version__, "enzyme": version("enzyme-ad"),
             "gpu": torch.cuda.get_device_name(), "steps": args.steps,
             "rounds": args.rounds, "learning_rate": args.lr,
         }

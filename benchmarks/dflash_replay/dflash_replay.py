@@ -4,8 +4,8 @@ import torch
 import torch.nn.functional as F
 import triton
 import triton.language as tl
-from torch.library import custom_op, triton_op, wrap_triton
-from vtc import Const, Duplicated, autodiff
+import vtc
+
 
 @triton.jit
 def serve(q, k, v, out):
@@ -14,46 +14,28 @@ def serve(q, k, v, out):
     tl.store(out, tl.sum(weights * tl.load(v + i), 0))
 
 
-@triton_op("dflash_mwe::draft_logit", mutates_args=())
-def draft_logit(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    if q.shape != () or k.shape != (2,) or v.shape != (2,):
-        raise ValueError("expected a scalar query, two keys and two values")
+def query_args(inputs, outputs, dinputs, doutputs):
+    q, k, v = inputs
+    return (vtc.Duplicated(q, dinputs[0]), vtc.Const(k), vtc.Const(v),
+            vtc.Duplicated(outputs[0], doutputs[0]))
+
+
+one_warp = triton.heuristics({"num_warps": lambda _: 1})
+
+
+@vtc.torch.autograd(grid=(1,), vjp=(one_warp(vtc.autodiff(serve)), query_args))
+def _draft_logit(q, k, v):
     out = torch.empty_like(q)
-    wrap_triton(serve)[(1,)](q, k.contiguous(), v.contiguous(), out, num_warps=1)
+    serve[(1,)](q, k, v, out, num_warps=1)
     return out
 
 
-# The Enzyme launcher compiles TTIR at runtime. Expose it as one PyTorch operator.
-@custom_op("dflash_mwe::query_vjp", mutates_args=(), device_types="cuda")
-def query_vjp(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, seed: torch.Tensor) -> torch.Tensor:
-    dq = torch.zeros_like(q)
-    # Combined reverse writes its primal result and consumes its output seed.
-    output = torch.empty_like(q)
-    autodiff(serve)[(1,)](
-        Duplicated(q, dq), Const(k.contiguous()), Const(v.contiguous()),
-        Duplicated(output, seed.clone()), num_warps=1,
-    )
-    return dq
-
-
-@query_vjp.register_fake
-def _(q, k, v, seed):
-    return torch.empty_like(q)
-
-
-def setup_context(ctx, inputs, output):
-    q, k, v = inputs
+def draft_logit(q, k, v):
+    if q.shape != () or k.shape != (2,) or v.shape != (2,):
+        raise ValueError("expected a scalar query, two keys and two values")
     if k.requires_grad or v.requires_grad:
         raise ValueError("this example differentiates only the query; pass fixed K and V")
-    ctx.save_for_backward(q, k, v)
-
-
-def backward(ctx, grad_logit):
-    q, k, v = ctx.saved_tensors
-    return query_vjp(q, k, v, grad_logit), None, None
-
-
-draft_logit.register_autograd(backward, setup_context=setup_context)
+    return _draft_logit(q, k.contiguous(), v.contiguous())
 
 
 if __name__ == "__main__":
@@ -69,6 +51,10 @@ if __name__ == "__main__":
     torch.testing.assert_close(logit, replay)
     torch.testing.assert_close(q.grad, reference)
     torch.testing.assert_close(q.grad, torch.full_like(q, -0.8))
+
+    compiled = torch.compile(draft_logit, fullgraph=True)
+    loss = F.binary_cross_entropy_with_logits(compiled(q, k, v), teacher)
+    torch.testing.assert_close(torch.autograd.grad(loss, q)[0], reference)
 
     q_next = q.detach() - q.grad
     after = draft_logit(q_next, k, v)
