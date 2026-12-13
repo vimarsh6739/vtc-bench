@@ -2,6 +2,8 @@
 
 The training objective needs the directional derivative of its velocity predictor. Use [model.py](model.py) to run the authors' trained PyTorch inference port with its released rotary expression, a differentiable PyTorch rotation, and the [fused Triton JVP](kernels.py). A same-schedule hand JVP controls for implementation speed. The model-level checks evaluate three seeded latent/time directions and centered finite differences. [Original JAX training objective](https://github.com/Lyy-iiis/imeanflow/blob/bf60cd7cb653f6628e59d48034b333c5eba445e2/imf.py#L364-L384)
 
+The operator and eager model compare two ways of using the same derivative. `generated` launches a fused primal and JVP with `vtc.fwddiff`. `vtc_torch` binds a VJP and JVP with `vtc.torch.autograd`, so PyTorch runs the primal launcher and requests the tangent separately. Both use four warps and the same FP contraction setting. The operator checks the activation VJP against FP64 outside the timed region. The compiled model measures the fused pair directly because Dynamo cannot trace an autograd function with a custom JVP.
+
 Use CUDA PyTorch, VTC and a matching Enzyme-JAX extension. [Four-scalar dtype-view reproducer](https://github.com/vimarsh6739/triton/blob/b6493689730d174614c16a14a6be97ede816466d/benchmarks/meanflow_rope/quarter_turn.py).
 
 ```sh

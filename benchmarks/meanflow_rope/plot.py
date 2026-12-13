@@ -22,19 +22,20 @@ def main():
     model = load(args.results / "compiled-model.csv")
     fig, (left, right) = plt.subplots(1, 2, figsize=(8, 3.4), layout="constrained")
     batches = sorted({int(r["batch"]) for r in kernels})
-    colors = {"compiled": "#52677b", "hand": "#bd7444", "generated": "#117b6d"}
-    labels = {"compiled": "Compiled PyTorch", "hand": "Handwritten Triton", "generated": "Triton AD"}
+    colors = {"compiled": "#52677b", "hand": "#bd7444", "generated": "#117b6d", "vtc_torch": "#745193"}
+    labels = {"compiled": "Compiled PyTorch", "hand": "Handwritten Triton",
+              "generated": "VTC fused JVP", "vtc_torch": "VTC via PyTorch"}
     for i, method in enumerate(colors):
         values = [median(float(r["us"]) for r in kernels if r["method"] == method and int(r["batch"]) == b)
                   for b in batches]
-        left.bar([j + .24 * (i - 1) for j in range(len(batches))], values, width=.23,
+        left.bar([j + .2 * (i - 1.5) for j in range(len(batches))], values, width=.19,
                  color=colors[method], label=labels[method])
     left.set_xticks(range(len(batches)), batches)
     left.set_xlabel("Images per batch")
     left.set_ylabel("GPU time (µs, log scale)")
     left.set_yscale("log")
     left.set_title("One normalized rotary JVP")
-    left.legend(frameon=False, fontsize=8)
+    left.legend(frameon=False, fontsize=8, ncols=2, loc="lower center", bbox_to_anchor=(.5, 1.1))
     for i, (key, color) in enumerate([("native", colors["compiled"]),
                                               ("generated", colors["generated"])]):
         times = [float(r["ms"]) for r in model if r["method"] == key]

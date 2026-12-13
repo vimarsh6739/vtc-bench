@@ -3,7 +3,7 @@
 import torch
 import triton
 import triton.language as tl
-from vtc import Const, Duplicated, fwddiff
+import vtc
 
 
 @triton.jit
@@ -55,10 +55,47 @@ def _hand(X, DX, W, F, Y, DY, N: tl.constexpr, T: tl.constexpr, H: tl.constexpr,
     tl.store(DY + off + 1, d1, mask)
 
 
-_forward = fwddiff(_apply)
+_forward = vtc.fwddiff(_apply)
+ROWS = 8
 
 
-def generated(x, dx, w, freq, *, hand=False, rows=8):
+def _grid(x, w, freq):
+    return (triton.cdiv(x.numel() // x.shape[-1], ROWS),)
+
+
+def _args(inputs, outputs, dinputs, doutputs):
+    x, w, freq = inputs
+    batch, tokens, heads, width = x.shape
+    return (vtc.Duplicated(x, dinputs[0]), vtc.Const(w), vtc.Const(freq),
+            vtc.Duplicated(outputs[0], doutputs[0]), batch * tokens * heads, tokens, heads, width, ROWS)
+
+
+# Keep the same FP contraction setting for the direct and PyTorch launches.
+_schedule = triton.heuristics({"num_warps": lambda _: 4, "enable_fp_fusion": lambda _: False})
+
+
+@vtc.torch.autograd(grid=_grid, vjp=(_schedule(vtc.autodiff(_apply)), _args),
+                    jvp=(_schedule(_forward), _args))
+def normalize_rotate(x, w, freq):
+    """Differentiate the activations with the norm weight and frequencies fixed."""
+    batch, tokens, heads, width = x.shape
+    if w.requires_grad or freq.requires_grad:
+        raise ValueError("iMF uses fixed norm weights and rotary frequencies")
+    if w.shape != (width,) or freq.shape != (tokens, width // 2, 2) or width < 2 or width & (width - 1):
+        raise ValueError("expected one weight per channel and one rotation per token and channel pair")
+    if x.dtype != torch.float32 or w.dtype != x.dtype or freq.dtype != x.dtype:
+        raise ValueError("expected FP32 tensors")
+    y = torch.empty_like(x)
+    _apply[_grid(x, w, freq)](x, w, freq, y, batch * tokens * heads, tokens, heads, width, ROWS,
+                              num_warps=4, enable_fp_fusion=False)
+    return y
+
+
+def vtc_pair(x, dx, w, freq):
+    return torch.func.jvp(lambda p: normalize_rotate(p, w, freq), (x,), (dx,))
+
+
+def generated(x, dx, w, freq, *, hand=False, rows=ROWS):
     batch, tokens, heads, width = x.shape
     assert x.dtype == dx.dtype == w.dtype == freq.dtype == torch.float32
     assert x.is_contiguous() and dx.is_contiguous() and w.is_contiguous() and freq.is_contiguous()
@@ -71,7 +108,8 @@ def generated(x, dx, w, freq, *, hand=False, rows=8):
     if hand:
         _hand[grid](x, dx, w, freq, y, dy, **options)
     else:
-        _forward[grid](Duplicated(x, dx), Const(w), Const(freq), Duplicated(y, dy), **options)
+        _forward[grid](vtc.Duplicated(x, dx), vtc.Const(w), vtc.Const(freq),
+                       vtc.Duplicated(y, dy), **options)
     return y, dy
 
 

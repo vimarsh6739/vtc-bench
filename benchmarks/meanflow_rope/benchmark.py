@@ -9,7 +9,7 @@ import statistics
 
 import torch
 
-from kernels import generated, torch_pair
+from kernels import generated, normalize_rotate, torch_apply, torch_pair, vtc_pair
 
 
 def capture(fn, args, repeats):
@@ -44,7 +44,8 @@ def main():
     args.output.mkdir(exist_ok=True, parents=True)
     torch.manual_seed(19)
     compiled = torch.compile(torch_pair, fullgraph=True)
-    variants = {"eager": torch_pair, "compiled": compiled, "hand": partial(generated, hand=True), "generated": generated}
+    variants = {"eager": torch_pair, "compiled": compiled, "hand": partial(generated, hand=True),
+                "generated": generated, "vtc_torch": vtc_pair}
     with (args.output / "kernel.csv").open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["batch", "tokens", "heads", "width", "method", "round", "us", "primal_relative", "jvp_relative"])
@@ -59,6 +60,10 @@ def main():
             freq = torch.stack((phases.cos(), phases.sin()), dim=-1)
             vals = (x, dx, w, freq)
             refs = torch_pair(*(a.double() for a in vals))
+            # Test the paired backward rule separately from the timed JVP.
+            _, vjp = torch.func.vjp(lambda p: normalize_rotate(p, w, freq), x)
+            _, oracle = torch.func.vjp(lambda p: torch_apply(p, w.double(), freq.double()), x.double())
+            torch.testing.assert_close(vjp(dx)[0], oracle(dx.double())[0].float(), atol=1e-5, rtol=1e-5)
             clocks, errors = {}, {}
             for name, fn in variants.items():
                 observed = fn(*vals)

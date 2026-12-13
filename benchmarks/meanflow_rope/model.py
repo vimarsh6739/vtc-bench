@@ -15,7 +15,7 @@ from unittest.mock import patch
 import torch
 from torch.autograd import forward_ad
 
-from kernels import generated
+from kernels import generated, normalize_rotate
 
 
 SOURCE = "04687983e821b3ad01f54f03dc44194a33c20c54"
@@ -35,18 +35,20 @@ def use_method(method, model, module):
     with ExitStack() as stack:
         if method == "corrected":
             stack.enter_context(patch.object(module, "apply_rotary_pos_emb", safe_rotation))
-        elif method in ("generated", "hand"):
+        elif method in ("generated", "hand", "vtc_torch"):
             freq = torch.view_as_real(model.net.rope_freqs)
             inner = partial(generated, hand=method == "hand")
 
-            def normalize_rotate(x, *, weight):
+            def apply_norm(x, *, weight):
+                if method == "vtc_torch":
+                    return normalize_rotate(x, weight, freq)
                 primal, tangent = forward_ad.unpack_dual(x)
                 y, dy = inner(primal, tangent, weight, freq)
                 return forward_ad.make_dual(y, dy)
 
             for block in [*model.net.shared_blocks, *model.net.u_heads]:
                 for norm in (block.attn.q_norm, block.attn.k_norm):
-                    stack.enter_context(patch.object(norm, "forward", partial(normalize_rotate, weight=norm.weight)))
+                    stack.enter_context(patch.object(norm, "forward", partial(apply_norm, weight=norm.weight)))
             stack.enter_context(patch.object(module, "apply_rotary_pos_emb", lambda x, unused_freq: x))
         elif method != "released":
             raise ValueError(method)
@@ -96,7 +98,7 @@ def main():
     model, imfDiT = load_model(args.upstream, args.checkpoint, args.device)
     methods = ["released", "corrected"]
     if args.device == "cuda":
-        methods += ["hand", "generated"]
+        methods += ["hand", "generated", "vtc_torch"]
     sync = torch.cuda.synchronize if args.device == "cuda" else lambda: None
     args.output.mkdir(exist_ok=True, parents=True)
     with (args.output / "model.csv").open("w", newline="") as stream:
