@@ -1,8 +1,8 @@
 # GradBench LogSumExp
 
-[tool.py](tool.py) gives GradBench the primal and a Triton-generated gradient of its FP64 LogSumExp workload. Every 256 elements reduce to one value. The reverse traverses those same reduction levels with `autodiff(tile_lse)`. GradBench supplies the input grid, C++ reference, timing loop and JSON-lines validator. The optional transcript check validates every gradient coordinate and the stress test covers ties and extreme inputs. [Upstream evaluation](https://github.com/gradbench/gradbench/tree/cae45ece6c40f861cf0fa15828673fd5e92ecd28/evals/lse)
+[tool.py](tool.py) gives GradBench the primal and a Triton-generated gradient of its FP64 LogSumExp workload. Every 256 elements reduce to one value. The reverse traverses those same reduction levels with `autodiff(tile_lse)`. GradBench supplies the input grid, C++ reference, timing loop and JSON-lines validator. Check for 20 validated evaluations across ten sizes. The summarizer checks every gradient coordinate and rejects empty transcripts and unpaired results. The stress test covers ties and extreme inputs. [Upstream evaluation](https://github.com/gradbench/gradbench/tree/cae45ece6c40f861cf0fa15828673fd5e92ecd28/evals/lse)
 
-Use CUDA PyTorch, VTC and its matching Enzyme-JAX extension, plus the pinned GradBench checkout with its Python dependencies, Cargo and a C++ compiler.
+Use CUDA PyTorch, VTC and its matching Enzyme-JAX extension, plus the pinned GradBench checkout with NumPy and Pydantic 2, Cargo and a C++ compiler.
 
 ```sh
 # From the vtc-bench repository root

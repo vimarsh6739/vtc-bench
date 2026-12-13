@@ -1,6 +1,7 @@
 """Check GradBench's JSONL transcript against the FP64 softmax gradient."""
 
 import argparse
+from collections import Counter
 import csv
 import json
 import math
@@ -11,6 +12,7 @@ import sys
 def summarize(stream):
     requests = {}
     measurements = {}
+    completed = Counter()
     for line in stream:
         event = json.loads(line)
         if "message" in event:
@@ -21,6 +23,7 @@ def summarize(stream):
                 row = measurements.pop(message["of"])
                 if not message["valid"]:
                     raise ValueError(f"GradBench rejected {row}")
+                completed[row[:2]] += 1
                 yield row
             continue
         response = event["response"]
@@ -48,7 +51,9 @@ def summarize(stream):
             raise ValueError((request["function"], len(x), error, mass_error))
         ns = [v["nanoseconds"] for v in response["timings"] if v["name"] == "evaluate"]
         measurements[response["id"]] = (len(x), request["function"], True, error, mass_error, statistics.median(ns))
-    if requests or measurements:
+    if not completed:
+        raise ValueError("GradBench did not validate any evaluations")
+    if requests or measurements or any(completed[n, "primal"] != completed[n, "gradient"] for n, _ in completed):
         raise ValueError("incomplete GradBench transcript")
 
 
