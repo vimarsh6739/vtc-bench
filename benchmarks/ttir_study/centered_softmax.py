@@ -1,15 +1,16 @@
 """Build the softmax derivative on a tensor, then pass its centered seed."""
 
-import subprocess
 from pathlib import Path
 from string import Template
 
 from vtc._autodiff import _find_tt_func
 
+from ttir_passes import run_passes
+
 TEMPLATES = Path(__file__).with_name("centered")
 
 
-def compile_tensor_derivative(opt, cols, mode, schedule, directory):
+def compile_tensor_derivative(cols, mode, schedule, directory):
     """Emit and inline a typed call to Enzyme's generated function."""
     tile = 1 << (cols - 1).bit_length()
     t = f"tensor<{tile}xf32>"
@@ -19,9 +20,8 @@ def compile_tensor_derivative(opt, cols, mode, schedule, directory):
     activity = "enzyme_dup" if forward else "enzyme_active"
     primal = Template((TEMPLATES / "row.mlir.in").read_text()).substitute(tile=tile)
     wrap = f"infn=row outfn=derivative argTys={activity} retTys={activity} mode={mode}"
-    generated = subprocess.check_output(
-        [opt, "--detach-triton-softmax-shift", f"--enzyme-wrap={wrap}", "--canonicalize",
-         "--remove-unnecessary-enzyme-ops", "--canonicalize", "--cse"], input=primal, text=True)
+    generated = run_passes(primal, f"detach-triton-softmax-shift,enzyme-wrap{{{wrap}}},canonicalize,"
+                           "remove-unnecessary-enzyme-ops,canonicalize,cse")
     source = "dx" if forward else "dy"
     pointers = []
     for arg in ("x", "dx", "y", "dy"):
@@ -62,8 +62,7 @@ def compile_tensor_derivative(opt, cols, mode, schedule, directory):
     # Copy whole function definitions, then let MLIR check and inline the calls.
     functions = [_find_tt_func(generated, name) for name in ("row", "derivative")]
     linked = "module {\n" + kernel + "\n" + "\n".join(functions) + "\n}\n"
-    optimized = subprocess.check_output(
-        [opt, "--inline", "--canonicalize", "--cse", "--symbol-dce"], input=linked, text=True)
+    optimized = run_passes(linked, "inline,canonicalize,cse,symbol-dce")
     if "tt.call" in optimized or optimized.count("tt.func ") != 1:
         raise ValueError("Expected one fully inlined softmax kernel")
     path = directory / f"{mode}-{schedule}.ttir"

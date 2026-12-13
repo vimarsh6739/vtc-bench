@@ -3,7 +3,6 @@
 import argparse
 import ast
 import hashlib
-import os
 import sys
 import types
 from pathlib import Path
@@ -53,9 +52,7 @@ def frozen_vjp(kernel):
     src = ASTSource(kernel, signature, constants, attrs)
     acts = tuple('enzyme_dup' if name in {'x', 'g', 'y'} else 'enzyme_const' for name in kernel.arg_names)
     runtime = tuple(name for name, ty in signature.items() if ty != 'constexpr')
-    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False,
-                     pass_pipeline=("loop-invariant-code-motion,enzyme-wrap{...},canonicalize,"
-                                "remove-unnecessary-enzyme-ops,canonicalize,cse"))
+    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False)
     with _autodiff_pipeline(spec):
         return triton.compile(src, target=target, options=options).asm['ttir']
 
@@ -64,12 +61,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path, help="FLA's fused_norm_gate.py")
     parser.add_argument('output', type=Path, help='generated frozen-scale kernel (.ttir)')
-    parser.add_argument('--opt', default=os.getenv('ENZYME_OPT', 'enzymexlamlir-opt'))
     args = parser.parse_args()
     if args.output.suffix != '.ttir':
         parser.error('output must end in .ttir')
     generated = frozen_vjp(kernel_from_upstream(args.source.resolve()))
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(produce_gradients(generated, args.opt))
+    args.output.write_text(produce_gradients(generated))
     compiled = triton.compile(str(args.output), target=GPUTarget('cuda', 120, 32), options=dict(num_warps=4))
     print(f"Generated {args.output}, SM120 cubin {len(compiled.asm['cubin'])} bytes")

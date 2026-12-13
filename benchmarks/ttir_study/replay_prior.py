@@ -1,20 +1,27 @@
 """Compare published backward TTIR against Enzyme differentiating the identical published primal."""
 import argparse
 from pathlib import Path
-import subprocess
+import sys
 import tempfile
 import torch
 import triton
 from vtc._autodiff import _find_tt_func, _make_public
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ttir_passes import run_passes
 
-def run(name, root, opt):
+
+def differentiate(files, entry, count):
+    arguments = ",".join(["enzyme_dup"] * count)
+    wrap = f"enzyme-wrap{{infn={entry} outfn=gradient argTys={arguments} mode=ReverseModeCombined}}"
+    return run_passes((files / "inp.ttir").read_text(),
+                      f"{wrap},canonicalize,remove-unnecessary-enzyme-ops,canonicalize")
+
+
+def run(name, root):
     files = root / "third_party/autodiff/test" / name / "generated/annotated"
     count = 2 if name == "add" else 3
-    arguments = ",".join(["enzyme_dup"] * count)
-    wrap = f"--enzyme-wrap=infn=add_kernel outfn=gradient argTys={arguments} mode=ReverseModeCombined"
-    generated = subprocess.check_output([opt, files / "inp.ttir", wrap, "--canonicalize",
-                                         "--remove-unnecessary-enzyme-ops", "--canonicalize"], text=True)
+    generated = differentiate(files, "add_kernel", count)
     expected_shape = (4,) if name == "add" else (16, 16)
     torch.manual_seed(17)
     inputs = [torch.randn(expected_shape, device="cuda") for _ in range(count - 1)]
@@ -48,12 +55,9 @@ def run(name, root, opt):
                   "max_primal_abs", (output.double()-reference).abs().max().item(),flush=True)
 
 
-def run_layernorm(root, opt, warps):
+def run_layernorm(root, warps):
     files = root / "third_party/autodiff/test/layernorm/generated/annotated"
-    entry = "_layer_norm_fwd_fused"
-    wrap = f"--enzyme-wrap=infn={entry} outfn=gradient argTys=" + ",".join(["enzyme_dup"] * 6) + " mode=ReverseModeCombined"
-    generated = subprocess.check_output([opt, files / "inp.ttir", wrap, "--canonicalize",
-                                         "--remove-unnecessary-enzyme-ops", "--canonicalize"], text=True)
+    generated = differentiate(files, "_layer_norm_fwd_fused", 6)
     torch.manual_seed(17)
     x, w, b = [torch.randn(shape, device="cuda", dtype=torch.float16) for shape in [(4, 8192), (8192,), (8192,)]]
     params = [t.double().requires_grad_() for t in (x, w, b)]
@@ -97,12 +101,11 @@ def run_layernorm(root, opt, warps):
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("upstream_repo", type=Path)
-    args.add_argument("enzyme_opt", type=Path)
     args.add_argument("--warps", type=int, default=4, help="warp count for the layernorm replay")
     args.add_argument("cases", nargs="+", choices=["add", "2d_dot", "layernorm"])
     opts = args.parse_args()
     for case in opts.cases:
         if case == "layernorm":
-            run_layernorm(opts.upstream_repo, opts.enzyme_opt, opts.warps)
+            run_layernorm(opts.upstream_repo, opts.warps)
         else:
-            run(case, opts.upstream_repo, opts.enzyme_opt)
+            run(case, opts.upstream_repo)

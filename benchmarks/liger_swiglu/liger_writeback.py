@@ -1,8 +1,7 @@
 """Specialize the memory ABI of the two pinned, elementwise Liger SwiGLU kernels."""
 
 import functools
-import os
-import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -12,6 +11,9 @@ from jaxlib.mlir import ir
 from jaxlib.triton import dialect as tt
 from liger_kernel.ops import swiglu
 from vtc import Const, Duplicated, autodiff
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ttir_passes import run_passes
 
 
 def address(pointer, arguments):
@@ -89,10 +91,6 @@ def compiled_backward(dtype, width, scale, device, mode):
     # aligned dummy pointers. Only the specialization, not their data, is used.
     dummy = torch.empty(16, dtype=dtype, device=device)
     dup = Duplicated(dummy, dummy)
-    opt = os.environ["ENZYME_OPT"]
-
-    def run_opt(source, *passes):
-        return subprocess.check_output([opt, *passes], input=source, text=True)
 
     launch = dict(BLOCK_SIZE=block, num_warps=warps, grid=(1,))
     if mode == "stable":
@@ -100,26 +98,25 @@ def compiled_backward(dtype, width, scale, device, mode):
         from vtc._autodiff import _find_tt_func, _make_public
 
         primal = kernel.warmup(dummy, dummy, dummy, width, scale, width, **launch)
-        generic = run_opt(primal.asm["ttir"], "--strip-debuginfo", "--mlir-print-op-generic")
+        generic = run_passes(primal.asm["ttir"], "strip-debuginfo", generic=True)
         stable = stabilize_sigmoid(generic)
         active = ["enzyme_dup"] * 3 + ["enzyme_const"] * (3 if swiglu._should_tile(width) else 2)
         name = kernel.__name__
-        wrap = f"--enzyme-wrap=infn={name} outfn=revdiffe{name} argTys={','.join(active)} mode=ReverseModeCombined"
-        derivative = run_opt(stable, wrap, "--canonicalize", "--remove-unnecessary-enzyme-ops",
-                             "--canonicalize", "--strip-debuginfo")
+        wrap = f"enzyme-wrap{{infn={name} outfn=revdiffe{name} argTys={','.join(active)} mode=ReverseModeCombined}}"
+        derivative = run_passes(stable, f"{wrap},canonicalize,remove-unnecessary-enzyme-ops,canonicalize")
         vjp_ir = "module {\n" + _make_public(_find_tt_func(derivative, "revdiffe" + name)) + "\n}"
         mode = "overwrite"
     else:
         vjp = autodiff(kernel).warmup(dup, dup, dup, Const(width), Const(scale), width, **launch)
         vjp_ir = vjp.asm["ttir"]
-    generic = run_opt(vjp_ir, "--strip-debuginfo", "--mlir-print-op-generic")
+    generic = run_passes(vjp_ir, "strip-debuginfo", generic=True)
     with ir.Context() as ctx:
         ctx.allow_unregistered_dialects = True
         tt.register_dialect(ctx)
         mod = ir.Module.parse(generic)
         specialize(mod, mode)
-        discard = f"--discard-triton-output=function=revdiffe{kernel.__name__} argument=4"
-        canonical = run_opt(mod.operation.get_asm(print_generic_op_form=True), discard, "--canonicalize", "--cse")
+        discard = f"discard-triton-output{{function=revdiffe{kernel.__name__} argument=4}}"
+        canonical = run_passes(mod.operation.get_asm(print_generic_op_form=True), f"{discard},canonicalize,cse")
     if canonical.count("tt.store ") != {"discard": 1, "read_seed": 0, "overwrite": 2, "donate": 2}[mode]:
         raise ValueError("Unexpected memory writes after specialization")
     if ("gpu.barrier" in canonical) != (mode in ("discard", "donate")):

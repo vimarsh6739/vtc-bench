@@ -7,7 +7,7 @@ from statistics import median
 
 import torch
 import triton
-from fla.modules.norm.l2norm import l2norm_bwd, l2norm_fwd, l2norm_fwd_kernel_row
+from fla.modules.norm.l2norm import l2norm_bwd, l2norm_fwd
 from vtc import autodiff, Const, Duplicated
 
 from kernels import fla_forward, normalize_pair, paired_backward, saved_pullback
@@ -16,7 +16,7 @@ EPS = 1e-6
 DTYPE = {torch.bfloat16: 'bf16', torch.float16: 'fp16', torch.float32: 'fp32'}
 
 
-def run(method, xs, seeds, bt, warps, opt):
+def run(method, xs, seeds, bt, warps):
     q, k = xs
     rows, width = q.numel() // q.shape[-1], q.shape[-1]
     bd = triton.next_power_of_2(width)
@@ -26,17 +26,19 @@ def run(method, xs, seeds, bt, warps, opt):
         if method == 'fla':
             grads = [l2norm_bwd(y, r, d) for y, r, d in zip(ys, rs, seeds)]
         else:
+            # FLA's wide row kernel uses a flattened sum. Triton prints
+            # tt.reshape ... allow_reorder, which Enzyme-JAX cannot parse.
+            # Use FLA's explicit-axis kernel with the same one-row grid.
+            rows_per_program = bt if width <= 512 else 1
+            reverse = autodiff(fla_forward)
             grads = []
             for x, seed in zip(xs, seeds):
                 dx = torch.zeros_like(x)
                 y = torch.empty_like(x)
                 r = torch.empty(rows, device=q.device, dtype=torch.float32)
-                args = (Duplicated(x, dx), Duplicated(y, seed.clone()), Const(r), Const(EPS))
-                if width <= 512:
-                    autodiff(fla_forward)[(triton.cdiv(rows, bt),)](
-                        *args, Const(rows), D=width, BD=bd, BT=bt, num_warps=warps)
-                else:
-                    autodiff(l2norm_fwd_kernel_row.fn)[(rows,)](*args, Const(width), BD=bd, num_warps=warps)
+                reverse[(triton.cdiv(rows, rows_per_program),)](
+                    Duplicated(x, dx), Duplicated(y, seed.clone()), Const(r), Const(EPS),
+                    Const(rows), D=width, BD=bd, BT=rows_per_program, num_warps=warps)
                 grads.append(dx)
     else:
         ys, rs = normalize_pair(q, k, EPS, bt, warps)
@@ -45,7 +47,7 @@ def run(method, xs, seeds, bt, warps, opt):
         if method == 'paired-fla':
             paired_backward[grid](*ys, *rs, *seeds, *grads, EPS, rows, width, bd, bt, num_warps=warps)
         elif method in ('paired-ad', 'paired-ad-finite', 'paired-ad-fold'):
-            kernel = saved_pullback(rows, width, DTYPE[q.dtype], bt, warps, opt, method != 'paired-ad', method == 'paired-ad-fold')
+            kernel = saved_pullback(rows, width, DTYPE[q.dtype], bt, warps, method != 'paired-ad', method == 'paired-ad-fold')
             kernel[(grid[0], 2, 1)](*ys, *rs, *seeds, *grads)
         else:
             raise ValueError(method)
@@ -128,7 +130,6 @@ SHAPES = {
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--opt', default='enzymexlamlir-opt')
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--cases', nargs='+', default=list(SHAPES))
     p.add_argument('--methods', nargs='+', default=['fla', 'combined', 'paired-fla', 'paired-ad', 'paired-ad-finite', 'paired-ad-fold'])
@@ -149,7 +150,7 @@ def main():
             xs, seeds = make_inputs(shape, dtype, args.seed)
             original = [s.clone() for s in seeds]
             truth = reference(xs, seeds)
-            fns = {m: lambda m=m: run(m, xs, seeds, args.bt, args.warps, args.opt) for m in args.methods}
+            fns = {m: lambda m=m: run(m, xs, seeds, args.bt, args.warps) for m in args.methods}
             for name, fn in fns.items():
                 check(fn(), truth, dtype)
             samples, outputs = time_graphs(fns, args.repeats, args.launches, args.seed)
@@ -162,7 +163,7 @@ def main():
                 if args.ir_dir is not None and name.startswith('paired-ad'):
                     args.ir_dir.mkdir(parents=True, exist_ok=True)
                     kernel = saved_pullback(xs[0].numel() // shape[-1], shape[-1], DTYPE[dtype],
-                                            args.bt, args.warps, args.opt, name != 'paired-ad', name == 'paired-ad-fold')
+                                            args.bt, args.warps, name != 'paired-ad', name == 'paired-ad-fold')
                     for stage in ('ttgir', 'ptx'):
                         (args.ir_dir / f'{label}-{name}.{stage}').write_text(kernel.asm[stage])
             for seed, initial in zip(seeds, original):

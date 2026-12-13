@@ -1,7 +1,7 @@
-"""Run the native softmax pass through the experimental Triton AD launcher."""
+"""Run the native softmax pass through VTC's public launchers."""
 
 import torch
-from vtc import Duplicated, autodiff
+from vtc import Duplicated, autodiff, fwddiff
 from softmax import softmax
 
 
@@ -21,7 +21,8 @@ def main():
                 # Forward mode embeds the primal TTIR inside the call wrapper.
                 pre = f"enzymexla_tt_ext.module(builtin.module({schedule}))" if mode == "ForwardMode" else schedule
                 pipeline = f"{pre},{pipeline}"
-            diff = autodiff(softmax, mode=mode, pass_pipeline=pipeline)
+            differentiate = fwddiff if mode == "ForwardMode" else autodiff
+            diff = differentiate(softmax, pass_pipeline=pipeline)
             compiled = diff[(64,)](Duplicated(x, dx), Duplicated(y, dy), COLS=127, TILE=128, num_warps=4)
             reductions = compiled.asm["ttir"].count('"tt.reduce"')
             assert reductions == expected, (mode, schedule, reductions)

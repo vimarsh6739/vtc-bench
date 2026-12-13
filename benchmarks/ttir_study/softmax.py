@@ -7,13 +7,18 @@ import json
 import random
 import statistics
 import subprocess
+import sys
 from collections import defaultdict
 from pathlib import Path
 
 import torch
 import triton
 import triton.language as tl
+from enzyme_ad.jax import enzyme_call
 from vtc._autodiff import _find_tt_func, _make_public
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ttir_passes import run_passes
 from centered_softmax import TEMPLATES, compile_tensor_derivative
 
 
@@ -27,19 +32,18 @@ def softmax(x, y, COLS: tl.constexpr, TILE: tl.constexpr):
     tl.store(y + offset, numerator / tl.sum(numerator, 0), lane < COLS)
 
 
-def compile_derivative(opt, primal, mode, schedule, directory):
+def compile_derivative(primal, mode, schedule, directory):
     wrap = (f"infn=softmax outfn=gradient argTys=enzyme_dup,enzyme_dup mode={mode}")
-    prefix = ["--detach-triton-softmax-shift"] if schedule == "detach" else []
-    output = subprocess.check_output(
-        [opt, *prefix, f"--enzyme-wrap={wrap}", "--canonicalize", "--remove-unnecessary-enzyme-ops",
-         "--canonicalize", "--cse"], input=primal, text=True)
+    prefix = "detach-triton-softmax-shift," if schedule == "detach" else ""
+    output = run_passes(primal, f"{prefix}enzyme-wrap{{{wrap}}},canonicalize,"
+                        "remove-unnecessary-enzyme-ops,canonicalize,cse")
     fn = _make_public(_find_tt_func(output, "gradient"))
     ir = directory / f"{mode}-{schedule}.ttir"
     ir.write_text(f"module {{\n{fn}\n}}\n")
     return ir, fn.count('"tt.reduce"')
 
 
-def fingerprint(opt, center_seed):
+def fingerprint(center_seed):
     """Pin the measurement cache to the code generator, benchmark and device."""
     def digest(path):
         with Path(path).open("rb") as handle:
@@ -49,11 +53,13 @@ def fingerprint(opt, center_seed):
     from triton.backends.nvidia.compiler import get_ptxas_version
 
     target = {
-        "benchmark": digest(__file__), "optimizer": digest(opt), "triton": hashlib.sha256(triton_key().encode()).hexdigest(),
+        "benchmark": digest(__file__), "enzyme_ffi": digest(enzyme_call.__file__),
+        "ttir_passes": digest(Path(__file__).resolve().parents[1] / "ttir_passes.py"),
+        "triton": hashlib.sha256(triton_key().encode()).hexdigest(),
         "ptxas": get_ptxas_version(), "torch": torch.__version__,
-        "cuda": torch.version.cuda, "driver": torch.cuda.driver_version() if hasattr(torch.cuda, "driver_version")
-        else subprocess.check_output(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-                                     text=True).splitlines()[0],
+        "cuda": torch.version.cuda,
+        "driver": subprocess.check_output(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                                          text=True).splitlines()[0],
         "gpu": torch.cuda.get_device_name(), "capability": list(torch.cuda.get_device_capability()),
     }
     if center_seed:
@@ -138,7 +144,7 @@ def experiment(args, phase, rows, cols, mode, cache, writer, checks):
     directory.mkdir(exist_ok=True)
     primal = softmax[(rows,)](x, out, COLS=cols, TILE=triton.next_power_of_2(cols)).asm["ttir"]
     # Strip source locations through MLIR before extracting the standalone TTIR.
-    primal = subprocess.check_output([args.opt, "--strip-debuginfo"], input=primal, text=True)
+    primal = run_passes(primal, "strip-debuginfo")
     (directory / "primal.ttir").write_text(primal)
     signature = f"{mode}:{cols}:" + hashlib.sha256(primal.encode()).hexdigest()
     if phase != "calibrate" and signature not in cache:
@@ -153,9 +159,9 @@ def experiment(args, phase, rows, cols, mode, cache, writer, checks):
         if args.replay and not cache[signature].startswith(schedule + "-"):
             continue
         if schedule.startswith("tensor-"):
-            ir, reductions = compile_tensor_derivative(args.opt, cols, mode, schedule, directory)
+            ir, reductions = compile_tensor_derivative(cols, mode, schedule, directory)
         else:
-            ir, reductions = compile_derivative(args.opt, primal, mode, schedule, directory)
+            ir, reductions = compile_derivative(primal, mode, schedule, directory)
         for warps in args.warps:
             key = f"{schedule}-w{warps}"
             if args.replay and key != cache[signature]:
@@ -196,7 +202,6 @@ def experiment(args, phase, rows, cols, mode, cache, writer, checks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--opt", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--calibrate-rows", type=int, default=512)
     parser.add_argument("--holdout-rows", type=int, default=2048)
@@ -212,13 +217,12 @@ def main():
                         help="Also try centering at the first valid column with the largest logit")
     parser.add_argument("--replay", type=Path, help="Use a calibration from an earlier run")
     args = parser.parse_args()
-    args.opt = args.opt.resolve()
     if min(args.cols + args.warps + [args.repeats, args.verify_repeats, args.slots, args.calibrate_rows, args.holdout_rows]) <= 0:
         parser.error("Rows, columns, repeats, slots and warp counts must be positive")
     if args.calibrate_rows == args.holdout_rows:
         parser.error("Calibration and holdout must use different row counts")
     args.output.mkdir(parents=True, exist_ok=False)
-    target = fingerprint(args.opt, args.center_seed or args.pivot_seed)
+    target = fingerprint(args.center_seed or args.pivot_seed)
     cache = {}
     phases = [("calibrate", args.calibrate_rows), ("holdout", args.holdout_rows)]
     config = {"target": target, "calibrate_rows": args.calibrate_rows, "warps": args.warps,

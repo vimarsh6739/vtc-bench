@@ -12,13 +12,12 @@ from kernels import normalize_pair, saved_pullback
 
 class NormalizeQK(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, opt):
+    def forward(ctx, q, k):
         if q.shape != k.shape or q.dtype != torch.bfloat16 or not (q.is_contiguous() and k.is_contiguous()):
             raise ValueError("This fixture expects matching contiguous BF16 Q/K")
         ctx.bt, ctx.warps = 16, 4
         ys, rs = normalize_pair(q, k, 1e-6, ctx.bt, ctx.warps)
         ctx.save_for_backward(*ys, *rs)
-        ctx.opt = opt
         return ys
 
     @staticmethod
@@ -26,14 +25,13 @@ class NormalizeQK(torch.autograd.Function):
         q, k, qr, kr = ctx.saved_tensors
         rows, width = q.numel() // q.shape[-1], q.shape[-1]
         gq, gk = torch.empty_like(q), torch.empty_like(k)
-        kernel = saved_pullback(rows, width, 'bf16', ctx.bt, ctx.warps, ctx.opt, True, fold=True)
+        kernel = saved_pullback(rows, width, 'bf16', ctx.bt, ctx.warps, True, fold=True)
         kernel[(triton.cdiv(rows, ctx.bt), 2, 1)](q, k, qr, kr, dq.contiguous(), dk.contiguous(), gq, gk)
-        return gq, gk, None
+        return gq, gk
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--opt', default='enzymexlamlir-opt')
     p.add_argument('--output', required=True, type=Path)
     args = p.parse_args()
     results = []
@@ -47,7 +45,7 @@ def main():
         inputs = [x.requires_grad_() for x in (q, k, v, gate, beta)]
         reference = None
         for paired in (False, True):
-            qk = NormalizeQK.apply(q, k, args.opt) if paired else (q, k)
+            qk = NormalizeQK.apply(q, k) if paired else (q, k)
             out, _ = chunk_kda(*qk, v, gate, beta, use_qk_l2norm_in_kernel=not paired)
             values = (out, *torch.autograd.grad(out, inputs, seed))
             if reference is None:

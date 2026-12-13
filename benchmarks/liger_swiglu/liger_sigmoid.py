@@ -1,5 +1,5 @@
 """Stabilize the single sigmoid in Liger's SwiGLU primal before differentiating."""
-from jax._src.interpreters.mlir import make_ir_context
+from jax.interpreters.mlir import make_ir_context
 from jaxlib.mlir import ir
 from jaxlib.mlir.dialects import arith
 

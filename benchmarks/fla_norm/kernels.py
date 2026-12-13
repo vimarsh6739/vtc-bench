@@ -1,6 +1,7 @@
 """Paired Q/K launches and a saved-state TTIR pullback for FLA normalization."""
+import json
 import re
-import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +16,9 @@ from triton.compiler.compiler import make_backend
 from vtc._autodiff import _find_tt_func
 
 from fold import fold_zero_sums
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ttir_passes import run_passes
 
 # Use the exact upstream block kernels. T is rows flattened across tokens and heads.
 fla_forward = l2norm_fwd_kernel.fn
@@ -70,7 +74,7 @@ def saved_kernel(yq, yk, rq, rk, dq, dk, gq, gk, T: tl.constexpr, D: tl.constexp
 
 
 @lru_cache(None)
-def saved_pullback(rows, width, dtype, bt, warps, opt, finite, fold=False):
+def saved_pullback(rows, width, dtype, bt, warps, finite, fold=False):
     """Generate and inline the tile VJP, leaving address selection in Triton."""
     bd = triton.next_power_of_2(width)
     target = triton.runtime.driver.active.get_current_target()
@@ -88,18 +92,15 @@ def saved_pullback(rows, width, dtype, bt, warps, opt, finite, fold=False):
                             backend.get_module_map(), ctx).str_nodebug()
     name, = re.findall(r'tt.func private @([^ (]*normalized_perturbation[^ (]*)\(', primal)
 
-    def run(module, *passes):
-        return subprocess.check_output([opt, *passes], input=module, text=True)
-
     public = primal.replace('tt.func private @' + name, 'tt.func public @' + name)
-    local = _find_tt_func(run(public, '--inline', '--canonicalize', '--cse'), name)
+    local = _find_tt_func(run_passes(public, 'inline,canonicalize,cse'), name)
+    pipeline = ''
     if finite:
-        schedule = Path(__file__).with_name('finite.mlir').read_text()
-        scheduled = 'module attributes {transform.with_named_sequence} {\n' + local + schedule + '\n}'
-        local = _find_tt_func(run(scheduled, '--transform-interpreter'), name)
+        path = json.dumps(str(Path(__file__).with_name('finite.mlir').resolve()))
+        pipeline = f'transform-preload-library{{transform-library-paths={path}}},transform-interpreter,'
     wrap = f'infn={name} outfn=pullback mode=ReverseModeCombined argTys=enzyme_const,enzyme_active retTys=enzyme_active'
-    derivative = _find_tt_func(run(local, '--enzyme-wrap=' + wrap, '--canonicalize',
-                                   '--remove-unnecessary-enzyme-ops', '--cse'), 'pullback')
+    pipeline += f'enzyme-wrap{{{wrap}}},canonicalize,remove-unnecessary-enzyme-ops,cse'
+    derivative = _find_tt_func(run_passes(local, pipeline), 'pullback')
     tile = f'tensor<{bt}x{bd}xf32>'
     body = f"""tt.func private @{name}(%y: {tile}, %seed: {tile}) -> {tile} {{
       %zero = arith.constant dense<0.0> : {tile}
@@ -107,11 +108,10 @@ def saved_pullback(rows, width, dtype, bt, warps, opt, finite, fold=False):
       tt.return %g : {tile}
     }}"""
     main = _find_tt_func(primal, 'saved_kernel')
-    linked = run('module {\n' + '\n'.join([main, body, derivative]) + '\n}', '--inline', '--canonicalize', '--cse',
-                 '--symbol-dce')
+    linked = run_passes('module {\n' + '\n'.join([main, body, derivative]) + '\n}',
+                        'inline,canonicalize,cse,symbol-dce', generic=fold)
     if fold:
-        rewritten = fold_zero_sums(run(linked, '--mlir-print-op-generic'))
-        linked = run(rewritten, '--canonicalize', '--cse')
+        linked = run_passes(fold_zero_sums(linked), 'canonicalize,cse')
     with TemporaryDirectory() as scratch:
         path = Path(scratch) / 'saved_kernel.ttir'
         path.write_text(linked)

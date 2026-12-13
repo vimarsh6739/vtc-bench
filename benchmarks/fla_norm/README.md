@@ -2,7 +2,9 @@
 
 Run the original [chunk Kimi Delta Attention](https://github.com/fla-org/flash-linear-attention/tree/6511ea3ecf7c3b390b15391e670d5bdcb657d914/fla/ops/kda) with FLA's built-in Q/K normalization, then with the paired normalized tensors and generated pullback. [kda.py](kda.py) checks the output and all five input gradients on the same inputs. [bench.py](bench.py) times the normalization methods in isolation, including direct AD of the upstream kernel.
 
-Run from this folder with CUDA PyTorch, VTC, the compatible Enzyme-JAX extension, `enzymexlamlir-opt` on PATH and JAX MLIR bindings.
+Run from this folder with CUDA PyTorch, VTC, JAX MLIR bindings and the Triton-enabled Enzyme-JAX wheel. The saved-state pullback runs the Transform interpreter and Enzyme passes through the wheel’s Python FFI.
+
+The `fla` control uses the stock forward and backward. The `combined` method runs the same forward, then differentiates FLA’s block kernel with an explicit reduction axis. Above 512 columns it uses one row per program. The separate upstream row kernel’s flattened sum produces `tt.reshape ... allow_reorder` in Triton 3.9, which the tested Enzyme-JAX parser rejects.
 
 ```sh
 git clone https://github.com/fla-org/flash-linear-attention.git /tmp/fla-kda

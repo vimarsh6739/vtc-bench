@@ -2,7 +2,7 @@
 
 The released Qwen3.5-0.8B model uses FLA gated RMSNorm at 18 Gated DeltaNet layers. During LoRA training, the activations and gates need gradients while the norm scale stays frozen. This benchmark runs the upstream Transformers model and PEFT update, changing only the FLA gate backward. It checks all adapter gradients and updates. [Model caller](https://github.com/huggingface/transformers/blob/v5.5.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L389-L402) · [FLA kernel](https://github.com/fla-org/flash-linear-attention/blob/6511ea3ecf7c3b390b15391e670d5bdcb657d914/fla/modules/norm/fused_norm_gate.py#L35-L107)
 
-Compile the upstream forward's TTIR VJP once. Its fresh-output specialization requires dense, nonaliasing input gradients. The compile step targets SM120 offline. The operator and the GSM8K and No Robots training runs use CUDA PyTorch, VTC with the [original reverse pipeline](https://github.com/vimarsh6739/triton/tree/d3004dd29a69a38c5bbff0d4b351617788e8ad8d), Enzyme-JAX with Triton support and `enzymexlamlir-opt` on PATH. Start in the repository root.
+Compile the upstream forward's TTIR VJP once. Its fresh-output specialization requires dense, nonaliasing input gradients. The compile step targets SM120 offline. The operator and the GSM8K and No Robots training runs use CUDA PyTorch, VTC’s default reverse pipeline and a Triton-enabled Enzyme-JAX wheel. The writeback specialization uses the wheel’s Python FFI and JAX MLIR bindings. Start in the repository root.
 
 ```sh
 python -m pip install 'transformers==5.5.0' 'peft==0.18.1' 'accelerate==1.12.0' 'duckdb==1.4.2' einops matplotlib
@@ -21,4 +21,4 @@ python benchmark.py --ttir /tmp/qwen35-ir/fresh.ttir --output /tmp/qwen35-gates.
 python plot.py /tmp/qwen35-gates.csv /tmp/qwen35-step/steps.csv /tmp/qwen35-long/steps.csv /tmp/qwen35-gates.png
 ```
 
-The measured short gate took 5.03 µs with AD and 9.37 µs with shipped FLA. Both repeated stock updates and generated updates exceeded the whole-step 2.5% relative error threshold. Treat the training timings as diagnostic. [Archived measurements and controls](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks/qwen_frozen_gate/results)
+Read `gate-gradients.csv` for the local VJP checks and `quality.csv` for the full model. The runner records discrepancies in `run.json` under `quality_failures` and finishes collecting timings. On VTC a15ff5e the gate checks passed, but the generated AdamW update exceeded the 2.5% relative L2 threshold on both datasets, even with deterministic PyTorch algorithms enabled. Treat those training timings as diagnostic. [Archived measurements and controls](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks/qwen_frozen_gate/results)

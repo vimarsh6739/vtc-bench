@@ -1,9 +1,13 @@
 """Emit a VJP returning fresh dx and dg for FLA's contiguous Qwen gated norm."""
 
-import subprocess
+from pathlib import Path
+import sys
 
 from jaxlib.mlir import ir
 from jaxlib.triton import dialect as tt
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ttir_passes import run_passes
 
 
 def operand_path(value, args):
@@ -17,11 +21,8 @@ def operand_path(value, args):
     return args.index(value), path
 
 
-def produce_gradients(source, optimizer):
-    def opt(source, *passes):
-        return subprocess.check_output([optimizer, *passes], input=source, text=True)
-
-    generic = opt(source, '--strip-debuginfo', '--mlir-print-op-generic')
+def produce_gradients(source):
+    generic = run_passes(source, 'strip-debuginfo', generic=True)
     with ir.Context() as context:
         context.allow_unregistered_dialects = True
         tt.register_dialect(context)
@@ -58,4 +59,5 @@ def produce_gradients(source, optimizer):
             accesses[key][0].erase()
         barrier.erase()
         mod.operation.verify()
-        return opt(mod.operation.get_asm(print_generic_op_form=True), '--canonicalize', '--cse', '--strip-debuginfo')
+        return run_passes(mod.operation.get_asm(print_generic_op_form=True),
+                          'canonicalize,cse,strip-debuginfo')
