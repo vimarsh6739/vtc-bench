@@ -37,7 +37,7 @@ def run(steps):
 
     kernel = saxpy if steps is None else saxpy_time
     args = () if steps is None else (Const(steps),)
-    vjp = autodiff(kernel, mode="ReverseModeCombined")
+    vjp = autodiff(kernel)
     compiled = vjp[(triton.cdiv(n, block),)](
         Duplicated(s, ds), Const(x), Duplicated(y, dy), Const(a), Const(n), *args, BLOCK=block,
     )

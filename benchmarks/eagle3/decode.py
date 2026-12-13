@@ -122,7 +122,7 @@ def main():
     check_decode(module, 511, 4)
     schedule = Path(__file__).with_name("unroll_splits.mlir").read_text()
     reverse = autodiff(
-        module._fwd_kernel_stage2, mode="ReverseModeCombined",
+        module._fwd_kernel_stage2,
         pass_pipeline=reverse_transform_pipeline(schedule, args.unroll),
     )
     compiled = check_merge(reverse, tokens=512, splits=4, active=4)

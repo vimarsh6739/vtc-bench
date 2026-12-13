@@ -51,20 +51,20 @@ def make_launchers(q, k, v, warps, detach_shift):
         return hand_combined[(rows,)](q, k, v, out, dout, dq, **options)
 
     def generated(**kwargs):
-        reverse = autodiff(serve, mode="ReverseModeCombined", **kwargs)
+        reverse = autodiff(serve, **kwargs)
 
         def launch(out, dout, dq):
             return reverse[(rows,)](Duplicated(q, dq), Const(k), Const(v), Duplicated(out, dout), **options)
 
         return launch
 
-    # Spell out the two historical pipelines so this comparison is independent
-    # of the installed VTC version's default optimization sequence.
+    # Retain both historical schedules as controls for VTC's current default.
     reverse = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize"
     launchers = {
         "hand": hand,
         "ad_previous": generated(pass_pipeline=reverse),
-        "ad_default": generated(pass_pipeline=f"loop-invariant-code-motion,{reverse},cse"),
+        "ad_licm": generated(pass_pipeline=f"loop-invariant-code-motion,{reverse},cse"),
+        "ad_default": generated(),
     }
     if detach_shift:
         launchers["ad_detached"] = generated(
@@ -177,7 +177,7 @@ def main():
     parser.add_argument("--launches", type=int, default=32)
     parser.add_argument("--rounds", type=int, default=41)
     parser.add_argument("--warmup", type=int, default=15)
-    parser.add_argument("--detach-shift", action="store_true", help="include the optional softmax shift derivative pass")
+    parser.add_argument("--detach-shift", action="store_true", help="measure the detached softmax shift ablation")
     parser.add_argument("--csv", type=Path, required=True, help="write per-replay timings and sibling JSON metadata")
     parser.add_argument("--dump-ir", type=Path, help="dump the compared TTIR, PTX, SASS and cubins")
     args = parser.parse_args()

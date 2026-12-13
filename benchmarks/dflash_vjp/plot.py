@@ -19,6 +19,7 @@ def plot(timings, output):
     figure = Figure(figsize=(6.5, 3.9), layout="constrained")
     axis = figure.subplots()
     series = [("hand", "Handwritten", "#232833", "s"), ("ad_default", "Default AD", "#287cb5", "o"),
+              ("ad_previous", "AD without LICM", "#76628c", "D"), ("ad_licm", "AD with LICM", "#39804e", "v"),
               ("ad_detached", "AD, detached shift", "#b04322", "^")]
     warps = sorted({w for _, w in samples})
     for key, label, color, marker in series:

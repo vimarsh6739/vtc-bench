@@ -25,7 +25,7 @@ def detector_loss(phase, transfer_real, transfer_imag, target, loss, N: tl.const
     tl.store(loss + sample, error * error)
 
 
-_reverse = autodiff(detector_loss, mode="ReverseModeCombined")
+_reverse = autodiff(detector_loss)
 
 
 def phase_gradient(phase, transfer_real, transfer_imag, target, weights):

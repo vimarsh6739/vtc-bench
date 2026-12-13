@@ -67,9 +67,7 @@ def compile_kernel(module, reverse, ir_dir):
         activities = tuple("enzyme_dup" if name in {"Q", "O"} else "enzyme_const" for name in kernel.arg_names)
         runtime = tuple(name for name, ty in signature.items() if ty != "constexpr")
         spec = _DiffSpec("ReverseModeCombined", tuple(kernel.arg_names), activities, runtime, _enzyme_version(),
-                         tensor_shape=None, keep_temps=True,
-                         pass_pipeline=("loop-invariant-code-motion,enzyme-wrap{...},canonicalize,"
-                                "remove-unnecessary-enzyme-ops,canonicalize,cse"))
+                         tensor_shape=None, keep_temps=True)
         pipeline = _autodiff_pipeline(spec)
     with pipeline:
         compiled = triton.compile(source, target=target, options=options)

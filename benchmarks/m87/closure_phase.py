@@ -29,7 +29,7 @@ def closure_phase_loss(image, real, imag, measured_cos, measured_sin, sigma, los
     tl.store(loss + triangle, (error_re * error_re + error_im * error_im) / (std * std))
 
 
-_reverse = autodiff(closure_phase_loss, mode="ReverseModeCombined")
+_reverse = autodiff(closure_phase_loss)
 
 
 def value_grad(image, matrices, observed_deg, sigma_deg):

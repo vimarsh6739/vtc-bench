@@ -4,8 +4,8 @@
 import torch
 
 import triton
-import vtc as texp
 import triton.language as tl
+import vtc
 
 from _common import assert_close, check_ir, run
 
@@ -235,15 +235,15 @@ def benchmark():
 
     triton.set_allocator(alloc_fn)
     grid = (triton.cdiv(N_CTX, 64), Z * H, 1)
-    compiled = texp.fwddiff(_attn_fwd, keep_temps=True)[grid](
-        texp.Const(sm_scale),
-        texp.Duplicated(softmax_lse, dsoftmax_lse),
-        texp.Const(Z),
-        texp.Const(H),
-        texp.Duplicated(q, dq),
-        texp.Duplicated(k, dk),
-        texp.Duplicated(v, dv),
-        texp.Duplicated(o, do),
+    compiled = vtc.fwddiff(_attn_fwd, keep_temps=True)[grid](
+        vtc.Const(sm_scale),
+        vtc.Duplicated(softmax_lse, dsoftmax_lse),
+        vtc.Const(Z),
+        vtc.Const(H),
+        vtc.Duplicated(q, dq),
+        vtc.Duplicated(k, dk),
+        vtc.Duplicated(v, dv),
+        vtc.Duplicated(o, do),
         N_CTX=N_CTX,
         HEAD_DIM=HEAD_DIM,
         BLOCK_M=64,
