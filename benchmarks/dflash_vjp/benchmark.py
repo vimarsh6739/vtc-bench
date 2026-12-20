@@ -6,6 +6,7 @@ import hashlib
 import json
 import random
 import statistics
+import sys
 import time
 from pathlib import Path
 
@@ -13,6 +14,9 @@ import torch
 import triton
 import triton.language as tl
 from vtc import Const, Duplicated, autodiff
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ttir_passes import DETACH_SOFTMAX_SHIFT
 
 
 @triton.jit
@@ -68,7 +72,7 @@ def make_launchers(q, k, v, warps, detach_shift):
     }
     if detach_shift:
         launchers["ad_detached"] = generated(
-            pass_pipeline=f"loop-invariant-code-motion,detach-triton-softmax-shift,{reverse},cse")
+            pass_pipeline=f"loop-invariant-code-motion,{DETACH_SOFTMAX_SHIFT},{reverse},cse")
     return launchers
 
 

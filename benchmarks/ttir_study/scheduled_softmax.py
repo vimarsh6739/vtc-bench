@@ -1,4 +1,4 @@
-"""Run the native softmax pass through VTC's public launchers."""
+"""Run the EnzymeTritonOpt softmax rewrite through VTC's public launchers."""
 
 import torch
 from vtc import Duplicated, autodiff, fwddiff

@@ -10,4 +10,4 @@ python benchmarks/dflash_vjp/benchmark.py --keys 4096 --warps 2 4 8 16 --detach-
 python benchmarks/dflash_vjp/plot.py /tmp/dflash/warps.csv /tmp/dflash/warps.png
 ```
 
-The warp sweep also measures the effect of detaching the softmax shift before AD. `--dump-ir DIR` saves the generated code. The [upstream windowed DFlash kernel](../dflash_window_vjp/) is a separate compiler reproducer. [Archived measurements and original reproduction commands](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/dflash_vjp/results)
+The warp sweep compares `ad_licm` with `ad_detached`, which adds `enzyme-triton-opt{fold-expanded-sum=false detach-softmax-shift=true}` immediately before AD. `--dump-ir DIR` saves the generated code. The [upstream windowed DFlash kernel](../dflash_window_vjp/) is a separate compiler reproducer. [Archived measurements and original reproduction commands](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/dflash_vjp/results)

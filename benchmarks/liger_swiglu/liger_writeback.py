@@ -13,7 +13,7 @@ from liger_kernel.ops import swiglu
 from vtc import Const, Duplicated, autodiff
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ttir_passes import run_passes
+from ttir_passes import discard_output, run_passes
 
 
 def address(pointer, arguments):
@@ -115,7 +115,7 @@ def compiled_backward(dtype, width, scale, device, mode):
         tt.register_dialect(ctx)
         mod = ir.Module.parse(generic)
         specialize(mod, mode)
-        discard = f"discard-triton-output{{function=revdiffe{kernel.__name__} argument=4}}"
+        discard = discard_output(f"revdiffe{kernel.__name__}", 4)
         canonical = run_passes(mod.operation.get_asm(print_generic_op_form=True), f"{discard},canonicalize,cse")
     if canonical.count("tt.store ") != {"discard": 1, "read_seed": 0, "overwrite": 2, "donate": 2}[mode]:
         raise ValueError("Unexpected memory writes after specialization")

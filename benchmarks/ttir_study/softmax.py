@@ -18,7 +18,7 @@ from enzyme_ad.jax import enzyme_call
 from vtc._autodiff import _find_tt_func, _make_public
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ttir_passes import run_passes
+from ttir_passes import DETACH_SOFTMAX_SHIFT, run_passes
 from centered_softmax import TEMPLATES, compile_tensor_derivative
 
 
@@ -34,7 +34,7 @@ def softmax(x, y, COLS: tl.constexpr, TILE: tl.constexpr):
 
 def compile_derivative(primal, mode, schedule, directory):
     wrap = (f"infn=softmax outfn=gradient argTys=enzyme_dup,enzyme_dup mode={mode}")
-    prefix = "detach-triton-softmax-shift," if schedule == "detach" else ""
+    prefix = f"{DETACH_SOFTMAX_SHIFT}," if schedule == "detach" else ""
     output = run_passes(primal, f"{prefix}enzyme-wrap{{{wrap}}},canonicalize,"
                         "remove-unnecessary-enzyme-ops,canonicalize,cse")
     fn = _make_public(_find_tt_func(output, "gradient"))

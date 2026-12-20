@@ -23,7 +23,6 @@ from triton.runtime.jit import create_function_from_signature, MockTensor
 
 SOURCE_SHA256 = "564212736ec4eb02e1566effff571d9c35402772598c4d190d07af09903c6d28"
 UNBOUNDED_TAPE = "cannot prove a constant upper bound for Triton tape length"
-LEGACY_TAPE = "Dialect `memref' not found for custom op 'memref.alloc'"
 
 
 def load_kernel(path, expected_digest):
@@ -94,7 +93,6 @@ def main():
         return 0
 
     # A failure during tape planning precedes VTC writing the derivative.
-    # Older wheels instead fail while parsing the generated memref.alloc.
     with tempfile.TemporaryDirectory() as temp_dir:
         result = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--reverse-worker"],
                                 env={**os.environ, "TMPDIR": temp_dir}, stderr=subprocess.PIPE, text=True)
@@ -106,9 +104,6 @@ def main():
                 shutil.copyfile(wrapper, args.ir_dir / "reverse-input.mlir")
         if result.returncode and UNBOUNDED_TAPE in result.stderr:
             print(f"Known reverse tape blocker: {UNBOUNDED_TAPE}", file=sys.stderr)
-            return 2
-        if result.returncode and derivative and LEGACY_TAPE in result.stderr:
-            print(f"Known reverse tape blocker: {LEGACY_TAPE}", file=sys.stderr)
             return 2
         sys.stderr.write(result.stderr)
         return 1 if result.returncode else 0

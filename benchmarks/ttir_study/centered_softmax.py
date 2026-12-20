@@ -5,7 +5,7 @@ from string import Template
 
 from vtc._autodiff import _find_tt_func
 
-from ttir_passes import run_passes
+from ttir_passes import DETACH_SOFTMAX_SHIFT, run_passes
 
 TEMPLATES = Path(__file__).with_name("centered")
 
@@ -20,7 +20,7 @@ def compile_tensor_derivative(cols, mode, schedule, directory):
     activity = "enzyme_dup" if forward else "enzyme_active"
     primal = Template((TEMPLATES / "row.mlir.in").read_text()).substitute(tile=tile)
     wrap = f"infn=row outfn=derivative argTys={activity} retTys={activity} mode={mode}"
-    generated = run_passes(primal, f"detach-triton-softmax-shift,enzyme-wrap{{{wrap}}},canonicalize,"
+    generated = run_passes(primal, f"{DETACH_SOFTMAX_SHIFT},enzyme-wrap{{{wrap}}},canonicalize,"
                            "remove-unnecessary-enzyme-ops,canonicalize,cse")
     source = "dx" if forward else "dy"
     pointers = []

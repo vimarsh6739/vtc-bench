@@ -2,7 +2,7 @@
 
 Use one Triton softmax to compare differentiating the row maximum, detaching it before AD, and centering the incoming derivative seed. The runner checks each JVP and VJP against FP64, chooses a schedule on calibration rows, then evaluates and replays it on new rows.
 
-Run from this folder with CUDA PyTorch, VTC, and the Triton-enabled Enzyme-JAX wheel with the softmax-shift and synchronized seed-read passes. The study calls the same Python FFI as VTC and fingerprints the loaded extension for replay.
+Run from this folder with CUDA PyTorch, VTC, and the Triton-enabled Enzyme-JAX wheel with `enzyme-triton-opt` and synchronized seed reads. The detached schedules use `detach-softmax-shift=true` and disable `fold-expanded-sum` to isolate the shift rewrite. The study calls the same Python FFI as VTC and fingerprints the loaded extension for replay.
 
 ```sh
 python softmax.py --pivot-seed --max-common-error 1e-5 --output /tmp/softmax-run

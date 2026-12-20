@@ -12,7 +12,7 @@ python liger_swiglu.py --mlp
 python liger_swiglu.py --production-only
 ```
 
-The writeback ablation uses the JAX MLIR bindings and calls the [discard-output pass](https://github.com/vimarsh6739/Enzyme-JAX/pull/6) through the installed Enzyme-JAX Python FFI. The stable sigmoid check also requires the synchronized seed-read rule in the wheel. The default allocates fresh gradient buffers. The `donate` control consumes its input storage. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
+The writeback ablation uses the JAX MLIR bindings and selects [the output-store rewrite](https://github.com/EnzymeAD/Enzyme-JAX/pull/4235) in `enzyme-triton-opt` with `discard-output=4`. This drops the primal output write while keeping its cotangent in argument 5. The stable sigmoid check also requires the synchronized seed-read rule in the wheel. The default allocates fresh gradient buffers. The `donate` control consumes its input storage. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
 
 ```sh
 python liger_swiglu.py --production-only --modes discard read_seed overwrite donate stable > /tmp/liger-summary.csv
