@@ -16,9 +16,10 @@ from liger_kernel.ops import swiglu
 import vtc
 
 
-def bind_swiglu(*, tiled, replay_output):
+def bind_swiglu(*, tiled, mode):
     """Bind a Liger kernel and its own launch settings to the dense PyTorch operation."""
     settings = swiglu._swiglu_tile_settings if tiled else swiglu.calculate_settings
+    output = vtc.DuplicatedNoNeed if mode == "consume_seed" else vtc.Duplicated
 
     def kernel():
         # Dynamo needs the Triton function to be reachable as a module attribute.
@@ -33,11 +34,13 @@ def bind_swiglu(*, tiled, replay_output):
         a, b, scale = inputs
         width = a.shape[-1]
         return (vtc.Duplicated(a, dinputs[0]), vtc.Duplicated(b, dinputs[1]),
-                vtc.Duplicated(outputs[0], doutputs[0]), width, scale, width, settings(width)[0])
+                output(outputs[0], doutputs[0]), width, scale, width, settings(width)[0])
 
     schedule = triton.heuristics({"num_warps": lambda meta: settings(meta["n_cols"])[1]})
-    # Explicit activities keep the output primal live for the control.
-    activities = ("dup",) * 3 + ("const",) * 4 if replay_output else None
+    # replay_output keeps the primal live. consume_seed explicitly drops
+    # the primal while retaining ordinary seed consumption. generated lets
+    # vtc.torch.autograd infer both optimizations.
+    activities = ("dup",) * 3 + ("const",) * 4 if mode == "replay_output" else None
     vjp = schedule(vtc.autodiff(kernel(), arg_activities=activities))
 
     @vtc.torch.autograd(grid=grid, vjp=(vjp, args))
@@ -69,9 +72,9 @@ class WritebackSwiGLU(torch.autograd.Function):
 
 @cache
 def generated_swiglu(mode):
-    if mode in ("generated", "replay_output"):
-        row = bind_swiglu(tiled=False, replay_output=mode == "replay_output")
-        tiled = bind_swiglu(tiled=True, replay_output=mode == "replay_output")
+    if mode in ("generated", "replay_output", "consume_seed"):
+        row = bind_swiglu(tiled=False, mode=mode)
+        tiled = bind_swiglu(tiled=True, mode=mode)
 
         def combined(a, b, scale):
             apply = tiled if swiglu._should_tile(a.shape[-1]) else row
@@ -140,6 +143,9 @@ def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173):
         errors[name] = [((v.double() - r).norm() / r.norm()).item() for v, r in zip(values, reference)]
     for generated, hand in zip(outputs["generated"], outputs["liger"]):
         torch.testing.assert_close(generated, hand, atol=atol, rtol=rtol)
+    if "consume_seed" in outputs:
+        for generated, consuming in zip(outputs["generated"], outputs["consume_seed"]):
+            torch.testing.assert_close(generated, consuming, atol=0, rtol=0)
 
     # Both replays start with identical restored inputs. Enqueue restorations
     # before the timing events. Keep all graph outputs alive for every replay.
@@ -182,7 +188,7 @@ if __name__ == "__main__":
     parser.add_argument("--samples", help="CSV output for individual timed replays")
     parser.add_argument("--mlp", action="store_true", help="Run the upstream MLP forward and parameter pullback check")
     parser.add_argument("--modes", nargs="+", default=[],
-                        choices=["replay_output", "read_seed", "overwrite", "donate", "stable"],
+                        choices=["replay_output", "consume_seed", "overwrite", "donate", "stable"],
                         help="SwiGLU ownership specializations to check and time alongside the baselines")
     args = parser.parse_args()
     if args.mlp:

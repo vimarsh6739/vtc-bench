@@ -53,9 +53,13 @@ def frozen_vjp(kernel):
     active = {'x': 'enzyme_dup', 'g': 'enzyme_dup', 'y': 'enzyme_dupnoneed'}
     acts = tuple(active.get(name, 'enzyme_const') for name in kernel.arg_names)
     runtime = tuple(name for name, ty in signature.items() if ty != 'constexpr')
-    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False)
+    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False,
+                     dead_shadow_args=(runtime.index('y'),))
     with _autodiff_pipeline(spec):
-        return triton.compile(src, target=target, options=options).asm['ttir']
+        vjp = triton.compile(src, target=target, options=options)
+    if 'y' not in vjp.metadata.vtc_readonly_seeds or 'y' not in vjp.metadata.vtc_unused_outputs:
+        raise ValueError('Expected an unused output and a read-only output seed')
+    return vjp.asm['ttir']
 
 
 if __name__ == '__main__':

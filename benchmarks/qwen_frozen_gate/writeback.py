@@ -31,16 +31,16 @@ def produce_gradients(source):
         block, = fn.regions[0].blocks
         args = list(block.arguments)
         accesses = {}
-        barrier, = [op for op in block.operations if op.name == 'gpu.barrier']
         for op in block.operations:
+            if op.name == 'gpu.barrier':
+                raise ValueError('Unexpected barrier in the read-only seed VJP')
             if isinstance(op, (tt.LoadOp, tt.StoreOp, tt.AtomicRMWOp)):
                 arg, path = operand_path(op.ptr, args)
                 if (arg, op.name) in accesses:
                     raise ValueError(f'Unexpected duplicate {op.name} on argument {arg}')
                 accesses[arg, op.name] = op, path
         expected = {(0, 'tt.load'), (1, 'tt.atomic_rmw'), (2, 'tt.load'),
-                    (3, 'tt.atomic_rmw'), (5, 'tt.load'),
-                    (5, 'tt.store'), (6, 'tt.load'), (7, 'tt.store')}
+                    (3, 'tt.atomic_rmw'), (5, 'tt.load'), (6, 'tt.load'), (7, 'tt.store')}
         if len(args) != 10 or list(args[4].uses) or accesses.keys() != expected:
             raise ValueError('Expected FLA frozen-weight RMSNorm memory ABI')
         # Pinned row/column mapping gives every valid index a unique owner.
@@ -55,11 +55,9 @@ def produce_gradients(source):
                 raise ValueError('Expected additive adjoint accumulation')
             tt.StoreOp(op.ptr, op.val, mask=op.mask, ip=ir.InsertionPoint(op), loc=op.location)
             op.erase()
-        # Enzyme already omitted y. The seed and saved reciprocal standard
-        # deviation belong to the caller and must survive the pullback.
-        for key in [(5, 'tt.store'), (7, 'tt.store')]:
-            accesses[key][0].erase()
-        barrier.erase()
+        # Enzyme already omitted the primal store and seed clear. Preserve
+        # the reciprocal standard deviation saved by the original forward.
+        accesses[7, 'tt.store'][0].erase()
         mod.operation.verify()
         return run_passes(mod.operation.get_asm(print_generic_op_form=True),
                           'canonicalize,cse,strip-debuginfo')

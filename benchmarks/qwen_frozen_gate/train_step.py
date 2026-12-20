@@ -17,7 +17,7 @@ from fla.modules.norm.fused_norm_gate import FusedRMSNormGated, layer_norm_gated
 from peft import LoraConfig, get_peft_model
 from transformers import AutoTokenizer, Qwen3_5ForConditionalGeneration
 
-from benchmark import hand_frozen, same_schedule_without_dw
+from benchmark import disjoint_seed, hand_frozen, same_schedule_without_dw
 
 
 class FrozenNorm(torch.autograd.Function):
@@ -43,8 +43,9 @@ class FrozenNorm(torch.autograd.Function):
         grid = (triton.cdiv(rows, 16), 1, 1)
         dx, dg = torch.empty_like(x), torch.empty_like(g)
         if mode == 'ad':
-            # Enzyme's DuplicatedNoNeed leaves the primal output pointer unused.
-            exe[grid](x, dx, g, dg, dy, dy, w, rstd, eps, rows)
+            # The compiled VJP leaves the primal pointer unused and only reads dy.
+            dy = disjoint_seed(dy, x, g, w, rstd)
+            exe[grid](x, dx, g, dg, dy.new_empty(()), dy, w, rstd, eps, rows)
         elif mode == 'hand':
             hand_frozen[grid](x, g, w, dy, rstd, dx, dg, rows, D=width, BT=16, num_warps=4)
         elif mode == 'stock-frozen':

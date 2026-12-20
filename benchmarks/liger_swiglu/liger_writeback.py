@@ -73,10 +73,9 @@ def specialize(module, mode):
     seed_clear.erase()
     if mode != "donate":
         barrier.erase()  # All written buffers are disjoint from the reads.
-    if mode in ("overwrite", "donate"):
-        for op in atomics:
-            tt.StoreOp(op.ptr, op.val, mask=op.mask, loc=op.location, ip=ir.InsertionPoint(op))
-            op.erase()
+    for op in atomics:
+        tt.StoreOp(op.ptr, op.val, mask=op.mask, loc=op.location, ip=ir.InsertionPoint(op))
+        op.erase()
 
 
 @functools.lru_cache()
@@ -119,7 +118,7 @@ def compiled_backward(dtype, width, scale, device, mode):
         mod = ir.Module.parse(generic)
         specialize(mod, mode)
         canonical = run_passes(mod.operation.get_asm(print_generic_op_form=True), "canonicalize,cse")
-    if canonical.count("tt.store ") != {"read_seed": 0, "overwrite": 2, "donate": 2}[mode]:
+    if canonical.count("tt.store ") != 2:
         raise ValueError("Unexpected memory writes after specialization")
     if ("gpu.barrier" in canonical) != (mode == "donate"):
         raise ValueError("Unexpected synchronization after specializing the writeback")
@@ -147,8 +146,6 @@ def backward(a, b, seed, scale, mode):
         da, db = a, b
     elif mode in ("overwrite", "stable"):
         da, db = torch.empty_like(a), torch.empty_like(b)
-    elif mode == "read_seed":
-        da, db = torch.zeros_like(a), torch.zeros_like(b)
     else:
         raise ValueError(f"Unknown pullback mode {mode}")
 

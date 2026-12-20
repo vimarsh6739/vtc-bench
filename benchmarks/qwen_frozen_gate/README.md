@@ -2,7 +2,9 @@
 
 The released Qwen3.5-0.8B model uses FLA gated RMSNorm at 18 Gated DeltaNet layers. During LoRA training, the activations and gates need gradients while the norm scale stays frozen. This benchmark runs the upstream Transformers model and PEFT update, changing only the FLA gate backward. It checks all adapter gradients and updates. [Model caller](https://github.com/huggingface/transformers/blob/v5.5.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L389-L402) · [FLA kernel](https://github.com/fla-org/flash-linear-attention/blob/6511ea3ecf7c3b390b15391e670d5bdcb657d914/fla/modules/norm/fused_norm_gate.py#L35-L107)
 
-Compile the upstream forward's TTIR VJP once. The VJP marks the output `y` as `enzyme_dupnoneed` so Enzyme skips the primal write. Its fresh-output specialization requires dense, nonaliasing input gradients. The compile step targets SM120 offline. The operator and the GSM8K and No Robots training runs use CUDA PyTorch, VTC’s default reverse pipeline and a Triton-enabled Enzyme-JAX wheel. The writeback specialization uses the wheel’s Python FFI and JAX MLIR bindings. Start in the repository root.
+Compile the upstream forward's TTIR VJP once. The VJP marks `y` as `enzyme_dupnoneed` and declares its outgoing shadow dead. The compiler checks that the primal pointer is unused and the incoming seed is read-only. The launcher borrows a contiguous, aligned cotangent disjoint from the saved activations and otherwise makes a copy. The fresh-output specialization requires dense, nonaliasing input gradients.
+
+The compile step targets SM120 offline. The operator and the GSM8K and No Robots training runs use CUDA PyTorch, VTC’s default reverse pipeline and a Triton-enabled Enzyme-JAX wheel. The writeback specialization uses the wheel’s Python FFI and JAX MLIR bindings. Start in the repository root.
 
 ```sh
 python -m pip install 'transformers==5.5.0' 'peft==0.18.1' 'accelerate==1.12.0' 'duckdb==1.4.2' einops matplotlib

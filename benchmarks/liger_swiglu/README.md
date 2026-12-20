@@ -17,15 +17,17 @@ The writeback ablation compares successive changes to the backward pass.
 | Mode | Output and gradient handling |
 | --- | --- |
 | `replay_output` | Explicit `arg_activities` keep the output `Duplicated` in `vtc.torch.autograd`. The VJP writes a temporary primal output, consumes a cloned seed and accumulates into zeroed gradients. |
-| `generated` | The default `vtc.torch.autograd` path infers `DuplicatedNoNeed` for the write-only output. Enzyme omits its store and still consumes the cloned seed. |
-| `read_seed` | With explicit `DuplicatedNoNeed`, the benchmark also removes the seed clear and reads the original cotangent. |
+| `consume_seed` | The binder explicitly uses `DuplicatedNoNeed` for the output. This reproduces dev9 behavior. The VJP omits the primal store and consumes a cloned seed. |
+| `generated` | The default `vtc.torch.autograd` path omits the output store and borrows the incoming contiguous seed for this read-only pullback. The kernel still accumulates into zeroed gradients. |
 | `overwrite` | Each element has a unique writer, so the kernel stores gradients into fresh, uninitialized buffers. |
 | `donate` | The kernel writes gradients into the two input buffers, consuming them. |
 
-The last three stages specialize the generated TTIR with the JAX MLIR bindings. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
+The first three modes use the same PyTorch wrapper, Triton kernel and launch settings. The benchmark checks that `consume_seed` and `generated` produce identical outputs and gradients. The last two stages specialize TTIR from raw `vtc.autodiff` with the JAX MLIR bindings. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
+
+The supplemental checks verify preservation of contiguous and transposed incoming cotangents across repeated backward calls. A transposed cotangent still needs a contiguous copy. Peak memory is measured separately with a contiguous BF16 seed.
 
 ```sh
-python liger_swiglu.py --production-only --modes replay_output read_seed overwrite donate stable > /tmp/liger-summary.csv
+python liger_swiglu.py --production-only --modes replay_output consume_seed overwrite donate stable > /tmp/liger-summary.csv
 python checks.py /tmp/liger-checks
 python plot.py /tmp/liger-summary.csv /tmp/liger-checks/backward-memory.csv /tmp/liger.png
 ```

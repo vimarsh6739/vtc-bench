@@ -64,6 +64,18 @@ def hand_frozen(x, g, w, dy, rstd, dx, dg, T, D: tl.constexpr, BT: tl.constexpr)
     tl.store(dg + offsets, seed * (xhat * weight[None, :]) * (sig + gate * sig * (1 - sig)), mask)
 
 
+def disjoint_seed(dy, x, g, w, rstd):
+    """Borrow a dense cotangent only when disjoint from all saved inputs."""
+    dy = dy.resolve_neg().contiguous()
+    start = dy.data_ptr()
+    end = start + dy.nbytes
+    for tensor in (x, g, w, rstd):
+        base = tensor.data_ptr()
+        if start < base + tensor.nbytes and base < end:
+            return dy.clone()
+    return dy if start % 16 == 0 else dy.clone()
+
+
 def functions(x, g, w, dy, compiled, full):
     rows, width = x.shape
     grid = (triton.cdiv(rows, 16), 1, 1)
@@ -86,7 +98,7 @@ def functions(x, g, w, dy, compiled, full):
             elif implementation == 'stock-frozen':
                 same_schedule_without_dw(x, g, w, dy, r, dx, dg)
             else:
-                compiled[grid](x, dx, g, dg, y, dy, w, r, 1.e-6, rows)
+                compiled[grid](x, dx, g, dg, y, disjoint_seed(dy, x, g, w, r), w, r, 1.e-6, rows)
         return y, dx, dg
     return {key: (lambda k=key: run(k)) for key in ('stock', 'stock-frozen', 'hand', 'ad')}
 

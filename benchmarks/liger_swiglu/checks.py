@@ -11,9 +11,8 @@ from liger_swiglu import generated_swiglu
 from liger_writeback import backward
 
 
-def ownership():
-    a, b = [torch.randn((8, 128), device="cuda").requires_grad_() for _ in range(2)]
-    seed = torch.randn((128, 8), device="cuda").T  # Noncontiguous incoming cotangent.
+def ownership(seed):
+    a, b = [torch.randn_like(seed, memory_format=torch.contiguous_format, requires_grad=True) for _ in range(2)]
     originals = [t.clone() for t in (a, b, seed)]
 
     def fresh_gradients(mode):
@@ -27,7 +26,7 @@ def ownership():
         return expected
 
     expected = fresh_gradients("overwrite")
-    for mode in ("replay_output", "generated", "read_seed"):
+    for mode in ("replay_output", "consume_seed", "generated"):
         for grad, ref in zip(fresh_gradients(mode), expected):
             torch.testing.assert_close(grad, ref)
 
@@ -57,7 +56,7 @@ def memory(directory):
     with (directory / "backward-memory.csv").open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["mode", "peak_increment_bytes", "da_reuses_a", "db_reuses_b"])
-        for mode in ("liger", "replay_output", "generated", "read_seed", "overwrite", "donate"):
+        for mode in ("liger", "replay_output", "consume_seed", "generated", "overwrite", "donate"):
             fn = swiglu.LigerSiLUMulFunction.apply if mode == "liger" else generated_swiglu(mode)
             # Warm compile first. Reset PyTorch allocator counters immediately
             # before the measured backward, with input, output and seed live.
@@ -106,7 +105,8 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
-    ownership()
+    ownership(torch.randn((8, 12288), device="cuda"))  # Contiguous, eligible for borrowing.
+    ownership(torch.randn((128, 8), device="cuda").T)  # Requires a contiguous copy.
     memory(args.directory)
     with (args.directory / "sigmoid-tail.csv").open("w", newline="") as stream:
         sigmoid_tail(stream)
