@@ -16,13 +16,20 @@ With the [staged wheel](../../README.md#artifact-evaluation), `stream-rolled --n
 
 ## Isolate TTIR optimizations
 
-Each run uses a rolled loop and checks the forward output and all gradients
-against FP64. The control uses VTC's default pipeline. The other three
-variants set `readonly_args=("K", "V")`, `allow_fp16_dot=True`, or both on
-`vtc.autodiff`. Only the post-AD options differ. `--triton-opts both`
-runs VTC's native TTIR optimization steps on the primal and derivative.
-`--triton-opts none` skips those two extra steps. Both use Triton's regular
-backend compilation. The four cases below default to `both`.
+All four cases run the same rolled kernel and check the output, dQ, dK and
+dV against FP64. They vary automatic replay and FP16 dot rounding through
+`vtc.autodiff`. The `stream-reload` case runs the same defaults as `stream-rolled`.
+
+| Case | Automatic replay | FP16 dot rounding |
+| --- | --- | --- |
+| `stream-control` | Off | Off |
+| `stream-reload` | On | Off |
+| `stream-fp16-dot` | Off | On |
+| `stream-reload-fp16-dot` | On | On |
+
+By default, `--triton-opts both` runs VTC's native TTIR optimizations on the
+primal and derivative. `--triton-opts none` skips those two steps. Both settings
+retain the Enzyme passes and Triton's regular backend compilation.
 
 ```sh
 run=$(mktemp -d)
@@ -38,15 +45,13 @@ for placement in both none; do
 done
 ```
 
-- `stream-reload` declares K and V immutable in the combined reverse kernel.
-  They are arguments 2 and 4 of `(Q, dQ, K, dK, V, dV, O, dO)`. All inputs,
-  outputs and gradient buffers have separate storage in this launcher.
-  The pass can reload the same masked tiles during the reverse loop.
-- `stream-fp16-dot` allows FP16 inputs for promoted dot products with FP32
-  accumulation. This is an approximation. Very small cotangents can lose
-  precision, and a large cotangent can overflow.
-- `stream-reload-fp16-dot` enables both options. The resources file records
-  the number of tapes and reserved scratch bytes per Triton program.
+All inputs, outputs and gradient buffers have separate storage in this launcher.
+VTC can therefore identify immutable inputs and replay the masked K and V
+loads in the reverse loop. The benchmark supplies no argument names or indices.
+Use `auto_replay=False` to measure the cost of keeping those tiles on tape.
+The resources file records tape counts and scratch bytes per Triton program.
 
-All variants check the output and all three input gradients. Their timing
-includes seed restoration and zeroing the input gradient buffers.
+`allow_fp16_dot=True` permits FP16 inputs to promoted dot products with FP32
+accumulation. This is an approximation. Very small cotangents can lose precision,
+and a large cotangent can overflow. Generated-kernel timings include seed
+restoration and zeroing the input gradient buffers.

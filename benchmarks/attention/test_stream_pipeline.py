@@ -1,23 +1,36 @@
-"""The attention ablations must change only the requested post-AD options."""
+"""The attention ablations must change only the requested optimizations."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
-from attention_vjp import STREAM_OPT, attention_stream
-from vtc import _autodiff, autodiff
+from attention_vjp import attention_stream, launch, native_optimizations
+from vtc import _autodiff
 
 
 @pytest.mark.parametrize("case,options", [
+    ("stream-rolled", " noalias-args=0,2,4,6"),
     ("stream-control", ""),
-    ("stream-reload", " readonly-args=2,4"),
+    ("stream-reload", " noalias-args=0,2,4,6"),
     ("stream-fp16-dot", " allow-fp16-dot=true"),
-    ("stream-reload-fp16-dot", " readonly-args=2,4 allow-fp16-dot=true"),
+    ("stream-reload-fp16-dot", " noalias-args=0,2,4,6 allow-fp16-dot=true"),
 ])
 def test_stream_pipeline(case, options):
-    diff = autodiff(attention_stream, **STREAM_OPT[case])
+    tensors = [SimpleNamespace(shape=(1, 2, 128, 64)) for _ in range(3)]
+    with patch.object(_autodiff._AutodiffKernel, "run", autospec=True) as run:
+        launch(case, tensors, object(), [object() for _ in tensors], object(), causal=True)
+    diff = run.call_args.args[0]
+    assert diff.primal is attention_stream
+    assert run.call_args.kwargs["UNROLL"] is False
     assert diff._pass_pipeline is None
+    assert not diff._opt.readonly_args
+    # Simulate the launcher finding disjoint storage for all primal and shadow buffers.
+    opt = replace(diff._opt, noalias_args=(0, 2, 4, 6)) if diff._auto_replay else diff._opt
     runtime = ("Q", "K", "V", "O")
     activities = ("enzyme_dup",) * 4
-    spec = _autodiff._DiffSpec(diff._mode, runtime, activities, runtime, "test", None, False, opt=diff._opt)
+    spec = _autodiff._DiffSpec(diff._mode, runtime, activities, runtime, "test", None, False, opt=opt)
     pipeline = spec.pipeline("revdiffeattention_stream", ("*fp16",) * 4, activities)
     default = _autodiff._DEFAULT_PIPELINES[_autodiff._REVERSE_MODE]
     post = "enzyme-triton-opt"
@@ -27,19 +40,20 @@ def test_stream_pipeline(case, options):
                                        post + ",lower-enzyme-triton")
 
 
-def test_native_optimization_controls(monkeypatch):
-    from test_utils import pass_placement
-
+@pytest.mark.parametrize("case,custom", [("stream-reload", False), ("stream-pre-ad", True)])
+def test_native_optimization_controls(monkeypatch, case, custom):
     seen = []
-    monkeypatch.setattr(_autodiff, "_optimize_ttir", lambda module: seen.append(module))
+    spec = SimpleNamespace(pass_pipeline="transform" if custom else None)
+    monkeypatch.setattr(_autodiff, "_optimize_ttir", seen.append)
     monkeypatch.setattr(_autodiff, "_run_enzyme", lambda primal, spec: "derivative")
     monkeypatch.setattr(_autodiff, "_pipeline_cache_key", lambda spec: ("kernel", "hash"))
-    with pass_placement("none"):
-        control = _autodiff._pipeline_cache_key(None)
-        _autodiff._differentiate_ttir_module("primal", None)
+    with native_optimizations(case, "none"):
+        control = _autodiff._pipeline_cache_key(spec)
+        _autodiff._differentiate_ttir_module("primal", spec)
         assert seen == []
-    with pass_placement("both"):
-        assert _autodiff._pipeline_cache_key(None) != control
-        _autodiff._differentiate_ttir_module("primal", None)
+    with native_optimizations(case, "both"):
+        both = _autodiff._pipeline_cache_key(spec)
+        _autodiff._differentiate_ttir_module("primal", spec)
         assert seen == ["primal", "derivative"]
-    assert _autodiff._pipeline_cache_key(None) == ("kernel", "hash")
+    assert both != control
+    assert _autodiff._pipeline_cache_key(spec) == (control if custom else both)

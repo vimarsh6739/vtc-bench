@@ -6,6 +6,7 @@ import importlib
 import math
 import statistics
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -88,13 +89,23 @@ def unroll_schedule(n, placement="before"):
     return reverse_transform_pipeline(text.replace("@KEY_TILES@", str(triton.cdiv(n, 32))), placement)
 
 
-# All buffers in run() have separate storage, and K and V remain immutable.
+# Keep the rolled kernel and VTC's pipeline fixed across the four ablations.
 STREAM_OPT = {
-    "stream-control": {},
-    "stream-reload": {"readonly_args": ("K", "V")},
-    "stream-fp16-dot": {"allow_fp16_dot": True},
-    "stream-reload-fp16-dot": {"readonly_args": ("K", "V"), "allow_fp16_dot": True},
+    "stream-control": {"auto_replay": False},
+    "stream-reload": {},
+    "stream-fp16-dot": {"auto_replay": False, "allow_fp16_dot": True},
+    "stream-reload-fp16-dot": {"allow_fp16_dot": True},
 }
+
+
+def default_placement(case):
+    custom = case in ("stream-pre-ad", "stream-post-ad", "tutorial-query-blocks", "tutorial-pre-ad")
+    return "none" if custom else "both"
+
+
+def native_optimizations(case, placement):
+    # Exercise VTC's production path when the requested placement is its default.
+    return nullcontext() if placement in (None, default_placement(case)) else pass_placement(placement)
 
 
 def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=None):
@@ -231,8 +242,7 @@ def run(args):
     print(f"nonzero output cotangent after launch: {torch.count_nonzero(shadow).item()}")
     labels = dict(case=args.case, causal=args.causal, n=args.n, d=args.dim, batch=args.batch,
                   heads=args.heads, seed=args.seed, prefix_seed=args.prefix_seed)
-    custom = args.case in ("stream-pre-ad", "stream-post-ad", "tutorial-query-blocks", "tutorial-pre-ad")
-    labels["triton_opts"] = args.triton_opts or ("none" if custom else "both")
+    labels["triton_opts"] = args.triton_opts or default_placement(args.case)
     if args.resources:
         for i, kernel in enumerate(kernels):
             ir = kernel.asm["ttir"]
@@ -291,8 +301,5 @@ if __name__ == "__main__":
     p.add_argument("--triton-opts", choices=("none", "both"),
                    help="Run or bypass VTC's extra native TTIR passes around AD")
     args = p.parse_args()
-    if args.triton_opts is None:
+    with native_optimizations(args.case, args.triton_opts):
         run(args)
-    else:
-        with pass_placement(args.triton_opts):
-            run(args)
