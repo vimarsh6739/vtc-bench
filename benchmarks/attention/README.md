@@ -55,3 +55,28 @@ The resources file records tape counts and scratch bytes per Triton program.
 accumulation. This is an approximation. Very small cotangents can lose precision,
 and a large cotangent can overflow. Generated-kernel timings include seed
 restoration and zeroing the input gradient buffers.
+
+## Skip fully masked causal tiles
+
+`stream-bounded` stops after the key tile containing the last query in each
+program. For query block `p` the loop visits
+`min(ceil((p + 1) * M / S), ceil(N / S))` key tiles, with 16 queries per
+block (`M`) and 32 keys per tile (`S`). The last tile still uses the causal and
+sequence masks. At 33 tokens the three programs visit 1, 1 and 2 tiles
+respectively. With `--no-causal` each program visits every key tile.
+
+Compare `stream-bounded` with `stream-rolled` to isolate the loop bound.
+`stream-bounded-control` and `stream-control` repeat the comparison with replay
+disabled. The bound varies by program, so fewer tile visits need not reduce
+the scratch space reserved for the longest loop.
+
+```sh
+run=$(mktemp -d)
+for placement in both none; do
+    for method in stream-rolled stream-bounded stream-control stream-bounded-control; do
+        python benchmarks/attention/attention_vjp.py "$method" --n 512 --heads 16 \
+            --triton-opts "$placement" --resources "$run/resources.csv" \
+            --csv "$run/checks.csv" --timings "$run/timings.csv"
+    done
+done
+```

@@ -10,20 +10,23 @@ from attention_vjp import attention_stream, launch, native_optimizations
 from vtc import _autodiff
 
 
-@pytest.mark.parametrize("case,options", [
-    ("stream-rolled", " noalias-args=0,2,4,6"),
-    ("stream-control", ""),
-    ("stream-reload", " noalias-args=0,2,4,6"),
-    ("stream-fp16-dot", " allow-fp16-dot=true"),
-    ("stream-reload-fp16-dot", " noalias-args=0,2,4,6 allow-fp16-dot=true"),
+@pytest.mark.parametrize("case,bounded,options", [
+    ("stream-rolled", False, " noalias-args=0,2,4,6"),
+    ("stream-control", False, ""),
+    ("stream-reload", False, " noalias-args=0,2,4,6"),
+    ("stream-fp16-dot", False, " allow-fp16-dot=true"),
+    ("stream-reload-fp16-dot", False, " noalias-args=0,2,4,6 allow-fp16-dot=true"),
+    ("stream-bounded", True, " noalias-args=0,2,4,6"),
+    ("stream-bounded-control", True, ""),
 ])
-def test_stream_pipeline(case, options):
+def test_stream_pipeline(case, bounded, options):
     tensors = [SimpleNamespace(shape=(1, 2, 128, 64)) for _ in range(3)]
     with patch.object(_autodiff._AutodiffKernel, "run", autospec=True) as run:
         launch(case, tensors, object(), [object() for _ in tensors], object(), causal=True)
     diff = run.call_args.args[0]
     assert diff.primal is attention_stream
     assert run.call_args.kwargs["UNROLL"] is False
+    assert run.call_args.kwargs["BOUNDED"] is bounded
     assert diff._pass_pipeline is None
     assert not diff._opt.readonly_args
     # Simulate the launcher finding disjoint storage for all primal and shadow buffers.

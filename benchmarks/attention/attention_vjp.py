@@ -66,7 +66,7 @@ def _stream_step(q, K, V, h, rows, dim, start, hi, mass, acc, N: tl.constexpr, D
 
 @triton.jit
 def attention_stream(Q, K, V, O, N: tl.constexpr, D: tl.constexpr, M: tl.constexpr, S: tl.constexpr,
-                     CAUSAL: tl.constexpr, UNROLL: tl.constexpr):
+                     CAUSAL: tl.constexpr, UNROLL: tl.constexpr, BOUNDED: tl.constexpr = False):
     h = tl.program_id(1)
     rows = tl.program_id(0) * M + tl.arange(0, M)
     dim = tl.arange(0, D)
@@ -79,7 +79,11 @@ def attention_stream(Q, K, V, O, N: tl.constexpr, D: tl.constexpr, M: tl.constex
         for block in tl.static_range(triton.cdiv(N, S)):
             hi, mass, acc = _stream_step(q, K, V, h, rows, dim, block * S, hi, mass, acc, N, D, S, CAUSAL)
     else:
-        for block in range(triton.cdiv(N, S)):
+        stop = triton.cdiv(N, S)
+        if BOUNDED and CAUSAL:
+            # Keep the tile containing the last query, including a partial tile.
+            stop = tl.minimum(tl.cdiv((tl.program_id(0) + 1) * M, S), stop)
+        for block in range(stop):
             hi, mass, acc = _stream_step(q, K, V, h, rows, dim, block * S, hi, mass, acc, N, D, S, CAUSAL)
     tl.store(O + addr, (acc / mass[:, None]).to(q.dtype), rows[:, None] < N)
 
@@ -89,12 +93,14 @@ def unroll_schedule(n, placement="before"):
     return reverse_transform_pipeline(text.replace("@KEY_TILES@", str(triton.cdiv(n, 32))), placement)
 
 
-# Keep the rolled kernel and VTC's pipeline fixed across the four ablations.
+# Compare replay on and off for each rolled schedule.
 STREAM_OPT = {
     "stream-control": {"auto_replay": False},
     "stream-reload": {},
     "stream-fp16-dot": {"auto_replay": False, "allow_fp16_dot": True},
     "stream-reload-fp16-dot": {"allow_fp16_dot": True},
+    "stream-bounded": {},
+    "stream-bounded-control": {"auto_replay": False},
 }
 
 
@@ -141,7 +147,7 @@ def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=
             schedule = {"pass_pipeline": unroll_schedule(n, placement)}
         return ad.autodiff(attention_stream, keep_temps=keep_temps, **schedule)[(triton.cdiv(n, 16), b * h)](
             *active, ad.Duplicated(out, seed), N=n, D=d, M=16, S=32, CAUSAL=causal,
-            UNROLL=case == "stream-unrolled", num_warps=4)
+            UNROLL=case == "stream-unrolled", BOUNDED=case.startswith("stream-bounded"), num_warps=4)
     return ad.autodiff(attention_tile)[(triton.cdiv(n, 16), b * h)](
         *active, ad.Duplicated(out, seed), N=n, D=d, M=16, S=max(16, triton.next_power_of_2(n)),
         CAUSAL=causal, num_warps=4)
