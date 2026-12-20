@@ -6,13 +6,12 @@ Benchmarks for [VTC](https://github.com/EnzymeAD/vtc), which differentiates Trit
 
 ## Artifact evaluation
 
-Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) selects VTC's `staging` extra, which pins the Triton-enabled `enzyme_ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
+Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins VTC `0.1.0.dev2`, which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
 
-For an editable install, use the sibling VTC checkout at `0.1.0.dev1` and [Enzyme-JAX staging at `c8a41701c`](https://github.com/EnzymeAD/Enzyme-JAX/commit/c8a41701ce2fc172d83c8363538f56a6fe2812f4). That build pins [Enzyme staging at `33b9b8214`](https://github.com/EnzymeAD/Enzyme/commit/33b9b821473a7dfc44d51552a91063f24c1ded8d). Start in this repository's root. The wheel must match the Python version of the active environment.
+For an editable install, follow [VTC's Git and Bazel instructions](https://github.com/EnzymeAD/vtc#build-the-compiler-from-git) to build the wheel in a sibling Enzyme-JAX checkout. Then run from this repository's root.
 
 ```sh
 mamba activate triton-dev
-(cd ../Enzyme-JAX-triton-ad && bazel build --repo_env=HERMETIC_PYTHON_VERSION=3.13 //:wheel)
 python -m pip install -r requirements.txt -e ../vtc --find-links ../Enzyme-JAX-triton-ad/bazel-bin
 cd benchmarks
 python saxpy/saxpy.py
