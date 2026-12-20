@@ -68,8 +68,10 @@ for placement in none pre post both; do
 done
 ```
 
-Compare `post` with `both` to measure what running the same passes before AD adds.
-All four placements retain Triton's ordinary compiler passes.
+Compare `post` with `both` to measure the effect of VTC's extra native Triton passes before AD.
+All four placements retain Triton's ordinary compiler passes. VTC's default
+Enzyme-JAX pipeline runs `enzyme-triton-opt` before and after AD in every
+placement. An explicit `pass_pipeline` controls its own Enzyme-JAX passes.
 The [shared helper](test_utils.py) applies the selected placement to public VTC calls in the benchmark process. Workloads calling the Enzyme-JAX FFI directly supply their own pipeline.
 
 ## Workloads
@@ -96,7 +98,9 @@ Generate measurements locally and pass those files to the plotting scripts. The 
 
 ## Reverse-mode tape requirements
 
-VTC `0.1.0.dev1` with the [staged wheel](../README.md#artifact-evaluation) lowers bounded tapes to per-program scratch. The explicit Transform schedules in [attention](attention/) and [EAGLE-3](eagle3/) run the same lowering pass after scheduling.
+VTC lowers bounded tapes to per-program scratch after the second `enzyme-triton-opt` pass. The explicit Transform schedules in [attention](attention/) and [EAGLE-3](eagle3/) run the same lowering pass after scheduling.
+
+The following checks used VTC `0.1.0.dev1` with the staged wheel.
 
 * On RTX 5090, rolled streaming attention passed the FP64 reference checks at 32, 33 and 128 keys for causal attention and 128 keys for dense attention. Dense `tutorial-static` also passed at 128 keys. The EAGLE-3 split merge passed with the loop rolled and with unrolling after AD.
 * Of 30 archived reverse programs, 23 compiled to SM120 cubins after lowering 177 tape allocations. Two of those FlexAttention specializations requested more shared memory than the GPU provides. Compilation alone does not establish launchability or gradient accuracy.
