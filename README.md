@@ -8,11 +8,12 @@ Benchmarks for [VTC](https://github.com/EnzymeAD/vtc), which differentiates Trit
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins VTC `0.1.0.dev2`, which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
 
-For an editable install, follow [VTC's Git and Bazel instructions](https://github.com/EnzymeAD/vtc#build-the-compiler-from-git) to build the wheel in a sibling Enzyme-JAX checkout. Then run from this repository's root.
+For an editable install with a sibling VTC checkout, install the [build prerequisites](https://github.com/EnzymeAD/vtc#install) and run from this repository's root.
 
 ```sh
 mamba activate triton-dev
-python -m pip install -r requirements.txt -e ../vtc --find-links ../Enzyme-JAX-triton-ad/bazel-bin
+python ../vtc/scripts/install_enzyme.py
+python -m pip install -r requirements.txt -e ../vtc
 cd benchmarks
 python saxpy/saxpy.py
 python saxpy/saxpy.py --steps 3
