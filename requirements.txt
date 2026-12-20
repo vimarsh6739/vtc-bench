@@ -1,0 +1,2 @@
+# Install with the matching local Enzyme-JAX wheel and VTC checkout (see README).
+vtc[staging]==0.1.0.dev1

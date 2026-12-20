@@ -40,8 +40,11 @@ def reverse_transform_pipeline(module, placement):
     from triton.runtime.cache import get_cache_manager
 
     reverse = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize"
+    # An explicit pipeline replaces VTC's default. Let the schedule transform
+    # the loops before lowering any remaining caches to Triton scratch.
+    lower = "lower-enzyme-triton,canonicalize"
     if placement == "none":
-        return reverse
+        return f"{reverse},{lower}"
 
     # The filename is part of VTC's cache key. Include the schedule contents
     # so that changing a template or its specialization also changes the key.
@@ -50,7 +53,7 @@ def reverse_transform_pipeline(module, placement):
     path = cache.get_file(filename) or cache.put(module, filename)
     transform = f"transform-preload-library{{transform-library-paths={json.dumps(path)}}},transform-interpreter"
     if placement == "before":
-        return f"{transform},{reverse}"
+        return f"{transform},{reverse},{lower}"
     if placement == "after":
-        return f"{reverse},{transform}"
+        return f"{reverse},{transform},{lower}"
     raise ValueError(f"Unknown transform placement {placement!r}")

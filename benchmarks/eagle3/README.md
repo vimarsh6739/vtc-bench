@@ -9,4 +9,4 @@ curl -fLo /tmp/eagle3-decode.py https://raw.githubusercontent.com/avinkumarUT/te
 python decode.py /tmp/eagle3-decode.py
 ```
 
-The default schedule unrolls the split loop before AD. Use `--unroll after` or `--unroll none` to reproduce the tape limitation on the pinned build. `--ir FILE` saves the derivative TTIR. [Archived measurements and reproduction details](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks/eagle3/README.md)
+The default schedule unrolls the split loop before AD. Use `--unroll after` or `--unroll none` to check bounded tape lowering in the split merge. Both pass the FP64 checks with the [staged wheel](../../README.md#artifact-evaluation). `--ir FILE` saves the derivative TTIR. [Archived measurements and reproduction details](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks/eagle3/README.md)

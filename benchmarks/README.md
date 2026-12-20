@@ -4,13 +4,13 @@
 
 Keep these results separate from performance comparisons.
 
-* [DFlash window](dflash_window_vjp/) compiles the upstream kernel and reproduces a reverse tape failure. Exit 2 identifies the `memref.alloc` diagnostic.
+* [DFlash window](dflash_window_vjp/) compiles the upstream kernel and reproduces a reverse tape failure. Exit 2 identifies a known tape diagnostic. The staged compiler cannot prove a bound for the window loop.
 * [AdamW LLVM probe](adamw/llvm-ad/probe.py) isolates an LLVM Enzyme failure on inline PTX loads. It uses LLVM `opt` and its plugin for this comparison only. The [Triton benchmark](adamw/) measures JVPs and VJPs at TTIR.
 * [Published TTIR replay](ttir_study/replay_prior.py) checks two backward implementations against FP64. Its LayerNorm case exposes an input-gradient error in the published backward.
 * [HDRNet’s original CUDA operator](hdrnet/cuda/) with `--as-published` reproduces a guide-gradient discrepancy at depth-bin boundaries. The default extraction corrects that convention.
 * [SwiGLU’s sigmoid tail](liger_swiglu/checks.py) and the [released iMeanFlow rotation](meanflow_rope/model.py) are numerical diagnostics within larger performance studies. Inspect the tail CSV and the released model’s tangent error separately.
 
-[SAXPY](saxpy/) and [two-key draft attention](dflash_replay/) are small correctness examples. [Attention](attention/) and [EAGLE-3](eagle3/) deliberately vary loop scheduling around AD. Preserve the failing schedules as controls.
+[SAXPY](saxpy/) and [two-key draft attention](dflash_replay/) are small correctness examples. [Attention](attention/) and [EAGLE-3](eagle3/) deliberately vary loop scheduling around AD. Use the rolled schedules to exercise tape lowering.
 
 ## Artifact evaluation
 
@@ -82,7 +82,7 @@ Each folder lists its inputs, run commands, upstream revision and any additional
 | Vision and audio | [RoPE-ViT training step](mixed_rope/), [iMeanFlow velocity JVP](meanflow_rope/), [HDRNet low-light training](hdrnet/training/) and [Whisper word alignment](whisper_alignment/) |
 | Inverse problems and optimization | [M87 closure-phase fit](m87/), [two-depth hologram](hologram/), [MovieLens factorization](movielens/) and [AdamW validation hypergradient](adamw/) |
 | Attention | [PyTorch FlexAttention JVP](flex_attention_jvp/), [Triton tutorial Q/K/V backward](attention/) and [EAGLE-3 split-merge backward](eagle3/) |
-| Speculative decode controls | [Two-key teaching example](dflash_replay/), [batched query VJP](dflash_vjp/) and [actual DFlash window kernel](dflash_window_vjp/). The window kernel compiles forward. Its reverse still needs loop-tape lowering. |
+| Speculative decode controls | [Two-key teaching example](dflash_replay/), [batched query VJP](dflash_vjp/) and [actual DFlash window kernel](dflash_window_vjp/). The window kernel compiles forward. Its reverse needs a provable tape bound. |
 | Recurrent layers and normalization | [FLA Gated DeltaNet JVP](gated_delta_jvp/), [tile selection](gated_delta_schedule/), [FLA Q/K normalization](fla_norm/), [Liger SwiGLU](liger_swiglu/) and [Liger GroupNorm](groupnorm/) |
 | AD comparisons | [GradBench LogSumExp](gradbench_lse/), [softmax scheduling and numerical error](ttir_study/) and [source size versus runtime](code_comparison/) |
 
@@ -95,6 +95,14 @@ Generate measurements locally and pass those files to the plotting scripts. The 
 * The [FlexAttention tile sweep](flex_attention_jvp/tune.py) records hardware limits separately. On RTX 5090 the 64 × 128 JVP requests 131,072 bytes of shared memory with 101,376 available. The other ten tiles passed.
 
 ## Reverse-mode tape requirements
+
+VTC `0.1.0.dev1` with the [staged wheel](../README.md#artifact-evaluation) lowers bounded tapes to per-program scratch. The explicit Transform schedules in [attention](attention/) and [EAGLE-3](eagle3/) run the same lowering pass after scheduling.
+
+* On RTX 5090, rolled streaming attention passed the FP64 reference checks at 32, 33 and 128 keys for causal attention and 128 keys for dense attention. Dense `tutorial-static` also passed at 128 keys. The EAGLE-3 split merge passed with the loop rolled and with unrolling after AD.
+* Of 30 archived reverse programs, 23 compiled to SM120 cubins after lowering 177 tape allocations. Two of those FlexAttention specializations requested more shared memory than the GPU provides. Compilation alone does not establish launchability or gradient accuracy.
+* The DFlash window VJP lacks a provable constant bound. Four tutorial attention and two grouped EAGLE-3 first-stage probes exceed the signed 32-bit scratch offset range with the inferred bounds.
+
+### Historical results before tape lowering
 
 Checked on RTX 5090 with [VTC a15ff5e](https://github.com/EnzymeAD/vtc/commit/a15ff5ecc981c7ac3033e11e97ca31e8d4ade645), Triton 3.9.0 and the Triton-enabled `enzyme_ad` 0.0.10 wheel. Each blocked case below produced `memref.alloc` in the differentiated MLIR and failed when Triton parsed that operation. Each count is the number of allocation operations in one specialization.
 

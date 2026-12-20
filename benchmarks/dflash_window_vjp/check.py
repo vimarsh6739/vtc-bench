@@ -22,7 +22,8 @@ from triton.runtime.jit import create_function_from_signature, MockTensor
 
 
 SOURCE_SHA256 = "564212736ec4eb02e1566effff571d9c35402772598c4d190d07af09903c6d28"
-TAPE_DIAGNOSTIC = "Dialect `memref' not found for custom op 'memref.alloc'"
+UNBOUNDED_TAPE = "cannot prove a constant upper bound for Triton tape length"
+LEGACY_TAPE = "Dialect `memref' not found for custom op 'memref.alloc'"
 
 
 def load_kernel(path, expected_digest):
@@ -82,7 +83,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="the fork's extend_attention.py")
     parser.add_argument("--sha256", default=SOURCE_SHA256, help="expected source digest (defaults to the pinned fork)")
-    parser.add_argument("--ir-dir", type=Path, help="save forward.ttir and the generated reverse MLIR")
+    parser.add_argument("--ir-dir", type=Path, help="save forward TTIR and available reverse input or output MLIR")
     parser.add_argument("--reverse-worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     module = load_kernel(args.source.resolve(), args.sha256)
@@ -92,16 +93,22 @@ def main():
     if args.reverse_worker:
         return 0
 
-    # Triton's native MLIR diagnostic goes to stderr. Only classify that exact
-    # failure; propagate the full diagnostics for any new compiler failure.
+    # A failure during tape planning precedes VTC writing the derivative.
+    # Older wheels instead fail while parsing the generated memref.alloc.
     with tempfile.TemporaryDirectory() as temp_dir:
         result = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--reverse-worker"],
                                 env={**os.environ, "TMPDIR": temp_dir}, stderr=subprocess.PIPE, text=True)
         derivative = next(Path(temp_dir).glob("triton-enzyme-out-*.mlir"), None)
-        if result.returncode and args.ir_dir and derivative:
-            shutil.copyfile(derivative, args.ir_dir / "reverse.mlir")
-        if result.returncode and derivative and TAPE_DIAGNOSTIC in result.stderr:
-            print(f"Known reverse tape blocker: {TAPE_DIAGNOSTIC}", file=sys.stderr)
+        if result.returncode and args.ir_dir:
+            if derivative:
+                shutil.copyfile(derivative, args.ir_dir / "reverse.mlir")
+            elif wrapper := next(Path(temp_dir).glob("triton-enzyme-in-*.mlir"), None):
+                shutil.copyfile(wrapper, args.ir_dir / "reverse-input.mlir")
+        if result.returncode and UNBOUNDED_TAPE in result.stderr:
+            print(f"Known reverse tape blocker: {UNBOUNDED_TAPE}", file=sys.stderr)
+            return 2
+        if result.returncode and derivative and LEGACY_TAPE in result.stderr:
+            print(f"Known reverse tape blocker: {LEGACY_TAPE}", file=sys.stderr)
             return 2
         sys.stderr.write(result.stderr)
         return 1 if result.returncode else 0

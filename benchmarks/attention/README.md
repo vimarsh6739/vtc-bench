@@ -12,4 +12,4 @@ python benchmarks/attention/attention_vjp.py stream-pre-ad --n 113 --timings "$r
 python benchmarks/attention/plot_attention_vjp.py "$run/timing.csv" "$run/latency.png"
 ```
 
-On the measured build the unspecialized descriptor VJP and the rolled pointer VJP with multiple key tiles expose unsupported reverse tape allocations. Use `--help` for those compiler ablations. [Archived measurements and original reproduction commands](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/attention/results/attention-sm120)
+With the [staged wheel](../../README.md#artifact-evaluation), `stream-rolled --n 33` exercises a second key tile and passes the gradient checks. The dense `tutorial-static` case passes at 128 tokens. The unspecialized tutorial still exceeds the scratch offset range at that size. [Archived measurements and original reproduction commands](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/attention/results/attention-sm120)
