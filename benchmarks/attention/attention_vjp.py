@@ -16,7 +16,7 @@ import vtc as ad
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from test_utils import reverse_transform_pipeline
+from test_utils import pass_placement, reverse_transform_pipeline
 
 
 @triton.jit
@@ -88,6 +88,25 @@ def unroll_schedule(n, placement="before"):
     return reverse_transform_pipeline(text.replace("@KEY_TILES@", str(triton.cdiv(n, 32))), placement)
 
 
+# The combined ABI is (Q, dQ, K, dK, V, dV, O, dO). All buffers in
+# run() have separate storage, and K and V remain immutable throughout.
+STREAM_OPT = {
+    "stream-control": "",
+    "stream-reload": "readonly-args=2,4",
+    "stream-fp16-dot": "allow-fp16-dot=true",
+    "stream-reload-fp16-dot": "readonly-args=2,4 allow-fp16-dot=true",
+}
+
+
+def stream_pipeline(case):
+    # Mirror the pinned Enzyme sequence. Only the second invocation changes.
+    post = "enzyme-triton-opt"
+    if options := STREAM_OPT[case]:
+        post += "{function=revdiffeattention_stream " + options + "}"
+    return ("enzyme-triton-opt,enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,"
+            f"canonicalize,{post},lower-enzyme-triton,canonicalize")
+
+
 def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=None):
     b, h, n, d = tensors[0].shape
     active = [ad.Duplicated(x, dx) for x, dx in zip(tensors, gradients)]
@@ -119,6 +138,8 @@ def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=
         if case in ("stream-pre-ad", "stream-post-ad"):
             placement = "before" if case == "stream-pre-ad" else "after"
             schedule["pass_pipeline"] = unroll_schedule(n, placement)
+        elif case in STREAM_OPT:
+            schedule["pass_pipeline"] = stream_pipeline(case)
         return ad.autodiff(attention_stream, keep_temps=keep_temps, **schedule)[(triton.cdiv(n, 16), b * h)](
             *active, ad.Duplicated(out, seed), N=n, D=d, M=16, S=32, CAUSAL=causal,
             UNROLL=case == "stream-unrolled", num_warps=4)
@@ -222,11 +243,15 @@ def run(args):
     print(f"nonzero output cotangent after launch: {torch.count_nonzero(shadow).item()}")
     labels = dict(case=args.case, causal=args.causal, n=args.n, d=args.dim, batch=args.batch,
                   heads=args.heads, seed=args.seed, prefix_seed=args.prefix_seed)
+    custom = args.case in ("stream-pre-ad", "stream-post-ad", "tutorial-query-blocks", "tutorial-pre-ad")
+    labels["triton_opts"] = args.triton_opts or ("none" if custom or args.case in STREAM_OPT else "both")
     if args.resources:
         for i, kernel in enumerate(kernels):
             ir = kernel.asm["ttir"]
             append_csv(args.resources, [dict(**labels, kernel_index=i, registers=kernel.n_regs,
                                              local_bytes_thread=4 * kernel.n_spills, shared_bytes_cta=kernel.metadata.shared,
+                                             scratch_bytes_program=kernel.metadata.global_scratch_size,
+                                             tapes=ir.count("ttg.global_scratch_alloc"),
                                              tt_dots=ir.count("tt.dot "), tt_atomics=ir.count("tt.atomic_rmw"),
                                              tt_descriptor_reductions=ir.count("tt.descriptor_reduce"),
                                              scf_loops=ir.count("scf.for"))])
@@ -262,7 +287,7 @@ def run(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("case", nargs="?", default="tutorial-query-blocks", choices=("tutorial", "tutorial-static", "tutorial-pre-ad", "tutorial-query-blocks",
-                                   "tile", "stream-rolled", "stream-unrolled", "stream-pre-ad", "stream-post-ad"))
+                                   "tile", "stream-rolled", "stream-unrolled", "stream-pre-ad", "stream-post-ad", *STREAM_OPT))
     p.add_argument("--n", type=int, default=128)
     p.add_argument("--dim", type=int, default=64)
     p.add_argument("--batch", type=int, default=1)
@@ -275,4 +300,15 @@ if __name__ == "__main__":
     p.add_argument("--timings", type=Path)
     p.add_argument("--keep-temps", action="store_true", help="Retain Enzyme input and derivative MLIR")
     p.add_argument("--dump", type=Path)
-    run(p.parse_args())
+    p.add_argument("--triton-opts", choices=("none", "both"),
+                   help="Run or bypass VTC's extra native TTIR passes around AD")
+    args = p.parse_args()
+    # Match VTC's normal placement by default for the new explicit variants.
+    # Keep historical unroll schedules and the original launch path intact.
+    if args.triton_opts is None and args.case in STREAM_OPT:
+        args.triton_opts = "both"
+    if args.triton_opts is None:
+        run(args)
+    else:
+        with pass_placement(args.triton_opts):
+            run(args)
