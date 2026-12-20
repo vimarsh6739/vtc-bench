@@ -98,7 +98,7 @@ Generate measurements locally and pass those files to the plotting scripts. The 
 
 ## Reverse-mode tape requirements
 
-VTC lowers bounded tapes to per-program scratch after the second `enzyme-triton-opt` pass. The explicit Transform schedules in [attention](attention/) and [EAGLE-3](eagle3/) run the same lowering pass after scheduling.
+VTC lowers bounded tapes to per-program scratch after the second `enzyme-triton-opt` pass. The explicit Transform schedules in [attention](attention/) and [EAGLE-3](eagle3/) keep both optimizer passes and insert their schedule immediately before the selected pass.
 
 The following checks used VTC `0.1.0.dev1` with the staged wheel.
 

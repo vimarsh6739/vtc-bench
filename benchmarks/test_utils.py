@@ -39,10 +39,10 @@ def reverse_transform_pipeline(module, placement):
     import json
     from triton.runtime.cache import get_cache_manager
 
-    reverse = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize"
-    # An explicit pipeline replaces VTC's default. Let the schedule transform
-    # the loops before lowering any remaining caches to Triton scratch.
-    lower = "lower-enzyme-triton,canonicalize"
+    # Retain VTC's pre- and post-AD passes in this explicit pipeline. Run
+    # each transform before optimizing the resulting primal or derivative.
+    reverse = "enzyme-triton-opt,enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize"
+    lower = "enzyme-triton-opt,lower-enzyme-triton,canonicalize"
     if placement == "none":
         return f"{reverse},{lower}"
 
