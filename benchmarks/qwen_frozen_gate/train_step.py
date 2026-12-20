@@ -43,7 +43,7 @@ class FrozenNorm(torch.autograd.Function):
         grid = (triton.cdiv(rows, 16), 1, 1)
         dx, dg = torch.empty_like(x), torch.empty_like(g)
         if mode == 'ad':
-            # The replay primal output argument is dead after writeback specialization.
+            # Enzyme's DuplicatedNoNeed leaves the primal output pointer unused.
             exe[grid](x, dx, g, dg, dy, dy, w, rstd, eps, rows)
         elif mode == 'hand':
             hand_frozen[grid](x, g, w, dy, rstd, dx, dg, rows, D=width, BT=16, num_warps=4)

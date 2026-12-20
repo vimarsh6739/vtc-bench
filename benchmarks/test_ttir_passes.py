@@ -3,7 +3,9 @@
 from pathlib import Path
 from string import Template
 
-from ttir_passes import DETACH_SOFTMAX_SHIFT, discard_output, run_passes
+from vtc._autodiff import _find_tt_func
+
+from ttir_passes import DETACH_SOFTMAX_SHIFT, run_passes
 
 
 def test_detach_softmax_shift_before_ad():
@@ -17,22 +19,20 @@ def test_detach_softmax_shift_before_ad():
     assert detached.count('"tt.reduce"') < baseline.count('"tt.reduce"')
 
 
-def test_discard_preserves_seed_clear_and_unrelated_sum():
+def test_no_need_omits_primal_store_but_consumes_seed():
     module = """
-    tt.func @rev(%out: !tt.ptr<f32>, %seed: !tt.ptr<f32>, %x: tensor<4xf32>) -> tensor<4xf32> {
-      %a = tt.expand_dims %x {axis = 1 : i32} : tensor<4xf32> -> tensor<4x1xf32>
-      %b = "tt.reduce"(%a) <{axis = 1 : i32}> ({
-      ^bb0(%l: f32, %r: f32):
-        %sum = arith.addf %l, %r : f32
-        tt.reduce.return %sum : f32
-      }) : (tensor<4x1xf32>) -> tensor<4xf32>
-      %zero = arith.constant 0.0 : f32
-      tt.store %out, %zero : !tt.ptr<f32>
-      tt.store %seed, %zero : !tt.ptr<f32>
-      tt.return %b : tensor<4xf32>
+    tt.func @copy(%x: !tt.ptr<f32>, %out: !tt.ptr<f32>) {
+      %a = tt.load %x : !tt.ptr<f32>
+      tt.store %out, %a : !tt.ptr<f32>
+      tt.return
     }
     """
-    result = run_passes(module, discard_output("rev", 0))
-    assert result.count("tt.store ") == 1
-    assert "tt.store %arg1," in result
-    assert '"tt.reduce"' in result
+    for activity in ("enzyme_dup", "enzyme_dupnoneed"):
+        reverse = (f"enzyme-wrap{{infn=copy outfn=rev argTys=enzyme_dup,{activity} "
+                   "mode=ReverseModeCombined},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse")
+        derivative = _find_tt_func(run_passes(module, reverse), "rev")
+        assert ("tt.store %arg2," in derivative) == (activity == "enzyme_dup")
+        assert "tt.load %arg3 " in derivative
+        assert "gpu.barrier" in derivative
+        assert "tt.store %arg3," in derivative
+        assert "tt.atomic_rmw fadd" in derivative

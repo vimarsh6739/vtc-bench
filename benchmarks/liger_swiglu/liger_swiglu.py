@@ -5,6 +5,7 @@ import copy
 import csv
 import random
 import sys
+from functools import cache
 from statistics import median
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,7 +16,7 @@ from liger_kernel.ops import swiglu
 import vtc
 
 
-def bind_swiglu(*, tiled):
+def bind_swiglu(*, tiled, replay_output):
     """Bind a Liger kernel and its own launch settings to the dense PyTorch operation."""
     settings = swiglu._swiglu_tile_settings if tiled else swiglu.calculate_settings
 
@@ -35,8 +36,11 @@ def bind_swiglu(*, tiled):
                 vtc.Duplicated(outputs[0], doutputs[0]), width, scale, width, settings(width)[0])
 
     schedule = triton.heuristics({"num_warps": lambda meta: settings(meta["n_cols"])[1]})
+    # Explicit activities keep the output primal live for the control.
+    activities = ("dup",) * 3 + ("const",) * 4 if replay_output else None
+    vjp = schedule(vtc.autodiff(kernel(), arg_activities=activities))
 
-    @vtc.torch.autograd(grid=grid, vjp=(schedule(vtc.autodiff(kernel())), args))
+    @vtc.torch.autograd(grid=grid, vjp=(vjp, args))
     def apply(a, b, scale):
         width = a.shape[-1]
         block, warps = settings(width)
@@ -45,15 +49,6 @@ def bind_swiglu(*, tiled):
         return out
 
     return apply
-
-
-row_swiglu = bind_swiglu(tiled=False)
-tiled_swiglu = bind_swiglu(tiled=True)
-
-
-def combined_swiglu(a, b, scale):
-    apply = tiled_swiglu if swiglu._should_tile(a.shape[-1]) else row_swiglu
-    return apply(a.contiguous(), b.contiguous(), float(scale))
 
 
 class WritebackSwiGLU(torch.autograd.Function):
@@ -72,9 +67,17 @@ class WritebackSwiGLU(torch.autograd.Function):
         return da.view_as(seed), db.view_as(seed), None, None
 
 
+@cache
 def generated_swiglu(mode):
-    if mode == "generated":
-        return combined_swiglu
+    if mode in ("generated", "replay_output"):
+        row = bind_swiglu(tiled=False, replay_output=mode == "replay_output")
+        tiled = bind_swiglu(tiled=True, replay_output=mode == "replay_output")
+
+        def combined(a, b, scale):
+            apply = tiled if swiglu._should_tile(a.shape[-1]) else row
+            return apply(a.contiguous(), b.contiguous(), float(scale))
+
+        return combined
     return lambda a, b, scale: WritebackSwiGLU.apply(a, b, scale, mode)
 
 
@@ -178,7 +181,8 @@ if __name__ == "__main__":
     parser.add_argument("--production-only", action="store_true", help="Only the 3,072 × 12,288 BF16 case")
     parser.add_argument("--samples", help="CSV output for individual timed replays")
     parser.add_argument("--mlp", action="store_true", help="Run the upstream MLP forward and parameter pullback check")
-    parser.add_argument("--modes", nargs="+", default=[], choices=["discard", "read_seed", "overwrite", "donate", "stable"],
+    parser.add_argument("--modes", nargs="+", default=[],
+                        choices=["replay_output", "read_seed", "overwrite", "donate", "stable"],
                         help="SwiGLU ownership specializations to check and time alongside the baselines")
     args = parser.parse_args()
     if args.mlp:

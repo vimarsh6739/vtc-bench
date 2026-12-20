@@ -4,11 +4,6 @@
 DETACH_SOFTMAX_SHIFT = "enzyme-triton-opt{fold-expanded-sum=false detach-softmax-shift=true}"
 
 
-def discard_output(function: str, argument: int) -> str:
-    """Only discard the specified primal output in a writeback ablation."""
-    return f"enzyme-triton-opt{{fold-expanded-sum=false function={function} discard-output={argument}}}"
-
-
 def run_passes(module, pipeline, *, generic=False):
     """Return standalone TTIR without location aliases, optionally in generic form."""
     from enzyme_ad.jax import enzyme_call

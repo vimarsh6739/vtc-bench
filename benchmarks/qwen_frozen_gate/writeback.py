@@ -39,9 +39,9 @@ def produce_gradients(source):
                     raise ValueError(f'Unexpected duplicate {op.name} on argument {arg}')
                 accesses[arg, op.name] = op, path
         expected = {(0, 'tt.load'), (1, 'tt.atomic_rmw'), (2, 'tt.load'),
-                    (3, 'tt.atomic_rmw'), (4, 'tt.store'), (5, 'tt.load'),
+                    (3, 'tt.atomic_rmw'), (5, 'tt.load'),
                     (5, 'tt.store'), (6, 'tt.load'), (7, 'tt.store')}
-        if len(args) != 10 or accesses.keys() != expected:
+        if len(args) != 10 or list(args[4].uses) or accesses.keys() != expected:
             raise ValueError('Expected FLA frozen-weight RMSNorm memory ABI')
         # Pinned row/column mapping gives every valid index a unique owner.
         # This specialization requires distinct dense tensors and fresh outputs.
@@ -55,7 +55,9 @@ def produce_gradients(source):
                 raise ValueError('Expected additive adjoint accumulation')
             tt.StoreOp(op.ptr, op.val, mask=op.mask, ip=ir.InsertionPoint(op), loc=op.location)
             op.erase()
-        for key in [(4, 'tt.store'), (5, 'tt.store'), (7, 'tt.store')]:
+        # Enzyme already omitted y. The seed and saved reciprocal standard
+        # deviation belong to the caller and must survive the pullback.
+        for key in [(5, 'tt.store'), (7, 'tt.store')]:
             accesses[key][0].erase()
         barrier.erase()
         mod.operation.verify()

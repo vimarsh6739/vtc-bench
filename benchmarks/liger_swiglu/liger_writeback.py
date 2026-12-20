@@ -10,10 +10,10 @@ import triton
 from jaxlib.mlir import ir
 from jaxlib.triton import dialect as tt
 from liger_kernel.ops import swiglu
-from vtc import Const, Duplicated, autodiff
+from vtc import Const, Duplicated, DuplicatedNoNeed, autodiff
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ttir_passes import discard_output, run_passes
+from ttir_passes import run_passes
 
 
 def address(pointer, arguments):
@@ -46,13 +46,14 @@ def specialize(module, mode):
             raise ValueError(f"Unexpected operation {op.name}")
 
     # The launch uses Liger's own contiguous indexing, one program per row
-    # (or row/tile pair). Each valid element has one writer. Check all six
-    # pointers use identical address expressions and masks. A caller outside
-    # these two specific launch patterns cannot infer uniqueness from this test.
+    # (or row/tile pair). Each valid element has one writer. Check the primal
+    # output is unused and all accesses use matching offsets and masks. These
+    # checks alone cannot establish uniqueness for arbitrary kernels.
     expected = {0: ["tt.load"], 1: ["tt.atomic_rmw"], 2: ["tt.load"],
-                3: ["tt.atomic_rmw"], 4: ["tt.store"], 5: ["tt.load", "tt.store"]}
-    if len(args) not in (8, 9) or any([op.name for idx, op, _ in accesses if idx == base] != names
-                             for base, names in expected.items()):
+                3: ["tt.atomic_rmw"], 4: [], 5: ["tt.load", "tt.store"]}
+    if len(args) not in (8, 9) or list(args[4].uses) or any(
+        [op.name for idx, op, _ in accesses if idx == base] != names for base, names in expected.items()
+    ):
         raise ValueError("Unexpected Liger reverse memory ABI")
     mask, path = accesses[0][1].mask, accesses[0][2]
     if any(offset != path or op.mask != mask for _, op, offset in accesses):
@@ -69,10 +70,9 @@ def specialize(module, mode):
                 list(op.result.uses) or ops.index(op) <= ops.index(seed_clear)):
             raise ValueError("Expected two final relaxed additions with unused results")
 
-    if mode != "discard":
-        seed_clear.erase()
-        if mode != "donate":
-            barrier.erase()  # All written buffers are disjoint from the reads.
+    seed_clear.erase()
+    if mode != "donate":
+        barrier.erase()  # All written buffers are disjoint from the reads.
     if mode in ("overwrite", "donate"):
         for op in atomics:
             tt.StoreOp(op.ptr, op.val, mask=op.mask, loc=op.location, ip=ir.InsertionPoint(op))
@@ -89,25 +89,28 @@ def compiled_backward(dtype, width, scale, device, mode):
 
     # The CUDA allocations we accept have the same specialization as these
     # aligned dummy pointers. Only the specialization, not their data, is used.
-    dummy = torch.empty(16, dtype=dtype, device=device)
-    dup = Duplicated(dummy, dummy)
+    a, da, b, db, out, seed = [torch.empty(16, dtype=dtype, device=device) for _ in range(6)]
 
     launch = dict(BLOCK_SIZE=block, num_warps=warps, grid=(1,))
     if mode == "stable":
         from liger_sigmoid import stabilize_sigmoid
         from vtc._autodiff import _find_tt_func, _make_public
 
-        primal = kernel.warmup(dummy, dummy, dummy, width, scale, width, **launch)
+        primal = kernel.warmup(a, b, out, width, scale, width, **launch)
         generic = run_passes(primal.asm["ttir"], "strip-debuginfo", generic=True)
         stable = stabilize_sigmoid(generic)
-        active = ["enzyme_dup"] * 3 + ["enzyme_const"] * (3 if swiglu._should_tile(width) else 2)
+        active = ["enzyme_dup", "enzyme_dup", "enzyme_dupnoneed"]
+        active += ["enzyme_const"] * (3 if swiglu._should_tile(width) else 2)
         name = kernel.__name__
         wrap = f"enzyme-wrap{{infn={name} outfn=revdiffe{name} argTys={','.join(active)} mode=ReverseModeCombined}}"
         derivative = run_passes(stable, f"{wrap},canonicalize,remove-unnecessary-enzyme-ops,canonicalize")
         vjp_ir = "module {\n" + _make_public(_find_tt_func(derivative, "revdiffe" + name)) + "\n}"
         mode = "overwrite"
     else:
-        vjp = autodiff(kernel).warmup(dup, dup, dup, Const(width), Const(scale), width, **launch)
+        if mode == "donate":
+            da, db = a, b
+        vjp = autodiff(kernel).warmup(Duplicated(a, da), Duplicated(b, db), DuplicatedNoNeed(out, seed),
+                                     Const(width), Const(scale), width, **launch)
         vjp_ir = vjp.asm["ttir"]
     generic = run_passes(vjp_ir, "strip-debuginfo", generic=True)
     with ir.Context() as ctx:
@@ -115,16 +118,16 @@ def compiled_backward(dtype, width, scale, device, mode):
         tt.register_dialect(ctx)
         mod = ir.Module.parse(generic)
         specialize(mod, mode)
-        discard = discard_output(f"revdiffe{kernel.__name__}", 4)
-        canonical = run_passes(mod.operation.get_asm(print_generic_op_form=True), f"{discard},canonicalize,cse")
-    if canonical.count("tt.store ") != {"discard": 1, "read_seed": 0, "overwrite": 2, "donate": 2}[mode]:
+        canonical = run_passes(mod.operation.get_asm(print_generic_op_form=True), "canonicalize,cse")
+    if canonical.count("tt.store ") != {"read_seed": 0, "overwrite": 2, "donate": 2}[mode]:
         raise ValueError("Unexpected memory writes after specialization")
-    if ("gpu.barrier" in canonical) != (mode in ("discard", "donate")):
+    if ("gpu.barrier" in canonical) != (mode == "donate"):
         raise ValueError("Unexpected synchronization after specializing the writeback")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "liger_backward.ttir"
         path.write_text(canonical)
-        return triton.compile(str(path), options={"num_warps": warps}), block
+        # The ABI retains a pointer for the unused primal output.
+        return triton.compile(str(path), options={"num_warps": warps}), block, out
 
 
 def backward(a, b, seed, scale, mode):
@@ -144,17 +147,16 @@ def backward(a, b, seed, scale, mode):
         da, db = a, b
     elif mode in ("overwrite", "stable"):
         da, db = torch.empty_like(a), torch.empty_like(b)
-    elif mode in ("discard", "read_seed"):
+    elif mode == "read_seed":
         da, db = torch.zeros_like(a), torch.zeros_like(b)
     else:
         raise ValueError(f"Unknown pullback mode {mode}")
 
-    executable, block = compiled_backward(a.dtype, width, scale, a.device, mode)
+    executable, block, out = compiled_backward(a.dtype, width, scale, a.device, mode)
     grid = (rows, triton.cdiv(width, block), 1) if swiglu._should_tile(width) else (rows, 1, 1)
-    cotangent = seed.clone() if mode == "discard" else seed
     # Liger specializes n_cols only in the one-program-per-row implementation.
     runtime_width = (width,) if swiglu._should_tile(width) else ()
-    executable[grid](a, da, b, db, seed, cotangent, width, scale, *runtime_width)
+    executable[grid](a, da, b, db, out, seed, width, scale, *runtime_width)
     if mode == "donate":
         torch.autograd.graph.increment_version((a, b))
     return da, db

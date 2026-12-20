@@ -15,13 +15,21 @@ def ownership():
     a, b = [torch.randn((8, 128), device="cuda").requires_grad_() for _ in range(2)]
     seed = torch.randn((128, 8), device="cuda").T  # Noncontiguous incoming cotangent.
     originals = [t.clone() for t in (a, b, seed)]
-    fresh = generated_swiglu("overwrite")(a, b, 1.0)
-    expected = torch.autograd.grad(fresh, (a, b), seed, retain_graph=True)
-    repeated = torch.autograd.grad(fresh, (a, b), seed)
-    for grad, again in zip(expected, repeated):
-        torch.testing.assert_close(grad, again, rtol=0, atol=0)
-    for t, old in zip((a, b, seed), originals):
-        torch.testing.assert_close(t, old, rtol=0, atol=0)
+
+    def fresh_gradients(mode):
+        fresh = generated_swiglu(mode)(a, b, 1.0)
+        expected = torch.autograd.grad(fresh, (a, b), seed, retain_graph=True)
+        repeated = torch.autograd.grad(fresh, (a, b), seed)
+        for grad, again in zip(expected, repeated):
+            torch.testing.assert_close(grad, again, rtol=0, atol=0)
+        for t, old in zip((a, b, seed), originals):
+            torch.testing.assert_close(t, old, rtol=0, atol=0)
+        return expected
+
+    expected = fresh_gradients("overwrite")
+    for mode in ("replay_output", "generated", "read_seed"):
+        for grad, ref in zip(fresh_gradients(mode), expected):
+            torch.testing.assert_close(grad, ref)
 
     donated = generated_swiglu("donate")(a, b, 1.0)
     grads = torch.autograd.grad(donated, (a, b), seed, retain_graph=True)
@@ -49,7 +57,7 @@ def memory(directory):
     with (directory / "backward-memory.csv").open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["mode", "peak_increment_bytes", "da_reuses_a", "db_reuses_b"])
-        for mode in ("liger", "generated", "discard", "read_seed", "overwrite", "donate"):
+        for mode in ("liger", "replay_output", "generated", "read_seed", "overwrite", "donate"):
             fn = swiglu.LigerSiLUMulFunction.apply if mode == "liger" else generated_swiglu(mode)
             # Warm compile first. Reset PyTorch allocator counters immediately
             # before the measured backward, with input, output and seed live.

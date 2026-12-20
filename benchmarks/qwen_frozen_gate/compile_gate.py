@@ -50,7 +50,8 @@ def frozen_vjp(kernel):
     bound, specialization, raw_options = bind(*args, **config, **options)
     _, signature, constants, attrs = kernel._pack_args(backend, {**config, **options}, bound, specialization, raw_options)
     src = ASTSource(kernel, signature, constants, attrs)
-    acts = tuple('enzyme_dup' if name in {'x', 'g', 'y'} else 'enzyme_const' for name in kernel.arg_names)
+    active = {'x': 'enzyme_dup', 'g': 'enzyme_dup', 'y': 'enzyme_dupnoneed'}
+    acts = tuple(active.get(name, 'enzyme_const') for name in kernel.arg_names)
     runtime = tuple(name for name, ty in signature.items() if ty != 'constexpr')
     spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False)
     with _autodiff_pipeline(spec):

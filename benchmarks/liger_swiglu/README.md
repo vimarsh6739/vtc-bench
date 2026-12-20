@@ -12,10 +12,20 @@ python liger_swiglu.py --mlp
 python liger_swiglu.py --production-only
 ```
 
-The writeback ablation uses the JAX MLIR bindings and selects [the output-store rewrite](https://github.com/EnzymeAD/Enzyme-JAX/pull/4235) in `enzyme-triton-opt` with `discard-output=4`. This drops the primal output write while keeping its cotangent in argument 5. The stable sigmoid check also requires the synchronized seed-read rule in the wheel. The default allocates fresh gradient buffers. The `donate` control consumes its input storage. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
+The writeback ablation compares successive changes to the backward pass.
+
+| Mode | Output and gradient handling |
+| --- | --- |
+| `replay_output` | Explicit `arg_activities` keep the output `Duplicated` in `vtc.torch.autograd`. The VJP writes a temporary primal output, consumes a cloned seed and accumulates into zeroed gradients. |
+| `generated` | The default `vtc.torch.autograd` path infers `DuplicatedNoNeed` for the write-only output. Enzyme omits its store and still consumes the cloned seed. |
+| `read_seed` | With explicit `DuplicatedNoNeed`, the benchmark also removes the seed clear and reads the original cotangent. |
+| `overwrite` | Each element has a unique writer, so the kernel stores gradients into fresh, uninitialized buffers. |
+| `donate` | The kernel writes gradients into the two input buffers, consuming them. |
+
+The last three stages specialize the generated TTIR with the JAX MLIR bindings. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
 
 ```sh
-python liger_swiglu.py --production-only --modes discard read_seed overwrite donate stable > /tmp/liger-summary.csv
+python liger_swiglu.py --production-only --modes replay_output read_seed overwrite donate stable > /tmp/liger-summary.csv
 python checks.py /tmp/liger-checks
 python plot.py /tmp/liger-summary.csv /tmp/liger-checks/backward-memory.csv /tmp/liger.png
 ```
