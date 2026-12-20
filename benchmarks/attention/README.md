@@ -17,8 +17,9 @@ With the [staged wheel](../../README.md#artifact-evaluation), `stream-rolled --n
 ## Isolate TTIR optimizations
 
 Each run uses a rolled loop and checks the forward output and all gradients
-against FP64. The control matches the default Enzyme pipeline. Only the
-post-AD options differ in the other three variants. `--triton-opts both`
+against FP64. The control uses VTC's default pipeline. The other three
+variants set `readonly_args=("K", "V")`, `allow_fp16_dot=True`, or both on
+`vtc.autodiff`. Only the post-AD options differ. `--triton-opts both`
 runs VTC's native TTIR optimization steps on the primal and derivative.
 `--triton-opts none` skips those two extra steps. Both use Triton's regular
 backend compilation. The four cases below default to `both`.

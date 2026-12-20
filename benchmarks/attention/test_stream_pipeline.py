@@ -2,8 +2,8 @@
 
 import pytest
 
-from attention_vjp import stream_pipeline
-from vtc import _autodiff
+from attention_vjp import STREAM_OPT, attention_stream
+from vtc import _autodiff, autodiff
 
 
 @pytest.mark.parametrize("case,options", [
@@ -13,7 +13,12 @@ from vtc import _autodiff
     ("stream-reload-fp16-dot", " readonly-args=2,4 allow-fp16-dot=true"),
 ])
 def test_stream_pipeline(case, options):
-    pipeline = stream_pipeline(case)
+    diff = autodiff(attention_stream, **STREAM_OPT[case])
+    assert diff._pass_pipeline is None
+    runtime = ("Q", "K", "V", "O")
+    activities = ("enzyme_dup",) * 4
+    spec = _autodiff._DiffSpec(diff._mode, runtime, activities, runtime, "test", None, False, opt=diff._opt)
+    pipeline = spec.pipeline("revdiffeattention_stream", ("*fp16",) * 4, activities)
     default = _autodiff._DEFAULT_PIPELINES[_autodiff._REVERSE_MODE]
     post = "enzyme-triton-opt"
     if options:
