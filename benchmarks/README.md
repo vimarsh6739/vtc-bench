@@ -52,7 +52,7 @@ Each row identifies the comparison that answers one question. Use the same input
 | Does centering the seed reduce cancellation? | Compare `tensor-control`, `tensor-centered` and `tensor-pivot` in the [softmax study](ttir_study/). | FP64 error across seed regimes and held-out latency |
 | Should the JVP use the primal tile? | Time the same [Gated DeltaNet JVP](gated_delta_schedule/) with the tiles selected for the primal and JVP. | Paired latency on a held-out seed |
 | What changes when PyTorch requests the tangent separately? | Compare the fused `generated` JVP and the separate `vtc_torch` launches for [iMeanFlow](meanflow_rope/) at identical launch settings. | Operator latency and eager model time |
-| Which gradient buffers need initialization or copies? | Compare the [SwiGLU](liger_swiglu/) writeback stages and the [GroupNorm](groupnorm/) pointer and tile-value VJPs. | Forward and backward latency, seed ownership and SwiGLU peak memory |
+| Which gradient buffers need initialization or copies? | Compare the [SwiGLU](liger_swiglu/) writeback stages and the [GroupNorm](groupnorm/) pointer and tile-value VJPs. | [SwiGLU backward kernel latency](liger_swiglu/kernel_only.py), forward and backward latency, seed ownership and SwiGLU peak memory |
 | Which saved-state simplifications help? | Compare `paired-ad`, `paired-ad-finite` and `paired-ad-fold` in [FLA normalization](fla_norm/). | Q/K latency and gradient error |
 | How much does restricting activity save? | Compare `generated` and `full_projected` in [AdamW](adamw/) mode `vjp_g`, or `stock` and `stock-frozen` for the [Qwen gate](qwen_frozen_gate/). | Operator latency and active input gradients |
 

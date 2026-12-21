@@ -1,4 +1,4 @@
-"""Compare the TTIR pullback of Liger's SwiGLU with its training implementation."""
+"""Compare generated and handwritten SwiGLU pullbacks with separate gradients."""
 
 import argparse
 import copy
@@ -14,6 +14,7 @@ import torch
 import triton
 from liger_kernel.ops import swiglu
 import vtc
+from handwritten import HandwrittenSwiGLU
 
 
 def bind_swiglu(*, tiled, mode):
@@ -98,7 +99,7 @@ def check_mlp(mode="generated", include_mode=False, header=True):
     writer = csv.writer(sys.stdout, lineterminator="\n")
     if header:
         writer.writerow((["mode"] if include_mode else []) +
-                        ["dtype", "output", "generated_vs_liger_rel_l2", "generated_vs_fp64_rel_l2"])
+                        ["dtype", "output", "generated_vs_handwritten_rel_l2", "generated_vs_fp64_rel_l2"])
     for dtype in [torch.float32, torch.bfloat16]:
         model = module.LigerSwiGLUMLP(config).to(device="cuda", dtype=dtype)
         x = torch.randn((2, 17, config.hidden_size), device="cuda").to(dtype).requires_grad_()
@@ -108,7 +109,8 @@ def check_mlp(mode="generated", include_mode=False, header=True):
             y = net(features)
             return (y, *torch.autograd.grad(y, (features, *net.parameters()), seed.to(y.dtype)))
 
-        hand = compute(model, x)
+        with patch.object(module, "_swiglu_dispatch", lambda a, b: HandwrittenSwiGLU.apply(a, b, 1.0)):
+            hand = compute(model, x)
         with patch.object(module, "_swiglu_dispatch", lambda a, b: generated_swiglu(mode)(a, b, 1.0)):
             generated = compute(model, x)
         with patch.object(module, "_swiglu_dispatch", lambda a, b: torch.nn.functional.silu(a) * b):
@@ -118,6 +120,7 @@ def check_mlp(mode="generated", include_mode=False, header=True):
         for name, new, old, ref in zip(names, generated, hand, reference):
             torch.testing.assert_close(new, old, atol=tolerance, rtol=tolerance)
             torch.testing.assert_close(new.double(), ref, atol=tolerance, rtol=tolerance)
+            torch.testing.assert_close(old.double(), ref, atol=tolerance, rtol=tolerance)
             writer.writerow(([mode] if include_mode else []) + [dtype, name, ((new.double() - old).norm() / old.double().norm()).item(),
                              ((new.double() - ref).norm() / ref.norm()).item()])
 
@@ -129,19 +132,30 @@ def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173):
     a64 = a.double().requires_grad_()
     b64 = b.double().requires_grad_()
     reference = evaluate(lambda x, y, s: torch.nn.functional.silu(s * x) * y, a64, b64, seed.double(), scale)
-    impls = {"liger": swiglu.LigerSiLUMulFunction.apply, "generated": generated_swiglu("generated")}
+    impls = {"handwritten": HandwrittenSwiGLU.apply, "generated": generated_swiglu("generated")}
     impls.update({mode: generated_swiglu(mode) for mode in modes})
     errors, outputs, graphs, inputs = {}, {}, {}, {}
     atol, rtol = {torch.float32: (1e-4, 1e-4), torch.float16: (.05, .05), torch.bfloat16: (.1, .05)}[dtype]
+    original_seed = seed.clone()
+
+    def check_storage(name, x, y, values):
+        torch.testing.assert_close(seed, original_seed, atol=0, rtol=0)
+        if name == "donate":
+            return
+        torch.testing.assert_close(x, a, atol=0, rtol=0)
+        torch.testing.assert_close(y, b, atol=0, rtol=0)
+        buffers = (x, y, seed, *values)
+        assert len({t.untyped_storage().data_ptr() for t in buffers}) == len(buffers), name
+
     for name, fn in impls.items():
         x, y = (value.clone().requires_grad_() for value in (a, b))
         values = evaluate(fn, x, y, seed, scale)
-        # The handwritten backward reuses its two input buffers for outputs.
+        check_storage(name, x, y, values)
         outputs[name] = tuple(value.detach().clone() for value in values)
         for value, expected in zip(values, reference):
             torch.testing.assert_close(value.double(), expected, atol=atol, rtol=rtol)
         errors[name] = [((v.double() - r).norm() / r.norm()).item() for v, r in zip(values, reference)]
-    for generated, hand in zip(outputs["generated"], outputs["liger"]):
+    for generated, hand in zip(outputs["generated"], outputs["handwritten"]):
         torch.testing.assert_close(generated, hand, atol=atol, rtol=rtol)
     if "consume_seed" in outputs:
         for generated, consuming in zip(outputs["generated"], outputs["consume_seed"]):
@@ -175,6 +189,7 @@ def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173):
             if trial >= 5:
                 samples[name].append(start.elapsed_time(end) * 1000)
     for name in impls:
+        check_storage(name, *inputs[name], captured[name])
         for value, expected in zip(captured[name], reference):
             torch.testing.assert_close(value.double(), expected, atol=atol, rtol=rtol)
     return errors, samples

@@ -14,8 +14,8 @@ with args.summary.open() as f:
     latency = {r["impl"]: float(r["median_us"]) for r in csv.DictReader(f) if int(r["rows"]) == 3072}
 with args.memory.open() as f:
     memory = {r["mode"]: int(r["peak_increment_bytes"]) / 2**20 for r in csv.DictReader(f)}
-modes = ["replay_output", "consume_seed", "generated", "overwrite", "donate", "liger"]
-labels = ["Replay output", "Consume seed", "Generated", "Write gradients", "Reuse inputs", "Liger"]
+modes = ["replay_output", "consume_seed", "generated", "overwrite", "donate", "handwritten"]
+labels = ["Replay output", "Consume seed", "Generated", "Write gradients", "Reuse inputs", "Handwritten"]
 fig, axes = plt.subplots(1, 2, figsize=(8, 3.4), sharey=True, layout="constrained")
 for axis, data, xlabel in zip(axes, (latency, memory), ("Forward + backward (µs)", "Backward peak increment (MiB)")):
     bars = axis.barh(labels, [data[m] for m in modes])
