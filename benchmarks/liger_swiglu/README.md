@@ -17,9 +17,9 @@ The writeback ablation compares successive changes to the backward pass.
 | Mode | Output and gradient handling |
 | --- | --- |
 | `replay_output` | Explicit `arg_activities` keep the output `Duplicated` in `vtc.torch.autograd`. The VJP writes a temporary primal output, consumes a cloned seed and accumulates into zeroed gradients. |
-| `consume_seed` | The binder explicitly uses `DuplicatedNoNeed` for the output. This reproduces dev9 behavior. The VJP omits the primal store and consumes a cloned seed. |
-| `generated` | The default `vtc.torch.autograd` path omits the output store and borrows the incoming contiguous seed for this read-only pullback. The kernel still accumulates into zeroed gradients. |
-| `overwrite` | Each element has a unique writer, so the kernel stores gradients into fresh, uninitialized buffers. |
+| `consume_seed` | The binder explicitly uses `DuplicatedNoNeed` for the output. The VJP omits the primal store and consumes a cloned seed. The gradient store optimization still applies. |
+| `generated` | The default `vtc.torch.autograd` path omits the output store and borrows the incoming contiguous seed for this read-only pullback. VTC initializes gradients to zero. The compiler proves each element has a unique writer and emits two direct stores. |
+| `overwrite` | A benchmark control writes gradients to fresh, uninitialized buffers. This also skips the two PyTorch zero fills. |
 | `donate` | The kernel writes gradients into the two input buffers, consuming them. |
 
 The first three modes use the same PyTorch wrapper, Triton kernel and launch settings. The benchmark checks that `consume_seed` and `generated` produce identical outputs and gradients. The last two stages specialize TTIR from raw `vtc.autodiff` with the JAX MLIR bindings. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
