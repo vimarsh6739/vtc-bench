@@ -7,51 +7,77 @@ from statistics import median
 
 import torch
 import triton
-from fla.modules.norm.l2norm import l2norm_bwd, l2norm_fwd
-from vtc import autodiff, Const, Duplicated
-
-from kernels import fla_forward, normalize_pair, paired_backward, saved_pullback
+from fla.modules.norm.l2norm import l2norm_bwd, l2norm_fwd, l2norm_fwd_kernel, l2norm_fwd_kernel_row
+from vtc import Const, Duplicated, DuplicatedNoNeed, autodiff
 
 EPS = 1e-6
 DTYPE = {torch.bfloat16: 'bf16', torch.float16: 'fp16', torch.float32: 'fp32'}
+METHODS = ('fla', 'combined', 'paired-fla', 'paired-ad', 'paired-ad-finite', 'paired-ad-fold')
 
 
-def run(method, xs, seeds, bt, warps):
-    q, k = xs
-    rows, width = q.numel() // q.shape[-1], q.shape[-1]
+def prepare(method, xs, seeds, bt, warps, backward):
+    """Return setup and one Q/K launch. Setup is outside the timed CUDA graph."""
+    rows, width = xs[0].numel() // xs[0].shape[-1], xs[0].shape[-1]
     bd = triton.next_power_of_2(width)
-    if method in ('fla', 'combined'):
-        saved = [l2norm_fwd(x) for x in xs]
-        ys, rs = zip(*saved)
-        if method == 'fla':
-            grads = [l2norm_bwd(y, r, d) for y, r, d in zip(ys, rs, seeds)]
-        else:
-            # FLA's wide row kernel uses a flattened sum. Triton prints
-            # tt.reshape ... allow_reorder, which Enzyme-JAX cannot parse.
-            # Use FLA's explicit-axis kernel with the same one-row grid.
-            rows_per_program = bt if width <= 512 else 1
-            reverse = autodiff(fla_forward)
-            grads = []
-            for x, seed in zip(xs, seeds):
-                dx = torch.zeros_like(x)
-                y = torch.empty_like(x)
-                r = torch.empty(rows, device=q.device, dtype=torch.float32)
-                reverse[(triton.cdiv(rows, rows_per_program),)](
-                    Duplicated(x, dx), Duplicated(y, seed.clone()), Const(r), Const(EPS),
-                    Const(rows), D=width, BD=bd, BT=rows_per_program, num_warps=warps)
-                grads.append(dx)
-    else:
-        ys, rs = normalize_pair(q, k, EPS, bt, warps)
+    if method == 'combined':
+        # Match upstream l2norm_fwd dispatch. Only the handwritten side autotunes.
+        row = width > 512
+        reverse = autodiff((l2norm_fwd_kernel_row if row else l2norm_fwd_kernel).fn)
+        grid = (rows if row else triton.cdiv(rows, bt),)
+        runtime_size = Const(width if row else rows)
+        options = dict(BD=bd, num_warps=warps)
+        if not row:
+            options.update(D=width, BT=bt)
+        output = DuplicatedNoNeed if backward else Duplicated
+        ys = [torch.empty_like(x) for x in xs]
+        rs = [torch.empty(x.shape[:-1], device=x.device, dtype=torch.float32) for x in xs]
         grads = [torch.empty_like(x) for x in xs]
-        grid = (triton.cdiv(rows, bt), 2)
+        shadows = [torch.empty_like(x) for x in xs]
+
+        def reset():
+            for dx, dy, seed in zip(grads, shadows, seeds):
+                dx.zero_()
+                dy.copy_(seed)
+
+        def launch():
+            for x, dx, y, dy, r in zip(xs, grads, ys, shadows, rs):
+                reverse[grid](Duplicated(x, dx), output(y, dy), Const(r), Const(EPS), runtime_size, **options)
+            return tuple(grads) if backward else (*ys, *rs, *grads)
+
+        return reset, launch
+
+    if method == 'fla':
+        def forward():
+            return tuple(zip(*(l2norm_fwd(x, eps=EPS) for x in xs)))
+
+        saved = forward() if backward else None
+
+        def launch():
+            ys, rs = saved if backward else forward()
+            grads = tuple(l2norm_bwd(y, r, d, eps=EPS) for y, r, d in zip(ys, rs, seeds))
+            return grads if backward else (*ys, *rs, *grads)
+
+        return None, launch
+
+    # The paired saved-state experiments are separate from the upstream comparison.
+    from kernels import normalize_pair, paired_backward, saved_pullback
+
+    saved = normalize_pair(*xs, EPS, bt, warps) if backward else None
+    grid = (triton.cdiv(rows, bt), 2)
+    if method != 'paired-fla':
+        kernel = saved_pullback(rows, width, DTYPE[xs[0].dtype], bt, warps,
+                                method != 'paired-ad', method == 'paired-ad-fold')
+
+    def launch():
+        ys, rs = saved if backward else normalize_pair(*xs, EPS, bt, warps)
+        grads = tuple(torch.empty_like(x) for x in xs)
         if method == 'paired-fla':
             paired_backward[grid](*ys, *rs, *seeds, *grads, EPS, rows, width, bd, bt, num_warps=warps)
-        elif method in ('paired-ad', 'paired-ad-finite', 'paired-ad-fold'):
-            kernel = saved_pullback(rows, width, DTYPE[q.dtype], bt, warps, method != 'paired-ad', method == 'paired-ad-fold')
-            kernel[(grid[0], 2, 1)](*ys, *rs, *seeds, *grads)
         else:
-            raise ValueError(method)
-    return *ys, *rs, *grads
+            kernel[(*grid, 1)](*ys, *rs, *seeds, *grads)
+        return grads if backward else (*ys, *rs, *grads)
+
+    return None, launch
 
 
 def reference(xs, seeds):
@@ -82,7 +108,7 @@ def check(values, truth, dtype):
     # Normalize each row separately, so near-zero rows with gradients ~1000
     # don't hide errors elsewhere. Also check absolute error for exact-zero rows.
     errors = []
-    for value, expected in zip(values, truth):
+    for value, expected in zip(values, truth, strict=True):
         diff = (value.double() - expected).reshape(-1, value.shape[-1])
         denom = expected.reshape_as(diff).norm(dim=1).clamp_min(1e-8)
         worst = (diff.norm(dim=1) / denom).amax().item()
@@ -91,30 +117,42 @@ def check(values, truth, dtype):
     return errors
 
 
-def time_graphs(fns, repeats, launches, seed):
-    graphs, outputs = {}, {}
-    for name, fn in fns.items():
-        fn()
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph):
-            for _ in range(launches):
-                outputs[name] = fn()
-        graphs[name] = graph
-        graph.replay()
+def time_graphs(methods, repeats, seed, truth, dtype):
+    graphs, resets, outputs = {}, {}, {}
+    for name, calls in methods.items():
+        for reset, launch in calls:
+            if reset is not None:
+                reset()
+            check(launch(), truth, dtype)
+        if calls[0][0] is not None:
+            resets[name] = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(resets[name]):
+                for reset, _ in calls:
+                    reset()
+            resets[name].replay()
+        graphs[name] = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graphs[name]):
+            outputs[name] = [launch() for _, launch in calls]
+        graphs[name].replay()
+        for values in outputs[name]:
+            check(values, truth, dtype)
+
     torch.cuda.synchronize()
-    samples = {name: [] for name in fns}
+    samples = {name: [] for name in methods}
     rng = random.Random(seed)
-    for i in range(5 + repeats):
+    for i in range(30 + repeats):
         order = list(graphs)
         rng.shuffle(order)
         for name in order:
+            if name in resets:
+                resets[name].replay()
             a, b = (torch.cuda.Event(enable_timing=True) for _ in range(2))
             a.record()
             graphs[name].replay()
             b.record()
             b.synchronize()
-            if i >= 5:
-                samples[name].append(a.elapsed_time(b) * 1000 / launches)
+            if i >= 30:
+                samples[name].append(a.elapsed_time(b) * 1000 / len(methods[name]))
     return samples, outputs
 
 
@@ -131,8 +169,10 @@ SHAPES = {
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, required=True)
-    p.add_argument('--cases', nargs='+', default=list(SHAPES))
-    p.add_argument('--methods', nargs='+', default=['fla', 'combined', 'paired-fla', 'paired-ad', 'paired-ad-finite', 'paired-ad-fold'])
+    p.add_argument('--cases', nargs='+', choices=SHAPES, default=list(SHAPES))
+    p.add_argument('--methods', nargs='+', choices=METHODS, default=['fla', 'combined'])
+    p.add_argument('--scope', choices=['full', 'backward'], default='full',
+                   help='Return outputs and gradients together, or time just the gradient computation')
     p.add_argument('--bt', type=int, default=16)
     p.add_argument('--warps', type=int, default=4)
     p.add_argument('--repeats', type=int, default=31)
@@ -140,36 +180,53 @@ def main():
     p.add_argument('--seed', type=int, default=71)
     p.add_argument('--ir-dir', type=Path, help='Also save each generated saved-state pullback and its PTX')
     args = p.parse_args()
+    if min(args.repeats, args.launches, args.bt, args.warps) < 1:
+        p.error('repeats, launches, bt and warps must be positive')
+    backward = args.scope == 'backward'
     args.output.mkdir(parents=True, exist_ok=False)
     with (args.output / 'timings.csv').open('w', newline='') as timing, (args.output / 'summary.csv').open('w', newline='') as summary:
         raw, rec = csv.writer(timing, lineterminator='\n'), csv.writer(summary, lineterminator='\n')
-        raw.writerow(['case', 'method', 'sample', 'us'])
-        rec.writerow(['case', 'shape', 'dtype', 'method', 'median_us', 'q_err', 'k_err', 'qr_err', 'kr_err', 'dq_err', 'dk_err'])
+        raw.writerow(['case', 'method', 'sample', 'us', 'scope', 'seed'])
+        fields = [] if backward else ['q_err', 'k_err', 'qr_err', 'kr_err']
+        rec.writerow(['case', 'shape', 'dtype', 'method', 'median_us', *fields, 'dq_err', 'dk_err',
+                      'scope', 'seed', 'kernel', 'vtc_bt', 'vtc_warps'])
         for label in args.cases:
             shape, dtype = SHAPES[label]
             xs, seeds = make_inputs(shape, dtype, args.seed)
-            original = [s.clone() for s in seeds]
+            original = [x.clone() for x in (*xs, *seeds)]
             truth = reference(xs, seeds)
-            fns = {m: lambda m=m: run(m, xs, seeds, args.bt, args.warps) for m in args.methods}
-            for name, fn in fns.items():
-                check(fn(), truth, dtype)
-            samples, outputs = time_graphs(fns, args.repeats, args.launches, args.seed)
-            for name, values in outputs.items():
-                errors = check(values, truth, dtype)
+            if backward:
+                truth = truth[-2:]
+            # Each call needs its own writable gradients and seed copies.
+            methods = {m: [prepare(m, xs, seeds, args.bt, args.warps, backward) for _ in range(args.launches)]
+                       for m in args.methods}
+            samples, outputs = time_graphs(methods, args.repeats, args.seed, truth, dtype)
+            for name, calls in outputs.items():
+                errors = [max(es) for es in zip(*(check(values, truth, dtype) for values in calls))]
                 times = samples[name]
-                raw.writerows((label, name, i, t) for i, t in enumerate(times))
-                rec.writerow((label, 'x'.join(map(str, shape)), DTYPE[dtype], name, median(times), *errors))
-                print(label, name, median(times), max(errors), flush=True)
+                raw.writerows((label, name, i, t, args.scope, args.seed) for i, t in enumerate(times))
+                kind = 'paired' if name.startswith('paired-') else ('row' if shape[-1] > 512 else 'block')
+                tile = args.bt if shape[-1] <= 512 else 1
+                config = (tile, args.warps) if name == 'combined' else ('', '')
+                rec.writerow((label, 'x'.join(map(str, shape)), DTYPE[dtype], name, median(times), *errors,
+                              args.scope, args.seed, kind, *config))
+                print(label, name, args.scope, median(times), max(errors), flush=True)
                 if args.ir_dir is not None and name.startswith('paired-ad'):
+                    from kernels import saved_pullback
                     args.ir_dir.mkdir(parents=True, exist_ok=True)
                     kernel = saved_pullback(xs[0].numel() // shape[-1], shape[-1], DTYPE[dtype],
                                             args.bt, args.warps, name != 'paired-ad', name == 'paired-ad-fold')
                     for stage in ('ttgir', 'ptx'):
                         (args.ir_dir / f'{label}-{name}.{stage}').write_text(kernel.asm[stage])
-            for seed, initial in zip(seeds, original):
-                torch.testing.assert_close(seed, initial, atol=0, rtol=0)
+            for value, initial in zip((*xs, *seeds), original):
+                torch.testing.assert_close(value, initial, atol=0, rtol=0)
             timing.flush()
             summary.flush()
+
+    if any(name.startswith('paired-ad') for name in args.methods):
+        # Release the cached TTIR modules before Triton's Python bindings shut down.
+        from kernels import saved_pullback
+        saved_pullback.cache_clear()
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-"""Plot the medians and interquartile ranges of the complete Q/K normalization work."""
+"""Plot Q/K normalization latency relative to the upstream FLA kernels."""
 import argparse
 import csv
 from collections import defaultdict
@@ -15,28 +15,43 @@ def main():
     parser.add_argument('output')
     args = parser.parse_args()
     groups = defaultdict(list)
+    scopes = set()
     with open(args.timings) as f:
         for r in csv.DictReader(f):
+            scopes.add(r['scope'])
             groups[r['case'], r['method']].append(float(r['us']))
+    if len(scopes) != 1:
+        parser.error('Supply measurements for a single scope')
     cases = list(dict.fromkeys(case for case, _ in groups))
-    methods = [('combined', 'Original forward + combined AD'), ('paired-fla', 'Paired handwritten'),
-               ('paired-ad', 'Paired saved-state AD'), ('paired-ad-fold', 'Paired saved-state AD + fold')]
+    labels = {
+        'combined': 'VTC on upstream FLA',
+        'paired-fla': 'Paired handwritten',
+        'paired-ad': 'Paired saved-state AD',
+        'paired-ad-finite': 'Paired saved-state AD, finite inputs',
+        'paired-ad-fold': 'Paired saved-state AD + fold',
+    }
+    methods = [m for m in labels if any((case, m) in groups for case in cases)]
+    if not methods or any((case, m) not in groups for case in cases for m in ['fla', *methods]):
+        parser.error('Each case needs fla and the same set of comparison methods')
     fig, ax = plt.subplots(figsize=(9, 4.7), layout='constrained')
-    for i, (method, label) in enumerate(methods):
+    for i, method in enumerate(methods):
         centers, low, high = [], [], []
         for case in cases:
             ref = median(groups[case, 'fla'])
-            qs = quantiles(groups[case, method], n=4)
-            center = median(groups[case, method])
+            samples = groups[case, method]
+            qs = quantiles(samples, n=4, method='inclusive') if len(samples) > 1 else samples
+            center = median(samples)
             centers.append(center / ref)
             low.append((center - qs[0]) / ref)
             high.append((qs[-1] - center) / ref)
-        ax.errorbar([j + .09 * (i - 1.5) for j in range(len(cases))], centers, yerr=[low, high], fmt='o',
-                    label=label, capsize=2)
+        offset = .09 * (i - (len(methods) - 1) / 2)
+        ax.errorbar([j + offset for j in range(len(cases))], centers, yerr=[low, high], fmt='o',
+                    label=labels[method], capsize=2)
     ax.axhline(1, color='gray', linestyle='--', label='Upstream FLA')
     ax.set_xticks(range(len(cases)), cases)
     ax.set_ylabel('Time divided by upstream time')
-    ax.set_title('Q and K normalization, forward and backward')
+    scope = 'backward' if scopes.pop() == 'backward' else 'forward and backward'
+    ax.set_title(f'Q and K normalization, {scope}')
     ax.legend(fontsize=8, ncol=2)
     fig.savefig(args.output, dpi=160)
 
