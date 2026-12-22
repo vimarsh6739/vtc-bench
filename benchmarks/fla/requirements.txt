@@ -1,0 +1,5 @@
+-r ../../requirements.txt
+triton==3.9.0+git5155a9a3
+einops==0.8.2
+packaging
+transformers==5.24.1
