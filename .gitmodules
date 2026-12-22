@@ -1,0 +1,6 @@
+[submodule "fla-ref"]
+	path = fla-ref
+	url = ../flash-linear-attention.git
+[submodule "fla-vtc"]
+	path = fla-vtc
+	url = ../flash-linear-attention.git
