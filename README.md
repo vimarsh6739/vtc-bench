@@ -10,6 +10,13 @@ Clone with `git clone --recurse-submodules git@github.com:vimarsh6739/vtc-bench.
 to get both [FLA implementations](benchmarks/fla/).
 For an existing checkout, run `git submodule update --init --recursive`.
 
+After [setting up FLA](benchmarks/fla/#setup), run from the repository root.
+
+```sh
+python run-benchmark.py --list
+python run-benchmark.py fla --op l2norm
+```
+
 ## Artifact evaluation
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins VTC `0.1.0.dev12`, which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
