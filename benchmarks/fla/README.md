@@ -75,12 +75,19 @@ Their state derivatives differ. Simple GLA uses `chunk_state_vjp`, which
 also borrows its seed and tunes the key and value tile sizes independently
 of the output kernel.
 
-VTC dev20 optimizes two pairs of gradient dots in Gated DeltaNet's
+VTC optimizes two pairs of gradient dots in Gated DeltaNet's
 recurrent state derivative. In the inter-solve derivative, the compiler
 can sum each tile's rows before adding them to an FP32 vector. It uses
 the specialized tile sizes to count iterations across linked loops.
 The default limit is 16. This changes the order of FP32 additions, so
 compare gradient errors on the same inputs and output seed.
+
+In VTC dev21, the inter-solve derivative can also update dK without
+atomics when one program owns the same tile in both loops. The first
+loop writes its contribution into the zeroed gradient. A program barrier
+orders that store before the solve loop reads and adds to the tile.
+Keep the tile sizes, warp count and pipeline stages fixed when measuring
+this compiler change.
 
 Use the handwritten FLA timings as operator-level references. In Simple
 GLA, the handwritten dK and dV kernels combine state and output terms.
