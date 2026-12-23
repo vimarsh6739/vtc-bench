@@ -14,7 +14,7 @@ python plot.py --softmax /tmp/softmax-run/timings.csv --output /tmp/softmax-run
 python cross_compile.py /tmp/softmax-run/cols-127/*.ttir --output /tmp/softmax-binaries
 ```
 
-`cross_compile.py` needs both Triton backends and llvm-readobj. The two .smt2 files check the seed and shift identities with Z3. Run `python scheduled_softmax.py` to compare the default pipeline with `detach_softmax_shift=True` in both modes. Both schedules retain VTC's native Triton optimizations.
+`cross_compile.py` needs both Triton backends and llvm-readobj. The two .smt2 files check the seed and shift identities with Z3. Run `python scheduled_softmax.py` to compare the default pipeline with `fast_math=True` in both modes. Both schedules retain VTC's native Triton optimizations.
 
 To compare published derivatives on [this upstream revision](https://github.com/IaroslavElistratov/triton-autodiff/tree/d8b850a082cc2b2da28364ad66e4ba81aa66b9fa), run `python replay_prior.py UPSTREAM_CHECKOUT add 2d_dot`. Run `python replay_prior.py UPSTREAM_CHECKOUT layernorm` separately as a regression check. It reports gradient errors for both implementations before raising on any mismatch.
 

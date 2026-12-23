@@ -17,10 +17,11 @@ With the [staged wheel](../../README.md#artifact-evaluation), `stream-rolled --n
 ## Isolate TTIR optimizations
 
 All four cases run the same rolled kernel and check the output, dQ, dK and
-dV against FP64. They vary automatic replay and FP16 dot rounding through
-`vtc.autodiff`. The `stream-reload` case runs the same defaults as `stream-rolled`.
+dV against FP64. Explicit `pass_pipeline` schedules isolate replay and
+`TensorCoreReduce`. They all omit the launch-specific atomic optimization.
+`stream-rolled` and `stream-bounded` use VTC's production defaults.
 
-| Case | Automatic replay | FP16 dot rounding |
+| Case | Replay | TensorCoreReduce |
 | --- | --- | --- |
 | `stream-control` | Off | Off |
 | `stream-reload` | On | Off |
@@ -45,16 +46,14 @@ for placement in both none; do
 done
 ```
 
-All inputs, outputs and gradient buffers have separate storage in this launcher.
-VTC can therefore identify immutable inputs and replay the masked K and V
-loads in the reverse loop. The benchmark supplies no argument names or indices.
-Use `auto_replay=False` to measure the cost of keeping those tiles on tape.
+The benchmark gives K and V their own buffers. The replay schedules mark
+both inputs read-only and reload their masked tiles in the reverse loop.
 The resources file records tape counts and scratch bytes per Triton program.
 
-`allow_fp16_dot=True` permits FP16 inputs to promoted dot products with FP32
-accumulation. This is an approximation. Very small cotangents can lose precision,
-and a large cotangent can overflow. Generated-kernel timings include seed
-restoration and zeroing the input gradient buffers.
+`TensorCoreReduce` recovers FP16 dot inputs and carries matched loop sums in
+FP32. A promoted cotangent can lose precision or overflow when rounded to
+FP16. Generated-kernel timings include seed restoration and zeroing the
+input gradient buffers.
 
 ## Skip fully masked causal tiles
 
@@ -66,8 +65,8 @@ sequence masks. At 33 tokens the three programs visit 1, 1 and 2 tiles
 respectively. With `--no-causal` each program visits every key tile.
 
 Compare `stream-bounded` with `stream-rolled` to isolate the loop bound.
-`stream-bounded-control` and `stream-control` repeat the comparison with replay
-disabled. The bound varies by program, so fewer tile visits need not reduce
+`stream-bounded-control` and `stream-control` repeat the comparison with both
+rewrites disabled. The bound varies by program, so fewer tile visits need not reduce
 the scratch space reserved for the longest loop.
 
 ```sh
