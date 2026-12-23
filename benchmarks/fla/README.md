@@ -75,6 +75,13 @@ Their state derivatives differ. Simple GLA uses `chunk_state_vjp`, which
 also borrows its seed and tunes the key and value tile sizes independently
 of the output kernel.
 
+VTC dev20 optimizes two pairs of gradient dots in Gated DeltaNet's
+recurrent state derivative. In the inter-solve derivative, the compiler
+can sum each tile's rows before adding them to an FP32 vector. It uses
+the specialized tile sizes to count iterations across linked loops.
+The default limit is 16. This changes the order of FP32 additions, so
+compare gradient errors on the same inputs and output seed.
+
 Use the handwritten FLA timings as operator-level references. In Simple
 GLA, the handwritten dK and dV kernels combine state and output terms.
 In Gated DeltaNet, `chunk_gated_delta_rule_bwd_wy_dqkg` combines WY, state
