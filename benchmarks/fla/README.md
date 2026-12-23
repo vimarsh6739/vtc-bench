@@ -47,3 +47,37 @@ sequential processes on the same GPU.
 
 The runner disables optional backend dispatch and checks for non-finite
 outputs and gradients during warmup. Use FLA's tests for numerical correctness.
+
+## Compare normalized causal backward kernels
+
+The frozen registry omits parallel Based and ReBased. Run their pullbacks
+on the same FP16 inputs in separate processes with one visible CUDA device.
+
+```sh
+python benchmarks/fla/causal_backward.py --op based
+python benchmarks/fla/causal_backward.py --op rebased --seeds 1
+```
+
+The default shape is B=2, T=1024, H=8, D=32. The runner checks the output,
+dQ, dK and dV against a dense FP64 PyTorch reference. Each relative L2
+error must be below 0.005. It also checks that the inputs and output
+cotangent are unchanged. By default it checks seeds 100 through 111,
+then times seed 100. The ReBased command above uses only seed 100 because
+the handwritten and generated FP16 kernels both overflow on seed 104.
+
+Timing covers the entire normalized backward with gradient initialization
+and excludes the original forward, compilation and autotuning. The runner
+records the median and quartiles over 57 batches of 12 CUDA graph replays
+in `results/<op>_backward.csv`. Set `--output` to change the path.
+
+To collect errors for every seed without timing, use the following commands.
+
+```sh
+python benchmarks/fla/causal_backward.py --op based --check-only --first-seed 0 --seeds 128
+python benchmarks/fla/causal_backward.py --op rebased --check-only --first-seed 0 --seeds 128
+```
+
+These commands write `results/<op>_checks.csv` before exiting nonzero on
+any failed check. Expect failures for ReBased. Its small normalization
+denominators can make dO exceed the FP16 range. Rounding the scaled Q
+in the forward kernel can also lead to finite gradient errors.
