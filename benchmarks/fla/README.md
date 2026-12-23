@@ -48,6 +48,19 @@ sequential processes on the same GPU.
 The runner disables optional backend dispatch and checks for non-finite
 outputs and gradients during warmup. Use FLA's tests for numerical correctness.
 
+## LayerNorm and RMSNorm
+
+```sh
+python run-benchmark.py fla --op layer_norm --output results/layer_norm.csv
+python run-benchmark.py fla --op rms_norm --output results/rms_norm.csv
+```
+
+The VTC fork tunes the backward row count independently of the forward.
+For a weight or bias shared across rows, the default reverse pipeline sums
+the FP32 contributions within each program before updating the shared
+gradient. With 32 rows in a tile, each program issues one atomic add per
+feature for each gradient. The timing above includes the forward pass.
+
 ## Compare normalized causal backward kernels
 
 The frozen registry omits parallel Based and ReBased. Run their pullbacks
