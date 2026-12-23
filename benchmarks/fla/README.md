@@ -61,6 +61,26 @@ the FP32 contributions within each program before updating the shared
 gradient. With 32 rows in a tile, each program issues one atomic add per
 feature for each gradient. The timing above includes the forward pass.
 
+## Simple GLA and Gated DeltaNet
+
+```sh
+python run-benchmark.py fla --op chunk_simple_gla --output results/chunk_simple_gla.csv
+python run-benchmark.py fla --op chunk_gdn --output results/chunk_gdn.csv
+```
+
+Each row measures a multi-kernel operator. VTC differentiates each forward
+Triton kernel independently. Both operators call `chunk_output_vjp`, which
+borrows the output seed and lets VTC initialize fresh gradients as needed.
+Their state derivatives differ. Simple GLA uses `chunk_state_vjp`, which
+also borrows its seed and tunes the key and value tile sizes independently
+of the output kernel.
+
+Use the handwritten FLA timings as operator-level references. In Simple
+GLA, the handwritten dK and dV kernels combine state and output terms.
+In Gated DeltaNet, `chunk_gated_delta_rule_bwd_wy_dqkg` combines WY, state
+and output terms. The timing gap alone cannot tell how much comes from
+kernel fusion or the generated code for any individual derivative.
+
 ## Compare normalized causal backward kernels
 
 The frozen registry omits parallel Based and ReBased. Run their pullbacks
