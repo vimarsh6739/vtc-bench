@@ -19,7 +19,7 @@ python run-benchmark.py fla --op l2norm
 
 ## Artifact evaluation
 
-Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev19`](https://github.com/EnzymeAD/vtc/commit/acf5bbd6179ea085a65794b4f8459e0ac3f69b3f), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
+Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev20`](https://github.com/EnzymeAD/vtc/commit/6ad46bcfa541a9f839be6c582f13c2ddd67eec97), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
 
 For an editable install with a sibling VTC checkout, install the [build prerequisites](https://github.com/EnzymeAD/vtc#install) and run from this repository's root.
 
