@@ -93,15 +93,24 @@ def unroll_schedule(n, placement="before"):
     return reverse_transform_pipeline(text.replace("@KEY_TILES@", str(triton.cdiv(n, 32))), placement)
 
 
-# Compare replay on and off for each rolled schedule.
+# Use explicit schedules for ablations. Keep the same atomic lowering in all
+# four cases and use VTC's default pipeline for stream-rolled and stream-bounded.
+# K and V occupy slots 2 and 4 of (Q, dQ, K, dK, V, dV, O, dO).
 STREAM_OPT = {
-    "stream-control": {"auto_replay": False},
-    "stream-reload": {},
-    "stream-fp16-dot": {"auto_replay": False, "allow_fp16_dot": True},
-    "stream-reload-fp16-dot": {"allow_fp16_dot": True},
-    "stream-bounded": {},
-    "stream-bounded-control": {"auto_replay": False},
+    "stream-control": "",
+    "stream-reload": "readonly-args=2,4",
+    "stream-fp16-dot": "tensor-core-reduce=true",
+    "stream-reload-fp16-dot": "readonly-args=2,4 tensor-core-reduce=true",
+    "stream-bounded-control": "",
 }
+
+
+def stream_pipeline(case):
+    options = STREAM_OPT[case]
+    post = "enzyme-triton-opt"
+    if options:
+        post += "{function=revdiffeattention_stream " + options + "}"
+    return ad._autodiff._enzyme_pipeline("ReverseModeCombined", post_ad=post)
 
 
 def default_placement(case):
@@ -110,6 +119,9 @@ def default_placement(case):
 
 
 def native_optimizations(case, placement):
+    # A custom pass_pipeline normally skips the extra native TTIR passes.
+    if case in STREAM_OPT:
+        return pass_placement(placement or "both")
     # Exercise VTC's production path when the requested placement is its default.
     return nullcontext() if placement in (None, default_placement(case)) else pass_placement(placement)
 
@@ -141,7 +153,7 @@ def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=
             *args, N_CTX=n, HEAD_DIM=d, BLOCK_M=64, BLOCK_N=32, FP8_OUTPUT=False,
             STAGE=3 if causal else 1, warp_specialize=False, IS_HOPPER=False, num_warps=4, num_stages=2)
     if case.startswith("stream"):
-        schedule = STREAM_OPT.get(case, {})
+        schedule = {"pass_pipeline": stream_pipeline(case)} if case in STREAM_OPT else {}
         if case in ("stream-pre-ad", "stream-post-ad"):
             placement = "before" if case == "stream-pre-ad" else "after"
             schedule = {"pass_pipeline": unroll_schedule(n, placement)}
@@ -291,7 +303,7 @@ def run(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("case", nargs="?", default="tutorial-query-blocks", choices=("tutorial", "tutorial-static", "tutorial-pre-ad", "tutorial-query-blocks",
-                                   "tile", "stream-rolled", "stream-unrolled", "stream-pre-ad", "stream-post-ad", *STREAM_OPT))
+                                   "tile", "stream-rolled", "stream-bounded", "stream-unrolled", "stream-pre-ad", "stream-post-ad", *STREAM_OPT))
     p.add_argument("--n", type=int, default=128)
     p.add_argument("--dim", type=int, default=64)
     p.add_argument("--batch", type=int, default=1)

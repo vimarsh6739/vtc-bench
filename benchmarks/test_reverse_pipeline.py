@@ -14,7 +14,7 @@ def test_lower_tape_after_scheduling(placement):
         manager.return_value.get_file.return_value = "/tmp/schedule.mlir"
         passes = reverse_transform_pipeline("module {}", placement).split(",")
 
-    default = _autodiff._DEFAULT_PIPELINES[_autodiff._REVERSE_MODE]
+    default = _autodiff._enzyme_pipeline(_autodiff._REVERSE_MODE)
     assert ",".join(p for p in passes if not p.startswith("transform-")) == default
     assert passes[-3:] == ["enzyme-triton-opt", "lower-enzyme-triton", "canonicalize"]
     assert passes.count("enzyme-triton-opt") == 2
