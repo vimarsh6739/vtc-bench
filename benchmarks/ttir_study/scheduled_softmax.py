@@ -17,7 +17,7 @@ def main():
             dx = u.clone() if mode == "ForwardMode" else torch.zeros_like(x)
             dy = torch.full_like(x, float("nan")) if mode == "ForwardMode" else u.clone()
             differentiate = fwddiff if mode == "ForwardMode" else autodiff
-            diff = differentiate(softmax, detach_softmax_shift=detach)
+            diff = differentiate(softmax, fast_math=detach)
             compiled = diff[(64,)](Duplicated(x, dx), Duplicated(y, dy), COLS=127, TILE=128, num_warps=4)
             reductions = compiled.asm["ttir"].count('"tt.reduce"')
             assert reductions == expected, (mode, detach, reductions)
