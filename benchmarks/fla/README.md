@@ -70,6 +70,19 @@ and excludes the original forward, compilation and autotuning. The runner
 records the median and quartiles over 57 batches of 12 CUDA graph replays
 in `results/<op>_backward.csv`. Set `--output` to change the path.
 
+Based and ReBased initialize dQ, dK and dV to zero and pass
+`zeroed_grad_args=("q", "k", "v")` to `vtc.autodiff`. This lets the
+compiler omit the old gradient load where it proves a single writer.
+The timings include initialization.
+
+The VTC Based wrapper tunes its backward launch independently of the
+forward. It tries 64×32 with four warps and two stages, 32×32 with two
+warps and three stages, and 64×64 with four warps and two stages. The
+compiler can split the gradient reductions for all three layouts. The
+tuner resets dQ, dK and dV between trials. The wrapper borrows the incoming
+cotangents with `vtc.DuplicatedNoNeed.from_seed`. Set
+`TRITON_PRINT_AUTOTUNING=1` on a cold run to see the selected configuration.
+
 To collect errors for every seed without timing, use the following commands.
 
 ```sh
