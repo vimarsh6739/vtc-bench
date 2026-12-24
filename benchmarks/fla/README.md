@@ -48,6 +48,23 @@ sequential processes on the same GPU.
 The runner disables optional backend dispatch and checks for non-finite
 outputs and gradients during warmup. Use FLA's tests for numerical correctness.
 
+## Fused recurrent HGRN
+
+```sh
+python run-benchmark.py fla --op fused_recurrent_hgrn --output results/hgrn.csv
+```
+
+In VTC dev22, the compiler rewrites the three pointer increments as
+`base + t * D` before AD. The reverse loop can reconstruct each address
+and reload the gate. The FLA caller marks the zero-initialized `dx` and
+`dg` buffers with `zeroed_grad_args=('x', 'g')`. VTC can then skip reading
+the old gradients where it proves a single writer.
+
+The generated backward kernel recomputes the FP32 hidden states and
+saves them in scratch for the reverse loop. Handwritten FLA reuses the
+previous output saved at the forward output precision. For BF16 inputs
+this can change the gate gradient.
+
 ## LayerNorm and RMSNorm
 
 ```sh
