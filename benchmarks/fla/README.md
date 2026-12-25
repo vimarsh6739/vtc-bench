@@ -48,6 +48,19 @@ sequential processes on the same GPU.
 The runner disables optional backend dispatch and checks for non-finite
 outputs and gradients during warmup. Use FLA's tests for numerical correctness.
 
+## Sinkhorn
+
+```sh
+python run-benchmark.py fla --op sinkhorn --output results/sinkhorn.csv
+```
+
+The VTC fork opts into `fast_math=True` for the Sinkhorn backward kernel.
+Starting with dev23, the compiler detaches the shared maximum of each
+log-softmax along the matching axis. It saves the normalized FP32 log
+probabilities `y` and computes `dy - exp2(y) * sum(dy)` along that axis.
+The derivative can round differently. For 20 iterations it saves 40
+tiles per matrix, one per row or column normalization.
+
 ## Fused recurrent HGRN
 
 ```sh
