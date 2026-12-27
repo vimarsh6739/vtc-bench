@@ -61,6 +61,19 @@ probabilities `y` and computes `dy - exp2(y) * sum(dy)` along that axis.
 The derivative can round differently. For 20 iterations it saves 40
 tiles per matrix, one per row or column normalization.
 
+## Scheduling recurrent backward kernels
+
+In VTC dev24 the HGRN and shared fused recurrent backward kernels opt into
+`fast_math=True`. FLA tunes `num_stages` alongside the existing warp and tile
+choices. One stage keeps the original loop. With more stages the compiler
+tries to start the next iterations' independent loads before updating the
+state. It preserves the order of updates and seed clears, and runs leftover
+steps in order. The compiler skips loops when it cannot prove that moving
+the loads is safe.
+
+Larger groups can increase register pressure and change reduction rounding.
+The forward kernels, saved tensors and reference checkout are unchanged.
+
 ## Fused recurrent HGRN
 
 ```sh
