@@ -55,18 +55,30 @@ Run one case at a time on an idle NVIDIA GPU. CE uses 1,024 rows of
 sequences of 257 rows of 8,192 BF16 logits, with no completion mask.
 
 ```sh
+python benchmarks/fla/loss_backward.py ce --combined
 python benchmarks/fla/loss_backward.py ce
 python benchmarks/fla/loss_backward.py grpo
 ```
 
+For CE, `--combined` withholds the existing log-sum-exp (LSE) from the
+VTC backward. The default supplies it as a passive `vtc.SavedOutput`
+when available. The FLA reference always receives its LSE. With the
+[pinned VTC dev25](https://github.com/EnzymeAD/vtc/commit/f4ba24c9beb72dcdff595b97620db2774b708149),
+combined reverse uses two row reductions. The saved LSE replaces the
+maximum and leaves one reduction. The CE forward and saved state
+stay unchanged. Older VTC releases run both commands in combined reverse.
+The sum remains necessary because the stored FP32 LSE can lose the
+normalization term at large logit offsets.
+
 Each checkout runs in a separate process. The script checks the VTC
-gradient against CPU FP64 autograd. It records only the named backward
-kernel in a warmed CUDA graph, excluding setup, copies and gradient
-initialization. Each side reports the median of three trial medians
-of 17 events. Lower AD / FLA is better.
+gradient against CPU FP64 autograd. It checks that each backward preserves
+its inputs, upstream gradient and saved tensor. It records only the
+named backward kernel in a warmed CUDA graph, excluding setup,
+copies and gradient initialization. Each side reports the median of three
+trial medians of 17 events. Lower VTC / FLA is better.
 
 By default, `results/<loss>-backward.json` caches measurements for matching
-inputs, seeds, GPU, launch, kernel code and Torch and Triton versions.
+inputs, seeds, saved state, GPU, launch, native code, Torch and Triton versions.
 Tuning can switch between schedules. The cache keeps the earlier timings
 for a schedule if it wins again. Install `llvm-readobj` to match the native
 instructions independently of debug paths. Otherwise the cache requires an identical CUDA binary.
@@ -88,8 +100,6 @@ the logarithm of the rescaled sum preserves small differences at large offsets.
 
 [The experiment log](https://github.com/EnzymeAD/vtc/issues/7) reports
 the named backward kernel time divided by the frozen FLA kernel time.
-These measurements used a development compiler. The pinned dev24 wheels
-can run the same callers with additional reductions.
 
 ## Sinkhorn
 
@@ -106,7 +116,7 @@ tiles per matrix, one per row or column normalization.
 
 ## Scheduling recurrent backward kernels
 
-In VTC dev24 the HGRN and shared fused recurrent backward kernels opt into
+Starting with VTC dev24 the HGRN and shared fused recurrent backward kernels opt into
 `fast_math=True`. FLA tunes `num_stages` alongside the existing warp and tile
 choices. One stage keeps the original loop. With more stages the compiler
 tries to start the next iterations' independent loads before updating the

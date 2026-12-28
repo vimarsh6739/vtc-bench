@@ -10,10 +10,21 @@ import os
 from pathlib import Path
 import shutil
 from statistics import median
+import subprocess
 import sys
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def vtc_version():
+    # A checkout on PYTHONPATH can shadow an older installed distribution.
+    import vtc
+
+    source = Path(vtc.__file__).resolve().parents[1]
+    if (source / ".git").exists() and shutil.which("git"):
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
+    return version("vtc")
 
 
 def fingerprint(values):
@@ -25,7 +36,7 @@ def fingerprint(values):
     return digest.hexdigest()
 
 
-def workload(torch, name):
+def workload(torch, name, combined):
     if name == "ce":
         from fla.modules.fused_cross_entropy.ops import cross_entropy_bwd, cross_entropy_fwd
 
@@ -38,9 +49,9 @@ def workload(torch, name):
         _, _, lse, _, _ = cross_entropy_fwd(x, ids)
 
         def backward():
-            return cross_entropy_bwd(x, ids, lse, seed, total_classes=v)
+            return cross_entropy_bwd(x, ids, None if combined else lse, seed, total_classes=v)
 
-        return [x, ids, seed], backward
+        return [x, ids, seed], lse, backward
 
     from fla.modules.grpo.ops import fused_grpo_loss
 
@@ -57,7 +68,8 @@ def workload(torch, name):
     def backward():
         return torch.autograd.grad(loss, x, seed, retain_graph=True)[0]
 
-    return [x, ids, advantage, ref, seed], backward
+    # FLA saves the row LSE. VTC saves the selected log probability.
+    return [x, ids, advantage, ref, seed], loss.grad_fn.saved_tensors[0], backward
 
 
 def check_gradient(torch, name, values, grad):
@@ -109,7 +121,7 @@ def cached_times(cached, signature):
     return (hits[-1] if hits else None), [entry for entry in entries if entry["signature"] != signature]
 
 
-def run(checkout, name, cached, check_only):
+def run(checkout, name, cached, check_only, combined):
     os.environ.update(FLA_DISABLE_BACKEND_DISPATCH="1", FLA_CACHE_MODE="disabled", FLA_CACHE_RESULTS="0")
     sys.path.insert(0, str(ROOT / checkout))
     sys.path.append(str(ROOT / "benchmarks"))
@@ -125,7 +137,10 @@ def run(checkout, name, cached, check_only):
     kernel = f"revdiffe{stem}_fwd_kernel" if vtc else f"{stem}_bwd_kernel"
     torch.set_num_threads(min(torch.get_num_threads(), 8))
     with torch.cuda.stream(torch.cuda.Stream()):
-        values, backward = workload(torch, name)
+        values, saved, backward = workload(torch, name, vtc and combined)
+        # Check state within this implementation. The two checkouts can
+        # retain different quantities or round their forward passes differently.
+        saved_digest = fingerprint([saved])
         inputs = fingerprint(values)
         backward()  # Finish compilation and autotuning before inspecting the final launch.
         calls = []
@@ -147,17 +162,17 @@ def run(checkout, name, cached, check_only):
         binary = compiled.asm["cubin"]
         code = kernel_code_hash(binary) if shutil.which("llvm-readobj") else hashlib.sha256(binary).hexdigest()
         signature = dict(
-            kernel=kernel, grid=grid, inputs=inputs, code=code,
+            kernel=kernel, grid=grid, inputs=inputs, code=code, saved=saved_digest,
             device=str(torch.cuda.get_device_properties(0).uuid), warps=meta.num_warps, stages=meta.num_stages,
             shared=meta.shared, registers=compiled.n_regs, spills=compiled.n_spills,
             scratch=getattr(meta, "global_scratch_size", 0), torch=str(torch.__version__), triton=version("triton"),
         )
-        row = dict(signature=signature)
+        row = dict(signature=signature, reductions=compiled.asm["ttir"].count('"tt.reduce"'))
         if vtc:
             row.update(check_gradient(torch, name, values, grad))
-            row.update(compiler=version("enzyme-ad"), vtc=version("vtc"))
-        if fingerprint(values) != inputs:
-            raise AssertionError("The backward mutated its inputs or seed")
+            row.update(compiler=version("enzyme-ad"), vtc=vtc_version())
+        if fingerprint(values) != inputs or fingerprint([saved]) != saved_digest:
+            raise AssertionError("The backward mutated its inputs, seed or saved tensor")
         if not check_only:
             timings, row["history"] = cached_times(cached, signature)
             if timings:
@@ -172,8 +187,8 @@ def run(checkout, name, cached, check_only):
                 row.update(runs_us=measure(torch, graph, kernel), reused=False)
                 if vtc:
                     check_gradient(torch, name, values, captured)
-                if fingerprint(values) != inputs:
-                    raise AssertionError("Graph replay mutated its inputs or seed")
+                if fingerprint(values) != inputs or fingerprint([saved]) != saved_digest:
+                    raise AssertionError("Graph replay mutated its inputs, seed or saved tensor")
         return row
 
 
@@ -181,20 +196,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("loss", choices=("ce", "grpo"))
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--combined", action="store_true", help="Withhold the saved LSE from the local CE replay")
     parser.add_argument("--retime", action="store_true", help="Ignore matching measurements in the results file")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.combined and args.loss != "ce":
+        parser.error("--combined is for CE only. GRPO always uses combined reverse.")
     path = args.output or ROOT / "results" / f"{args.loss}-backward.json"
     cached = {} if args.check_only or args.retime or not path.exists() else json.loads(path.read_text())
     results = {}
     for checkout in ("fla-ref", "fla-vtc"):
         with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as worker:
-            results[checkout] = worker.submit(run, checkout, args.loss, cached.get(checkout, {}), args.check_only).result()
+            job = worker.submit(run, checkout, args.loss, cached.get(checkout, {}), args.check_only, args.combined)
+            results[checkout] = job.result()
     hand, ad = results.values()
     for key in ("inputs", "device", "torch", "triton"):
         if hand["signature"][key] != ad["signature"][key]:
             raise AssertionError(f"Unmatched {key}")
     print(f"{args.loss} VTC vs FP64 relative L2 {ad['relative_l2']:.4%}, Linf {ad['relative_linf']:.4%}")
+    print(f"VTC backward TTIR reductions {ad['reductions']}")
     if not args.check_only:
         for arm, row in results.items():
             warps = row["signature"]["warps"]
