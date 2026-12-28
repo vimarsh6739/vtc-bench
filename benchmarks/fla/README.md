@@ -50,6 +50,29 @@ outputs and gradients during warmup. Use FLA's tests for numerical correctness.
 
 ## Cross-entropy and GRPO backward kernels
 
+Run one case at a time on an idle NVIDIA GPU. CE uses 1,024 rows of
+16,384 BF16 logits, with every seventh target ignored. GRPO uses four
+sequences of 257 rows of 8,192 BF16 logits, with no completion mask.
+
+```sh
+python benchmarks/fla/loss_backward.py ce
+python benchmarks/fla/loss_backward.py grpo
+```
+
+Each checkout runs in a separate process. The script checks the VTC
+gradient against CPU FP64 autograd. It records only the named backward
+kernel in a warmed CUDA graph, excluding setup, copies and gradient
+initialization. Each side reports the median of three trial medians
+of 17 events. Lower AD / FLA is better.
+
+By default, `results/<loss>-backward.json` caches measurements for matching
+inputs, seeds, GPU, launch, kernel code and Torch and Triton versions.
+Tuning can switch between schedules. The cache keeps the earlier timings
+for a schedule if it wins again. Install `llvm-readobj` to match the native
+instructions independently of debug paths. Otherwise the cache requires an identical CUDA binary.
+Use `--check-only` to skip timing, `--retime` to refresh both measurements
+or `--output PATH` to keep separate results.
+
 The VTC fork differentiates a loss-only replay with `fast_math=True` and a
 borrowed loss cotangent. For one vocabulary tile, the target lookup and
 the normalizer use the same FP32 logits. Their gradients add before the
