@@ -1,8 +1,10 @@
 # Flash Linear Attention
 
 Both submodules use the [same fork](https://github.com/vimarsh6739/flash-linear-attention).
-`fla-ref` holds the frozen reference. `fla-vtc` uses VTC-generated backward kernels.
-The parent commit pins both revisions.
+`fla-ref` keeps the reference implementation at `0dd26ab0` with test-only
+changes. `fla-vtc` uses VTC-generated backward kernels. Both suites check
+repeated Based backward calls and restore `TRITON_F32_DEFAULT` after each
+test. The parent commit pins both revisions.
 
 ## Setup
 
@@ -64,7 +66,7 @@ For CE, `--combined` withholds the existing log-sum-exp (LSE) from the
 VTC backward. The default declares `saved_output_args=("lse",)` and
 passes `vtc.Const(lse)` when the forward LSE is available. The FLA
 reference always receives its LSE. With the
-[pinned VTC dev26](https://github.com/EnzymeAD/vtc/commit/008eb0b8e3c088cf21e485bad4d10685821dfadd),
+[pinned VTC dev27](https://github.com/EnzymeAD/vtc/commit/9b5a0fb56fe8794710461c0ab2b7b37f6fedd0c8),
 combined reverse uses two row reductions. The saved LSE replaces the
 maximum and leaves one reduction. The CE forward and saved state
 stay unchanged.
@@ -91,10 +93,9 @@ borrowed loss cotangent. For one vocabulary tile, the target lookup and
 the normalizer use the same FP32 logits. Their gradients add before the
 final cast to the input dtype. The multi-tile case keeps an FP32 accumulator.
 
-Cross-entropy requests a fresh gradient with `overwrite_grad_args`. VTC
-can skip clearing a buffer when it proves full coverage. GRPO initializes
-its gradient to zero and declares `zeroed_grad_args` because masked tokens
-and the final timestep have no contribution. The backward autotuner chooses
+The cross-entropy and GRPO wrappers initialize their gradients to zero
+and declare `zeroed_grad_args`. For GRPO, masked tokens and the final
+timestep have no contribution. The backward autotuner chooses
 the warp count for a single row up to 8,192 logits. The forward still saves
 the selected log probability in FP32. Centering that logit before subtracting
 the logarithm of the rescaled sum preserves small differences at large offsets.
@@ -167,7 +168,7 @@ python run-benchmark.py fla --op chunk_gdn --output results/chunk_gdn.csv
 
 Each row measures a multi-kernel operator. VTC differentiates each forward
 Triton kernel independently. Both operators call `chunk_output_vjp`, which
-borrows the output seed and lets VTC initialize fresh gradients as needed.
+borrows the output seed and allocates zeroed gradients for each backward.
 Their state derivatives differ. Simple GLA uses `chunk_state_vjp`, which
 also borrows its seed and tunes the key and value tile sizes independently
 of the output kernel.
@@ -214,12 +215,11 @@ and excludes the original forward, compilation and autotuning. The runner
 records the median and quartiles over 57 batches of 12 CUDA graph replays
 in `results/<op>_backward.csv`. Set `--output` to change the path.
 
-The VTC wrappers pass empty dQ, dK and dV buffers and use
-`vtc.autodiff(kernel, overwrite_grad_args=("q", "k", "v"))`. For each
-candidate, VTC checks whether the kernel overwrites each full buffer.
-It clears a buffer when a gradient still uses atomics or a mask can leave
-elements unwritten. Based uses the same option for the two gradients in
-normalization. Timing includes any required clears.
+The FLA wrappers allocate zeroed dQ, dK and dV buffers on every backward
+and declare `zeroed_grad_args=("q", "k", "v")`. Multiple value tiles
+can contribute to the same gradient. Based also zeros both normalization
+gradients. Triton resets the buffers between tuning trials. The full
+backward timing includes the caller's zero fills.
 
 Both operators tune backward independently of forward. Each tries 64×32
 with four warps and two stages, 32×32 with two warps and three stages,
