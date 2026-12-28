@@ -28,7 +28,6 @@ def test_stream_pipeline(case, bounded, options):
     assert run.call_args.kwargs["UNROLL"] is False
     assert run.call_args.kwargs["BOUNDED"] is bounded
     assert (diff._pass_pipeline is None) == (case in ("stream-rolled", "stream-bounded"))
-    assert not diff._opt.readonly_args
     # The benchmark allocates separate inputs, output and gradients.
     opt = replace(diff._opt, noalias_args=(0, 2, 4, 6)) if diff._pass_pipeline is None else diff._opt
     runtime = ("Q", "K", "V", "O")

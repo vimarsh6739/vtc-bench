@@ -66,7 +66,7 @@ For CE, `--combined` withholds the existing log-sum-exp (LSE) from the
 VTC backward. The default declares `saved_output_args=("lse",)` and
 passes `vtc.Const(lse)` when the forward LSE is available. The FLA
 reference always receives its LSE. With the
-[pinned VTC dev27](https://github.com/EnzymeAD/vtc/commit/9b5a0fb56fe8794710461c0ab2b7b37f6fedd0c8),
+[pinned VTC dev28](https://github.com/EnzymeAD/vtc/commit/34470fd534e21662c43c092712b6fc451ecd4992),
 combined reverse uses two row reductions. The saved LSE replaces the
 maximum and leaves one reduction. The CE forward and saved state
 stay unchanged.
