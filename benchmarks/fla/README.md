@@ -48,6 +48,26 @@ sequential processes on the same GPU.
 The runner disables optional backend dispatch and checks for non-finite
 outputs and gradients during warmup. Use FLA's tests for numerical correctness.
 
+## Cross-entropy and GRPO backward kernels
+
+The VTC fork differentiates a loss-only replay with `fast_math=True` and a
+borrowed loss cotangent. For one vocabulary tile, the target lookup and
+the normalizer use the same FP32 logits. Their gradients add before the
+final cast to the input dtype. The multi-tile case keeps an FP32 accumulator.
+
+Cross-entropy requests a fresh gradient with `overwrite_grad_args`. VTC
+can skip clearing a buffer when it proves full coverage. GRPO initializes
+its gradient to zero and declares `zeroed_grad_args` because masked tokens
+and the final timestep have no contribution. The backward autotuner chooses
+the warp count for a single row up to 8,192 logits. The forward still saves
+the selected log probability in FP32. Centering that logit before subtracting
+the logarithm of the rescaled sum preserves small differences at large offsets.
+
+[The experiment log](https://github.com/EnzymeAD/vtc/issues/7) reports
+the named backward kernel time divided by the frozen FLA kernel time.
+These measurements used a development compiler. The pinned dev24 wheels
+can run the same callers with additional reductions.
+
 ## Sinkhorn
 
 ```sh
