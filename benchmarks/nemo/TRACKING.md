@@ -181,13 +181,46 @@ runs finish.
 * In standalone symmetric KL, both normalizers project a scaled
   difference of probability rows. The two row sums are zero in real
   arithmetic when the scale is uniform over the support of both rows.
-  An offline trial removes two reductions and lowers the BF16 register
-  count from 102 to 72. Test the rounding error, mask coverage and
-  runtime before enabling this simplification.
-* The selected log-probability backward trace shows a device copy
-  before the generated kernel. A conditional seed clear prevents VTC
-  from borrowing the input seed. Check that a proof of disjoint
-  program addresses remains valid on each early-return path.
+  Removing the corrections in a compiler trial takes the reduction
+  count from six to four and the BF16 register count from 102 to 72.
+  Guard the simplification by checking the normalization axis, uniform
+  scale and the support of both rows. A partial-row objective still
+  needs the two corrections.
+
+For the symmetric KL trial, all six configurations passed FP64 checks.
+The asymmetric case passed with its original expression. The following
+measurements use the same shared-device protocol as the dot trial.
+
+| Backward kernel in µs | Dev36 | Without the zero-sum corrections |
+| --- | ---: | ---: |
+| `rnnt-kl/large-bf16` | 47.98 | 31.62 |
+| `rnnt-kl/large-fp32` | 104.02 | 100.45 |
+| `rnnt-kl/fp64` | 79.52 | 73.55 |
+
+The larger of the two FP32 gradient errors moved from 3.04e-7 to
+3.18e-7 in relative L2. The limit remains 3e-6.
+ Two additional CUDA tests exercise
+large shifts, equal maxima, masked tails, a zero seed and the partial
+objective. The partial objective retains all six reductions.
+
+The production projection has a separate opportunity. Its backward
+loop reads a matrix of shifted logits only to exponentiate it again.
+Storing the strict forward exponential in the same private slot
+reduced PTX exponential instructions from 274 to 146 and spills from
+302 to 252. In two trials per build the complete backward took
+534.41 → 477.88 µs, including the GEMMs. Error metrics were unchanged.
+
+### Early exits and seed copies
+
+In the selected log-probability backward, the inactive branch returns
+a constant. Both branches clear the incoming gradient, so VTC normally
+copies it to protect the caller. The optimization checks that an entry
+branch cannot repeat, both arms use the same address and mask, and the
+read addresses are disjoint across the entire launch. An FP64 seed can
+also be borrowed when it is disjoint, independently of the rules for
+gradient atomics. With this proof the BF16 trace lost one copy and
+kept one fill for the input gradient. Inspect `rnnt-logprobs/bf16` with
+[the event report](README.md#comparing-repeated-runs).
 
 ## Compiler follow-up
 
@@ -196,7 +229,7 @@ runs finish.
 | Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) with `unbounded` still needs a bound on tape length. Reduce the gap between shape-derived scratch bounds and actual lengths. |
 | Replay and storage | CTC and vocabulary projection | The optional saved outputs now compile. Reusing only the final loss or log normalizer leaves intermediate recurrence storage intact. Investigate storing less of the recurrence and replaying only cheap terms. |
 | Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) still compiles three variants with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
-| Resource pressure | Both projections, packed convolution and attention | [FP32 tile probe](repro/chunk_resources.py) still asks for 114,688 shared bytes on SM120. Inspect spills, shared storage and reuse of projected logits. |
+| Resource pressure | Both projections, packed convolution and attention | On dev36 the [FP32 tile probe](repro/chunk_resources.py) asks for 114,688 shared bytes on SM120. Tiling the contraction fits the device. Inspect spills, shared storage and reuse of projected logits. |
 | Deterministic reductions | Packed convolution and attention | The caller replicates inputs for overlapping windows or issues ordered reverse launches. Explore fixed-order reductions with lower temporary storage and more parallelism. |
 | Numerical accuracy | CTC and RNN-T lattice | Keep the independent FP64 checks and mass identities when optimizing recurrence arithmetic. |
 
