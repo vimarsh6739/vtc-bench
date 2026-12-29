@@ -124,6 +124,34 @@ Re-run these checks from the benchmark root with the pinned dev36 build.
 | Lattice cancellation | `lattice_accuracy.py vtc` | FP32 target mass error 3.33e-7. Replace `vtc` with `ref` for the frozen failure |
 | Packed CTC | `ctc_accuracy.py vtc` | All entries within the original upstream tolerance against FP64 |
 
+### FP32 projection scheduling
+
+The single-chunk FP32 tests are complete backward phases. The Triton
+launcher computes row gradients, then NeMo runs separate matrix
+multiplications. Use `python benchmarks/nemo/repro/chunk_resources.py`
+for the first tile and `python run-benchmark.py nemo --op rnnt-joint --config chunked --check-only`
+for the second one. The first probe now prints the actual reverse
+launch and numerical errors when compilation succeeds.
+
+* On dev36 the second tile expands one 128 × 64 by 64 × 128 IEEE
+  FP32 dot into 8,192 multiply-adds per thread at four warps. The
+  compiled kernel reports 4,464 spills and a 17,856-byte stack per
+  thread. In an offline experiment, supplying a safe grid bound
+  allowed a direct store in place of the atomic. The stack still
+  required 17,560 bytes.
+* A compiler prototype loads 16 consecutive contraction coordinates
+  per iteration and carries the FP32 accumulator. It can share the
+  weight load across both projections. It preserves tile selection,
+  predicates, input precision and the caller's scratch allocation.
+  On the original second tile the spill count fell to 274. The
+  corresponding paired projection went from 1,580 to 28.
+* The first tile needed 114,688 shared bytes on dev36. With the
+  prototype it used 57,344 and passed the FP64 oracle. All four
+  chunked comparisons passed. Two masked projections with NaN
+  padding and a prefilled gradient matched FP64 autograd exactly.
+  These are resource and accuracy results. Measure the full backward
+  before attributing a speedup to this change.
+
 ## Compiler follow-up
 
 | Area | Affected kernels | Evidence and next investigation |

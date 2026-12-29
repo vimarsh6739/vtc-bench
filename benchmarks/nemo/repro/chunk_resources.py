@@ -1,5 +1,6 @@
-"""Run NeMo's first FP32 chunked tile. It exceeds the SM120 shared memory budget with VTC."""
+"""Check NeMo's first FP32 chunked projection tile and report its reverse resources."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -16,4 +17,6 @@ if __name__ == "__main__":
     for tuner in case.tuners.values():
         tuner.configs = tuner.configs[:1]
     with case.settings(), torch.cuda.stream(torch.cuda.Stream()):
-        evaluate(case, True, 42, ())
+        result = evaluate(case, True, 42, ())
+    [launch] = result["launches"]["backward"]
+    print(json.dumps({"backward": launch, "errors": result["errors"]}, indent=2))
