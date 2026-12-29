@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 580 FP32, 12 FP16, 2 BF16 and 22 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 449 one-to-one backward comparisons
-are the primary group. 165 comparisons include more than one backward
+The current checkpoint contains 590 FP32, 12 FP16, 2 BF16 and 22 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 457 one-to-one backward comparisons
+are the primary group. 167 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 545 distinct differentiated
-definitions. These include 543 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 552 distinct differentiated
+definitions. These include 550 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,21 +68,21 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,168 definitions
-in 378 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,182 definitions
+in 386 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 545 | Actual differentiated source exercised against FP64 |
-| comparator | 355 | Handwritten side of a validated comparison |
-| blocked | 24 | Reproduced a limitation on the actual primal |
+| validated | 552 | Actual differentiated source exercised against FP64 |
+| comparator | 358 | Handwritten side of a validated comparison |
+| blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 32 | Review queue of potential additional pairs |
-| separate | 22,309 | Other roles or blockers documented per definition |
+| separate | 22,296 | Other roles or blockers documented per definition |
 
-The provisional worklist of 601 includes 545 validated definitions and
-24 [reproduced blockers](blockers.csv). Of the
+The provisional worklist of 611 includes 552 validated definitions and
+27 [reproduced blockers](blockers.csv). Of the
 32 leads, 0 look like direct pairs, 32 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
@@ -2794,4 +2794,53 @@ python run-benchmark.py flaggems --op sampled_addmm_bias sampled_addmm_left samp
 python run-benchmark.py flaggems --op sampled_addmm_joint_double --config dense --check-only
 python run-benchmark.py flaggems --op sampled_addmm_bias sampled_addmm_joint --replays 7
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sparse_sampled_addmm{,_backward}.py)
+```
+
+## Special-function aliases, Euclidean distance and alternative scans
+
+* The special log1p, I0, sinc and logit paths have distinct definitions
+  from the ordinary names. Use the original tensor kernels and their
+  ordinary handwritten counterparts. The I0 polynomial requires strong
+  zero for the unused singular expression. Log1p still computes the log
+  of a float sum. Sinc uses the even Taylor polynomial for phase magnitude
+  below 0.25 and guards the unused denominator. Logit uses strict clamp
+  comparisons, separate logs, and an explicit invalid real branch to keep
+  out-of-domain tangents NaN. Layout copies align the flat logit kernel
+  with the logical traversal. The four files reported 1,279 passes and
+  48 skips before the final unclamped-domain regression. The updated
+  logit file passed all 68 tests.
+* For special log-softmax, keep the short-row launch and the online
+  autotuner. Record the latter's selected parameters, specialize the
+  reduction width and reuse the actual log probabilities. A 3 × 5 × 7
+  contiguous input with dim 1 shows a reference address bug. The original
+  short path takes 21 programs and a stride of 35. Program 3 starts at
+  105, past the 105-element allocation. The replacement decodes the outer
+  and inner coordinates separately. Do not launch this case in the frozen
+  checkout. The paired short case uses the last axis. The online kernel
+  already addresses interior axes correctly. All 13 tests passed, including
+  the new interior-axis regression and rows of width 8,192.
+* The standalone Euclidean backward reconstructs a padded matrix product
+  to match native behavior. At [10000,10000] and [10000,10001] this
+  rounds to zero, while the FlagGems direct difference and a CPU FP64 norm
+  both yield one. The standalone and native gradients are zero. VTC yields
+  [0,−1] and [0,1] at unit seed, exactly matching FP64. Preserve the
+  standalone native API and connect autograd of the direct primal to
+  VTC, including coincident-point handling and batch reductions. Compare
+  two handwritten launches with one combined reverse. All 24 tests passed.
+  Both profiles passed for every pair in this section. Four timing smoke
+  cases also passed.
+* The alternative `_logcumsumexp` entry exposes three more blocked real
+  definitions. The short row and chunk stages both reject the custom scan
+  combiner. The in-place carry uses device log1p, which has no reverse
+  rule. All three probes validate the primal before invoking VTC. The
+  complex variants require a different comparator since the handwritten
+  path in `logcumsumexp.py` accepts only real inputs.
+
+```sh
+python run-benchmark.py flaggems --op special_i0 special_logit special_log1p special_sinc special_log_softmax_small special_log_softmax_large special_log_softmax_chunked special_log_softmax_interior euclidean_dist euclidean_dist_wide --check-only
+python run-benchmark.py flaggems --op special_logit special_log_softmax_small special_log_softmax_large euclidean_dist --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_special_{log1p,i0,logit,sinc,log_softmax}.py tests/test_euclidean_dist{,_backward}.py)
+python benchmarks/flaggems/distance_probe.py ref
+python benchmarks/flaggems/distance_probe.py vtc
+for part in row tile carry scan log1p; do python benchmarks/flaggems/scan_probes.py "$part"; done
 ```

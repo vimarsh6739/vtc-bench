@@ -1,11 +1,22 @@
 """Differentiation on the supported real domains of special functions."""
 
 if __package__:
-    from .contracts import autograd_case
+    from .contracts import Case, autograd_case
 else:
-    from contracts import autograd_case
+    from contracts import Case, autograd_case
 
-OPS = ("igamma", "igammac")
+OPS = (
+    "special_log1p",
+    "special_i0",
+    "special_logit",
+    "special_sinc",
+    "special_log_softmax_small",
+    "special_log_softmax_large",
+    "special_log_softmax_chunked",
+    "special_log_softmax_interior",
+    "igamma",
+    "igammac",
+)
 
 
 def scipy_gammaincc(a, x):
@@ -20,6 +31,9 @@ def scipy_gammaincc(a, x):
 def make(op, config, rand, generated):
     from importlib import import_module
     import torch
+
+    if op.startswith("special_"):
+        return _aliased(op, config, rand, generated)
 
     if op.startswith("igamma"):
         name = op
@@ -43,3 +57,65 @@ def make(op, config, rand, generated):
             primal_reference=scipy_gammaincc if name == "igammac" else None,
         )
     raise ValueError(op)
+
+
+def _aliased(op, config, rand, generated):
+    """Separate definitions under special_* sharing a mathematical backward."""
+    from importlib import import_module
+    import torch
+
+    tail = config == "tail"
+    if op.startswith("special_log_softmax_"):
+        alias = "special_log_softmax"
+        variant = op.removeprefix(alias + "_")
+        shape = {
+            "small": (67, 73) if tail else (512, 1024),
+            "large": (9, 1057) if tail else (32, 2048),
+            "chunked": (5, 4201) if tail else (16, 8192),
+            "interior": (3, 1031, 5) if tail else (8, 2048, 8),
+        }[variant]
+        x = rand(*shape)
+        x[0] = 0.0
+        args = (1,)
+        kwargs = {}
+    else:
+        alias = op
+        x = rand(2137 if tail else 16384)
+        args = ()
+        kwargs = {}
+        if alias == "special_i0":
+            x *= 2
+            x[:7] = x.new_tensor([0.0, -0.0, -2.0, 2.0, -3.75, 3.75, 5.0])
+        elif alias == "special_log1p":
+            x = x.abs() - 0.875
+        elif alias == "special_logit":
+            x = x.sigmoid()
+            x[:6] = x.new_tensor([0.0, 0.125, 0.875, 1.0, -1.0, 1.5])
+            kwargs = {"eps": 0.125}
+        elif alias == "special_sinc":
+            x = (x * 64).round() / 64
+            x[0] = 0.0
+    name = alias.removeprefix("special_")
+    fn = getattr(import_module("flag_gems.ops." + alias), alias)
+    oracle = getattr(torch.special, name)
+
+    def forward(x):
+        return fn(x, *args, **kwargs)
+
+    def reference(x):
+        return oracle(x, *args, **kwargs)
+
+    if generated:
+        return autograd_case(dict(x=x), ("x",), forward, reference)
+    reverse = (
+        getattr(import_module("flag_gems.ops." + name), name + "_backward")
+        if name != "logit"
+        else import_module("flag_gems.ops.logit_backward").logit_backward
+    )
+
+    def backward(xs, ys, dy):
+        if name == "log_softmax":
+            return reverse(dy[0], ys[0], 1, x.dtype)
+        return reverse(dy[0], xs[0], **kwargs)
+
+    return Case(dict(x=x), ("x",), forward, reference, backward)

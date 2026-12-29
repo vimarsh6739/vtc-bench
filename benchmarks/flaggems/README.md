@@ -33,8 +33,8 @@ Installing FlagGems would introduce a second copy of the operators.
   (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
   The default is FP32. The native Hadamard kernels, scaled_softmax,
   vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
-  The three cuDNN-compatible cases ending in `_double` use FP64. Those
-  are the only FP64 profiles. That family has no BF16 path.
+  Names ending in `_double` use FP64, including cuDNN-compatible
+  and sparse matrix cases. The CLI lists the available names.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
   Use `index_add_bfloat` for the staged form of `index_add_dense`.
   Use `python benchmarks/flaggems/precision_issues.py` to inspect low-precision

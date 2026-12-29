@@ -38,12 +38,14 @@ def verify_dispatch(entry, row):
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
     if (
-        row["op"].startswith(("csr_", "sparse_addmm_", "sampled_addmm_"))
+        row["op"].startswith(
+            ("csr_", "sparse_addmm_", "sampled_addmm_", "euclidean_dist")
+        )
         and not generated
     ):
         sequence = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != sequence:
-            raise RuntimeError(f"Wrong CSR activity or launch order {derivatives}")
+            raise RuntimeError(f"Wrong matrix activity or launch order {derivatives}")
     if row["op"].startswith("sparse_softmax_"):
         if row["op"].startswith("sparse_softmax_dense"):
             expected = ["_bw_dense_kernel"] * 2

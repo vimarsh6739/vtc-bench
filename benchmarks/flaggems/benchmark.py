@@ -61,6 +61,16 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "euclidean_dist_wide",
+    "euclidean_dist",
+    "special_log_softmax_interior",
+    "special_log_softmax_chunked",
+    "special_log_softmax_large",
+    "special_log_softmax_small",
+    "special_sinc",
+    "special_logit",
+    "special_i0",
+    "special_log1p",
     "sampled_addmm_joint",
     "sampled_addmm_right",
     "sampled_addmm_left",

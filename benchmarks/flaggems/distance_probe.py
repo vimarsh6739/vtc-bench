@@ -35,7 +35,38 @@ def distance(x, y, n, CHECK: tl.constexpr):
     tl.store(y + pid, val)
 
 
+def offset(arm):
+    from pathlib import Path
+    import sys
+
+    sys.path.insert(
+        0, str(Path(__file__).resolve().parents[2] / ("flaggems-" + arm) / "src")
+    )
+    import flag_gems as fg
+
+    a = torch.tensor([[10000.0, 10000.0]], device="cuda", requires_grad=True)
+    b = torch.tensor([[10000.0, 10001.0]], device="cuda", requires_grad=True)
+    x, y = [t.detach().cpu().double().requires_grad_() for t in (a, b)]
+    dist = torch.linalg.vector_norm(x - y)
+    expected = torch.autograd.grad(dist, (x, y))
+    native = torch._euclidean_dist(a, b)
+    direct = fg._euclidean_dist(a, b)
+    assert dist.item() == direct.item() == 1.0
+    hand = fg.euclidean_dist_backward(torch.ones_like(direct), a, b)
+    print("Direct FP64", dist.item(), expected)
+    print("Native GEMM", native.item(), torch.autograd.grad(native.sum(), (a, b)))
+    print("FlagGems", direct.item(), "standalone backward", hand)
+    if arm == "vtc":
+        actual = torch.autograd.grad(direct.sum(), (a, b))
+        print("Direct primal VTC", actual)
+        for u, v in zip(actual, expected):
+            torch.testing.assert_close(u.cpu().double(), v, atol=0, rtol=0)
+
+
 def run(mode):
+    if mode in ("ref", "vtc"):
+        return offset(mode)
+
     x = torch.tensor([[0.0, 0.0, 0.0, 0.0], [1.0, -1.0, 1.0, 0.25]], device="cuda")
     y = x.new_empty(1)
     seed = x.new_tensor([3.0])
@@ -57,5 +88,5 @@ def run(mode):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=("guard", "ties"))
+    p.add_argument("mode", choices=("guard", "ties", "ref", "vtc"))
     run(p.parse_args().mode)
