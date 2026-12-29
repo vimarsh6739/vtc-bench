@@ -64,6 +64,35 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(current["vtc_over_ref"], 0.5)
         self.assertEqual(current["scope"], "phase")
 
+    def test_event_durations(self):
+        row = comparison(3, 5)
+        for side in ("ref", "vtc"):
+            row[side]["launches"]["backward"][0]["name"] = "dot"
+        a = row["ref"]["timings"]["backward"]
+        a.update(events=["dot"], event_runs_us=[[2], [3], [4]])
+        b = row["vtc"]["timings"]["backward"]
+        b.update(events=["Memcpy DtoD", "dot", "Memcpy DtoD"], event_runs_us=[[1, 3, 1], [1, 4, 2], [2, 2, 3]])
+        first = self.runfile(row)
+        b["event_runs_us"] = [[1, 5, 2]] * 3
+        both = [["release", first, self.runfile(row)]]
+        self.assertEqual(next(summarize(both))["vtc_over_ref"], 5 / 3)
+        events = list(summarize(both, events=True))
+        self.assertEqual([e["arm"] for e in events], ["ref", "vtc", "vtc", "vtc"])
+        self.assertEqual([e["index"] for e in events], [0, 0, 1, 2])
+        self.assertEqual([e["kind"] for e in events], ["triton", "copy", "triton", "copy"])
+        self.assertEqual([e["event_us"] for e in events], [3, 1, 4, 2])
+        b["events"][0] = "Memset"
+        with self.assertRaisesRegex(ValueError, "sequence changed"):
+            list(summarize([["test", first, self.runfile(row)]], events=True))
+        b["event_runs_us"][0][0] = -1
+        with self.assertRaisesRegex(ValueError, "Invalid event duration"):
+            list(summarize([["test", self.runfile(row)]], events=True))
+        b["event_runs_us"] = [[1, 1]]
+        with self.assertRaisesRegex(ValueError, "Mismatched event counts"):
+            list(summarize([["test", self.runfile(row)]], events=True))
+        with self.assertRaisesRegex(ValueError, "Missing event durations"):
+            list(summarize([["test", self.runfile(comparison(1, 2))]], events=True))
+
     def test_mismatched_controls(self):
         row = comparison(1, 2)
         original = self.runfile(row)

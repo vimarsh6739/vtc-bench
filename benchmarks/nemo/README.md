@@ -85,6 +85,21 @@ the compiler and the VTC caller can change. A change in source paths
 may also affect CUBIN debug information. Keep the raw JSON for the
 exact launch, environment, error and timing records.
 
+Add `--events` to inspect the device work behind a phase ratio.
+
+```sh
+python benchmarks/nemo/summarize.py --events --series candidate results/c1 results/c2 > events.csv
+```
+
+The raw `event_runs_us` matrix has a row per replay group and a column
+per position in `events`. The CSV takes the median across groups and
+then across repeats. Each arm keeps its own event indices, even for
+repeated kernel names. The report identifies recorded Triton launches,
+CUDA copies and initialization via memset or PyTorch's fill kernel.
+Other events retain their profiler names. Event times can overlap and
+omit launch gaps. Use the enclosing phase measurement for total time.
+Old reports without the matrix still support the default comparison.
+
 ### Larger RNN-T grids
 
 The log probability and KL comparisons each have `large-bf16` and

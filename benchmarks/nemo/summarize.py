@@ -34,7 +34,7 @@ def read(directory):
 
 def protocol(arm):
     return {
-        phase: {k: v for k, v in measurement.items() if k not in ("events", "runs_us")}
+        phase: {k: v for k, v in measurement.items() if k not in ("events", "runs_us", "event_runs_us")}
         for phase, measurement in arm["timings"].items()
     }
 
@@ -73,7 +73,47 @@ def timing(row, phase, scope):
     return ref, vtc, ratio
 
 
-def summarize(series):
+def event_rows(rows, phase):
+    """Report individual event durations. The two arms can have different launch sequences."""
+    for side in ("ref", "vtc"):
+        traces = [row[side]["timings"][phase] for row in rows]
+        pattern = traces[0].get("events")
+        samples = []
+        for trace in traces:
+            groups = trace.get("event_runs_us")
+            if not groups or not pattern:
+                raise ValueError("Missing event durations. Rerun with the instrumented NeMo runner.")
+            if trace["events"] != pattern:
+                raise ValueError("CUDA event sequence changed across repeats")
+            if len(groups) != trace["groups"] or any(len(g) != len(pattern) for g in groups):
+                raise ValueError("Mismatched event counts")
+            if any(not math.isfinite(t) or t < 0 for g in groups for t in g):
+                raise ValueError("Invalid event duration")
+            samples.append([median(d) for d in zip(*groups, strict=True)])
+        launches = rows[0][side]["launches"]
+        phases = ("backward",) if phase == "backward" else ("forward", "backward")
+        names = [launch["name"] for step in phases for launch in launches[step]]
+        if [e for e in pattern if e in names] != names:
+            raise ValueError("CUDA events disagree with recorded Triton launches")
+        for i, event in enumerate(pattern):
+            if event in names:
+                kind = "triton"
+            elif event.startswith("Memcpy"):
+                kind = "copy"
+            elif event.startswith("Memset") or "FillFunctor" in event:
+                kind = "fill"
+            else:
+                kind = "other"
+            yield {
+                "arm": side,
+                "index": i,
+                "kind": kind,
+                "event_us": median(run[i] for run in samples),
+                "event": event,
+            }
+
+
+def summarize(series, *, events=False):
     baseline = None
     for name, *directories in series:
         if not directories:
@@ -107,6 +147,8 @@ def summarize(series):
             for phase, scopes in first["vtc_over_ref"].items():
                 for scope in scopes:
                     ref, vtc, ratios = zip(*(timing(row, phase, scope) for row in rows), strict=True)
+                    if events:
+                        continue
                     yield {
                         "series": name,
                         "op": key[0],
@@ -122,20 +164,35 @@ def summarize(series):
                         "vtc_version": first["vtc"]["signature"]["vtc"],
                         "caller": first["vtc"]["commit"],
                     }
+                if events:
+                    for event in event_rows(rows, phase):
+                        yield {
+                            "series": name,
+                            "op": key[0],
+                            "config": key[1],
+                            "phase": phase,
+                            "repeats": len(runs),
+                            **event,
+                            "vtc_version": first["vtc"]["signature"]["vtc"],
+                            "caller": first["vtc"]["commit"],
+                        }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--series", nargs="+", action="append", required=True, metavar="NAME_OR_RUN")
+    parser.add_argument("--events", action="store_true", help="Report individual CUDA events for each arm")
     args = parser.parse_args()
     labels = [s[0] for s in args.series]
     if len(labels) != len(set(labels)):
         parser.error("Each series needs a different name")
-    rows = list(summarize(args.series))
+    rows = list(summarize(args.series, events=args.events))
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")
     writer.writeheader()
     for row in rows:
         writer.writerow({k: f"{v:.6f}" if isinstance(v, float) else v for k, v in row.items()})
+    if args.events:
+        return
     for label in labels:
         for phase, scope in (("backward", "kernel"), ("backward", "phase"), ("forward-backward", "phase")):
             ratios = [r["vtc_over_ref"] for r in rows if (r["series"], r["phase"], r["scope"]) == (label, phase, scope)]
