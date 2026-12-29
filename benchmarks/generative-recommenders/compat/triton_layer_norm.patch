@@ -1,0 +1,186 @@
+--- a/generative_recommenders/ops/triton/triton_layer_norm.py
++++ b/generative_recommenders/ops/triton/triton_layer_norm.py
+@@ -131,19 +131,8 @@
+-    X_block_ptr = tl.make_block_ptr(
+-        base=X,
+-        shape=(N, D),
+-        strides=(stride_x, 1),
+-        offsets=(start_row, 0),
+-        block_shape=(BLOCK_N, BLOCK_D),
+-        order=(1, 0),
+-    )
+-
+-    Y_block_ptr = tl.make_block_ptr(
+-        base=Y,
+-        shape=(N, D),
+-        strides=(stride_y, 1),
+-        offsets=(start_row, 0),
+-        block_shape=(BLOCK_N, BLOCK_D),
+-        order=(1, 0),
+-    )
+-
+-    x_block = tl.load(X_block_ptr, boundary_check=(0, 1), padding_option="zero").to(
++    tile_r = (start_row + tl.arange(0, BLOCK_N))[:, None]
++    tile_c = tl.arange(0, BLOCK_D)[None, :]
++    tile_mask = (tile_r < N) & (tile_c < D)
++    X_block_ptr = X + tile_r.to(tl.int64) * stride_x + tile_c
++
++    Y_block_ptr = Y + tile_r.to(tl.int64) * stride_y + tile_c
++
++    x_block = tl.load(X_block_ptr, mask=tile_mask, other=0.0).to(
+@@ -182 +171 @@
+-    tl.store(Y_block_ptr, y.to(Y.dtype.element_ty), boundary_check=(0, 1))
++    tl.store(Y_block_ptr, y.to(Y.dtype.element_ty), mask=tile_mask)
+@@ -277,19 +266,8 @@
+-    X_block_ptr = tl.make_block_ptr(
+-        base=X,
+-        shape=(N, D),
+-        strides=(stride_x, 1),
+-        offsets=(start_row, 0),
+-        block_shape=(BLOCK_N, BLOCK_D),
+-        order=(1, 0),
+-    )
+-
+-    Y_block_ptr = tl.make_block_ptr(
+-        base=Y,
+-        shape=(N, D),
+-        strides=(stride_y, 1),
+-        offsets=(start_row, 0),
+-        block_shape=(BLOCK_N, BLOCK_D),
+-        order=(1, 0),
+-    )
+-
+-    x_block = tl.load(X_block_ptr, boundary_check=(0, 1), padding_option="zero").to(
++    tile_r = (start_row + tl.arange(0, BLOCK_N))[:, None]
++    tile_c = tl.arange(0, BLOCK_D)[None, :]
++    tile_mask = (tile_r < N) & (tile_c < D)
++    X_block_ptr = X + tile_r.to(tl.int64) * stride_x + tile_c
++
++    Y_block_ptr = Y + tile_r.to(tl.int64) * stride_y + tile_c
++
++    x_block = tl.load(X_block_ptr, mask=tile_mask, other=0.0).to(
+@@ -330 +308 @@
+-    tl.store(Y_block_ptr, y.to(Y.dtype.element_ty), boundary_check=(0, 1))
++    tl.store(Y_block_ptr, y.to(Y.dtype.element_ty), mask=tile_mask)
+@@ -417,26 +395,8 @@
+-        X_block_ptr = tl.make_block_ptr(
+-            base=X,
+-            shape=(N, D),
+-            strides=(stride_x, 1),
+-            offsets=(start_row, 0),
+-            block_shape=(BLOCK_N, BLOCK_D),
+-            order=(1, 0),
+-        )
+-
+-        DX_block_ptr = tl.make_block_ptr(
+-            base=DX,
+-            shape=(N, D),
+-            strides=(stride_dx, 1),
+-            offsets=(start_row, 0),
+-            block_shape=(BLOCK_N, BLOCK_D),
+-            order=(1, 0),
+-        )
+-
+-        DY_block_ptr = tl.make_block_ptr(
+-            base=DY,
+-            shape=(N, D),
+-            strides=(stride_dy, 1),
+-            offsets=(start_row, 0),
+-            block_shape=(BLOCK_N, BLOCK_D),
+-            order=(1, 0),
+-        )
++        tile_r = (start_row + tl.arange(0, BLOCK_N))[:, None]
++        tile_c = tl.arange(0, BLOCK_D)[None, :]
++        tile_mask = (tile_r < N) & (tile_c < D)
++        X_block_ptr = X + tile_r.to(tl.int64) * stride_x + tile_c
++
++        DX_block_ptr = DX + tile_r.to(tl.int64) * stride_dx + tile_c
++
++        DY_block_ptr = DY + tile_r.to(tl.int64) * stride_dy + tile_c
+@@ -445 +405 @@
+-        x_block = tl.load(X_block_ptr, boundary_check=(0, 1), padding_option="zero").to(
++        x_block = tl.load(X_block_ptr, mask=tile_mask, other=0.0).to(
+@@ -449 +409 @@
+-            DY_block_ptr, boundary_check=(0, 1), padding_option="zero"
++            DY_block_ptr, mask=tile_mask, other=0.0
+@@ -488 +448 @@
+-            tl.store(DX_block_ptr, dx.to(DX.dtype.element_ty), boundary_check=(0, 1))
++            tl.store(DX_block_ptr, dx.to(DX.dtype.element_ty), mask=tile_mask)
+@@ -498 +458 @@
+-            tl.store(DX_block_ptr, dx.to(DX.dtype.element_ty), boundary_check=(0, 1))
++            tl.store(DX_block_ptr, dx.to(DX.dtype.element_ty), mask=tile_mask)
+@@ -1205,19 +1165,8 @@
+-    X_block_ptr = tl.make_block_ptr(
+-        base=X,
+-        shape=(N, D),
+-        strides=(stride_x, 1),
+-        offsets=(start_row, 0),
+-        block_shape=(BLOCK_N, BLOCK_D),
+-        order=(1, 0),
+-    )
+-
+-    Y_block_ptr = tl.make_block_ptr(
+-        base=Y,
+-        shape=(N, D),
+-        strides=(stride_y, 1),
+-        offsets=(start_row, 0),
+-        block_shape=(BLOCK_N, BLOCK_D),
+-        order=(1, 0),
+-    )
+-
+-    x_block = tl.load(X_block_ptr, boundary_check=(0, 1), padding_option="zero").to(
++    tile_r = (start_row + tl.arange(0, BLOCK_N))[:, None]
++    tile_c = tl.arange(0, BLOCK_D)[None, :]
++    tile_mask = (tile_r < N) & (tile_c < D)
++    X_block_ptr = X + tile_r.to(tl.int64) * stride_x + tile_c
++
++    Y_block_ptr = Y + tile_r.to(tl.int64) * stride_y + tile_c
++
++    x_block = tl.load(X_block_ptr, mask=tile_mask, other=0.0).to(
+@@ -1246 +1195 @@
+-    tl.store(Y_block_ptr, y.to(Y.dtype.element_ty), boundary_check=(0, 1))
++    tl.store(Y_block_ptr, y.to(Y.dtype.element_ty), mask=tile_mask)
+@@ -1352,26 +1301,8 @@
+-        X_block_ptr = tl.make_block_ptr(
+-            base=X,
+-            shape=(N, D),
+-            strides=(stride_x, 1),
+-            offsets=(start_row, 0),
+-            block_shape=(BLOCK_N, BLOCK_D),
+-            order=(1, 0),
+-        )
+-
+-        DX_block_ptr = tl.make_block_ptr(
+-            base=DX,
+-            shape=(N, D),
+-            strides=(stride_dx, 1),
+-            offsets=(start_row, 0),
+-            block_shape=(BLOCK_N, BLOCK_D),
+-            order=(1, 0),
+-        )
+-
+-        DY_block_ptr = tl.make_block_ptr(
+-            base=DY,
+-            shape=(N, D),
+-            strides=(stride_dy, 1),
+-            offsets=(start_row, 0),
+-            block_shape=(BLOCK_N, BLOCK_D),
+-            order=(1, 0),
+-        )
++        tile_r = (start_row + tl.arange(0, BLOCK_N))[:, None]
++        tile_c = tl.arange(0, BLOCK_D)[None, :]
++        tile_mask = (tile_r < N) & (tile_c < D)
++        X_block_ptr = X + tile_r.to(tl.int64) * stride_x + tile_c
++
++        DX_block_ptr = DX + tile_r.to(tl.int64) * stride_dx + tile_c
++
++        DY_block_ptr = DY + tile_r.to(tl.int64) * stride_dy + tile_c
+@@ -1380 +1311 @@
+-        x_block = tl.load(X_block_ptr, boundary_check=(0, 1), padding_option="zero").to(
++        x_block = tl.load(X_block_ptr, mask=tile_mask, other=0.0).to(
+@@ -1384 +1315 @@
+-            DY_block_ptr, boundary_check=(0, 1), padding_option="zero"
++            DY_block_ptr, mask=tile_mask, other=0.0
+@@ -1413 +1344 @@
+-        tl.store(DX_block_ptr, dx.to(DX.dtype.element_ty), boundary_check=(0, 1))
++        tl.store(DX_block_ptr, dx.to(DX.dtype.element_ty), mask=tile_mask)
