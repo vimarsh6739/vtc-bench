@@ -100,6 +100,40 @@ Other events retain their profiler names. Event times can overlap and
 omit launch gaps. Use the enclosing phase measurement for total time.
 Old reports without the matrix still support the default comparison.
 
+### Device counters
+
+The [Nsight probe](repro/counters.py) brackets one extra checked
+backward after the ordinary correctness tests. It keeps profiling out
+of the CUDA graph timing. Run each arm separately. Nsight Compute
+2025.2.1 worked with the installed driver on the RTX 5090.
+
+```bash
+ncu_bin=/opt/nvidia/nsight-compute/2025.2.1/ncu
+metrics=sm__inst_executed.sum,sm__inst_executed_pipe_tensor.sum
+metrics+=,sm__warps_active.avg.pct_of_peak_sustained_active
+metrics+=,sm__issue_active.avg.pct_of_peak_sustained_active
+for action in local_op_ld local_op_st global_op_ld global_op_st global_op_red global_op_atom; do
+  metrics+=",l1tex__t_sectors_pipe_lsu_mem_${action}.sum"
+done
+for arm in ref vtc; do
+  "$ncu_bin" --target-processes application-only --profile-from-start off \
+    --cache-control none --clock-control none --replay-mode kernel \
+    --kernel-name-base function --kernel-name 'regex:^(revdiffe)?_[a-z0-9_]*kernel$' \
+    --metrics "$metrics" --csv --page raw --log-file "$arm.csv" \
+    python benchmarks/nemo/repro/counters.py "$arm" ctc/large-bf16 rnnt-joint/chunked \
+    --output "$arm.json"
+done
+```
+
+Pass `--suite /path/to/vtc-bench` to the Python probe to profile a
+different pinned checkout. The JSON includes the kernel sequence,
+grid, launch settings, CUBIN hashes, environment and input digest.
+Keep CSV rows matching the exact names in `profiled`, in order.
+The function filter can also capture PyTorch scatter kernels. Exclude
+those from the Triton counts. A local-memory sector count measures
+requests reaching L1TEX. It does not give DRAM traffic or elapsed
+time. Use the ordinary runner for phase and kernel timings.
+
 ### Larger RNN-T grids
 
 The log probability and KL comparisons each have `large-bf16` and

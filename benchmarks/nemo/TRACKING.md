@@ -104,6 +104,25 @@ the FP64 check. On the final dev36 build, the four standard cases and
 the wide diagnostic generated identical reverse instructions with and
 without the saved loss. The caller keeps its existing seed-only launch.
 
+### Hardware evidence from the original compiler
+
+The [counter probe](README.md#device-counters) checked 18 matched cases
+at the [dev35 control](https://github.com/vimarsh6739/vtc-bench/commit/41c847d4b24e61754559364c92bc2f2901665b5c).
+All passed FP64 and the 24 handwritten and 21 generated Triton
+launches matched their expected names, grids and block sizes. Results
+below use a single warmed backward. Sector counts add the load and
+store counters for local memory, or global reduction and atomic sectors
+for the last row. These are measurements of work performed, independent
+of the static counts of spills and atomic instructions.
+
+| Case | Counter | NeMo | Dev35 |
+| --- | --- | ---: | ---: |
+| RNN-T loss FP64 | Warp instructions | 465,283 | 5,921,268 |
+| CTC large BF16 | Warp instructions | 475,860 | 8,978,687 |
+| Chunked projection FP32 | Local sectors | 304,416 | 1,073,216 |
+| Paired chunked projection FP32 | Local sectors | 160,848 | 3,613,636 |
+| KL large BF16 | Global atomic and reduction sectors | 0 | 5,249,300 |
+
 ### Dev36 validation
 
 See the [compiler measurements](performance.md) for the
