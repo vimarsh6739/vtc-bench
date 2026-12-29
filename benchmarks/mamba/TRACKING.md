@@ -21,13 +21,22 @@ Eleven training primals are pinned. The SISO candidate passed four
 BF16 pairs and six quadratic oracle tests. At 128×64 head dimensions,
 the maximum relative L2 across outputs and gradients was 0.00366
 upstream and 0.00360 for VTC. The upstream batched test also completed.
-The full packed case and a clean checkout rerun are still pending.
+The frozen upstream training tests ran in dense and packed modes.
+Their 95th percentile relative angle-gradient errors were 22.2%
+and 24.4%. Upstream has disabled the corresponding assertions.
+On head zero of the first 2,345-token sequence, the frozen composed
+angle-gradient error was 3.85% relative L2 against FP64. At their
+actual interface, the isolated SISO and angle pullbacks had at most
+0.434% and 0.165% error, respectively. The same decomposition for
+VTC, full packed execution and a clean checkout rerun are pending.
 
 All 25 FP32 pairs passed with normal autotuning. The initial 24 BF16
 and 21 FP16 pairs passed with deterministic configuration selection.
 We isolated a long CUDA 12.9 assembler stall in the narrow gated scan.
 Promoting the already rounded dot operands during replay allowed the
-standalone FP16 check to finish. Full candidate checks are underway.
+standalone FP16 check to finish. All four small controls in the
+[standalone reproducer](scan_assembler.py) pass against FP64. Full
+autotuning checks on both gated precisions are underway.
 
 ## Training primals
 
@@ -260,6 +269,63 @@ are counted once. These are mappings, not additional training targets.
   extension and stay outside the single-kernel comparisons.
 
 ## Compiler observations
+
+**Gated chunk scan assembly.** A narrow gated reverse should either
+assemble or be rejected for excess shared memory.
+On sm_120 with 64 tokens and a 128×256×64 tile, CUDA 12.9.86 ptxas
+spent over 12 minutes on FP16 and over 15 minutes on BF16 before we
+interrupted these candidates. A standalone example with two masked
+products, a skip and a gate timed out in ptxas after five minutes.
+Assembling the extracted BF16 PTX directly with the vendor tool
+also timed out at five minutes. CUDA 13.5.37 ptxas assembled that PTX
+in 140 seconds with a 30,328-byte thread stack. That toolchain is
+unsuitable for measurements on this driver. Even a small SwiGLU
+launch failed to load its CUDA 13 binary.
+
+Triton's metadata before assembly showed 147,456 bytes of shared
+memory for the large VJP. The RTX 5090 limit is 101,376 bytes per
+block. Rejecting it earlier could help cold compilation, but another
+tile with only 49,152 bytes of shared memory reached a similar stall.
+Using IEEE products only when the time axis fits one K tile did not
+resolve the entire search. For 64 tokens the two-tile 64×256×32 BF16
+candidate still had 2,177 divisions in its PTX and spent eight minutes
+in ptxas before interruption.
+
+Keeping the pre-gate result in FP32 also left the code expansion
+intact. The candidate keeps the original saved tensor types and the entire
+autotune search. No pruning hook or assembler override was added.
+
+The proposed caller workaround
+affects only the generated replay of gated FP16 and BF16 scans.
+It promotes the operands of both dot products to
+IEEE FP32 **after** all original casts, including the rounded scaled
+CB and the conversion of the previous state to the C dtype. A narrow
+product fits the FP32 mantissa. The accumulation order can differ.
+The original forward still uses both narrow dots. The 128×256×64
+FP16 reverse then emitted 257 division instructions instead of 3,713.
+The cost is additional scalar FP32 work and shared memory. Investigate
+mixed-precision transpose products and repeated evaluation of the
+gate in the generated contraction. This needs a compiler solution
+that also retains tensor-core lowering.
+
+The reproducer imports no Mamba code. The small controls compare
+all eight active gradients against FP64. With `--promote` the default tile
+assembled and Triton reported `OutOfResources` for its 278,528-byte
+shared memory requirement. This is expected on this card. The real
+operator can continue with smaller tiles.
+
+```sh
+export TRITON_PTXAS_PATH=/usr/local/cuda-12.9/bin/ptxas
+export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
+timeout 300s python benchmarks/mamba/scan_assembler.py
+timeout 300s python benchmarks/mamba/scan_assembler.py --promote
+python benchmarks/mamba/scan_assembler.py --small
+python benchmarks/mamba/scan_assembler.py --small --bf16
+python benchmarks/mamba/scan_assembler.py --small --promote
+python benchmarks/mamba/scan_assembler.py --small --bf16 --promote
+python run-benchmark.py mamba --op chunk-scan --dtype fp16 --config all --check-only
+python run-benchmark.py mamba --op chunk-scan --dtype bf16 --config all --check-only
+```
 
 **Loop-carried pointers in chunk state and chunk scan.** With BF16
 inputs and FP32 gradient accumulators, VTC dev35 reports
