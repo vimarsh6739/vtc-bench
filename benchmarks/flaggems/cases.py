@@ -3,6 +3,7 @@
 if __package__:
     from .contracts import Case, JointJVP, autograd_case
     from . import (
+        batchnorm,
         normalization,
         products,
         matrices,
@@ -15,7 +16,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -55,6 +56,7 @@ WEIGHT_NORM = (
     "wn_split",
 )
 OPS = (
+    *batchnorm.OPS,
     *normalization.OPS,
     *arithmetic.OPS,
     *pooling.OPS,
@@ -105,6 +107,7 @@ def make_case(op, config, dtype, generated):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
 
     for family in (
+        batchnorm,
         normalization,
         products,
         matrices,
@@ -123,7 +126,7 @@ def make_case(op, config, dtype, generated):
         n = (
             (10493 if staged else 1001)
             if config == "tail"
-            else (65536 if staged else 3072)
+            else (65536 if staged else 2048)
         )
         return Case(
             {"x": rand(n), "y": rand(n)},

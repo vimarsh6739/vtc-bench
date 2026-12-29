@@ -30,9 +30,11 @@ Installing FlagGems would introduce a second copy of the operators.
 
 * Repeat `--op` to choose a subset. The default is `swiglu`. Use
   `--config tail` (default, based on 67 × 73) or `--config dense`
-  (based on 512 × 1024), `--dtype fp32`, `fp16` or `bf16`.
+  (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
   The default is FP32. The native Hadamard kernels, scaled_softmax
   and std_mean_full_half use FP16 to exercise their intended dispatch.
+  The three cuDNN-compatible cases ending in `_double` use FP64. Those
+  are the only FP64 profiles. That family has no BF16 path.
   An explicit `--op all --dtype fp32` reports these exclusions in the
   JSON `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components
@@ -42,6 +44,9 @@ Installing FlagGems would introduce a second copy of the operators.
   by 32 before evaluating either checkout or the FP64 reference. Without
   scaling, the FP16 rounding floor alone exceeds the L2 bound. Every
   backward record includes `cotangent_scale`, normally 1.
+  `instance_eval` compares against the frozen fixed-statistics batch
+  gradient. Its original instance counterpart applies training terms in
+  evaluation. See [the reproducer](reference_issues.py).
   The hopper_mul cases exercise the CUDA module explicitly. The frozen
   mul backward needs explicit constexpr tuples at launch on this build.
   See [the compatibility notes](TRACKING.md#vector-products-and-multiplication).
@@ -51,7 +56,8 @@ Installing FlagGems would introduce a second copy of the operators.
   or torch.func.jvp. Repeat with zero and original seeds and check for
   mutation. Require matching inputs, outputs' shapes and types, software and GPU.
 * The relative L2 and maximum absolute error divided by the peak absolute
-  reference are bounded by (3e-6, 1e-5) for FP32, (2e-3, 5e-3) for FP16
+  reference are bounded by (1e-11, 1e-10) for FP64, (3e-6, 1e-5) for
+  FP32, (2e-3, 5e-3) for FP16
   and (8e-3, 1.6e-2) for BF16. A failure on either checkout is reported
   independently and causes a nonzero exit. No ratio is produced for that case.
 * Verify the actual specialization names against [the ledger](integrations.csv).

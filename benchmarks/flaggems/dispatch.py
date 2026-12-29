@@ -74,6 +74,11 @@ def verify_dispatch(entry, row):
             raise RuntimeError(f"Missing saved mask and count preparation {forward}")
         forward = forward[len(prep) :]
     if not generated and row["op"] in (
+        "cudnn_bn_large_double",
+        "batch_no_update_split",
+        "te_rmsnorm",
+        "te_rmsnorm_tall",
+        "te_rmsnorm_loop",
         "instance_multiline_affine",
         "instance_row_affine",
         "instance_loop_affine",
@@ -85,6 +90,20 @@ def verify_dispatch(entry, row):
         expected = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
         if derivatives != expected:
             raise RuntimeError(f"Wrong normalization stages {derivatives}")
+    if not generated and row["op"] in {
+        "batch_eval",
+        "batch_norm",
+        "batch_update",
+        "batch_functional",
+        "batch_update_fused",
+        "batch_update_split",
+    }:
+        pair = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
+        wanted = pair[0 if row["dtype"] == "fp32" else 1]
+        if derivatives != [wanted]:
+            raise RuntimeError(
+                f"Expected {wanted} for batch normalization, observed {derivatives}"
+            )
     if not generated and row["op"].startswith("linear"):
         expected = [
             "mm_kernel_general",

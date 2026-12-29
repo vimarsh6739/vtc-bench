@@ -281,6 +281,64 @@ def eval_instance():
             assert max(norms) < 3e-6
 
 
+def centered_batch_statistics():
+    import torch
+    from flag_gems.ops.cudnn_batch_norm import cudnn_batch_norm
+
+    torch.manual_seed(42)
+    x = torch.randn(3, 5, 7, 113)
+    w, b, rm, rv = (torch.randn(5) for _ in range(4))
+    rv = rv.abs() + 0.5
+    for offset in (0.0, 0.5):
+        args = (x + offset, w, b, rm, rv)
+        ref = torch.native_batch_norm(*(t.double() for t in args), True, 0.13, 1e-4)
+        got = cudnn_batch_norm(*(t.cuda() for t in args), True, 0.13, 1e-4)
+        errors = [
+            (a.cpu().double() - z).norm().item() / z.norm().item()
+            for a, z in zip(got, ref)
+        ]
+        diff = (got[1].cpu().double() - ref[1]).abs().max().item()
+        print(
+            "CUDNN-compatible primal",
+            offset,
+            "relative L2",
+            errors,
+            "mean max abs",
+            diff,
+            flush=True,
+        )
+        assert (errors[1] > 3e-6) == (offset == 0.0)
+        assert max(errors[0], errors[2]) < 3e-6
+
+
+def dot_cancellation():
+    import torch
+    from flag_gems.ops.dot import dot
+    from flag_gems.ops.dot_backward import dot_backward
+
+    torch.manual_seed(42)
+    x, y = torch.randn(3072), torch.randn(3072)
+    a, b = x.double().requires_grad_(), y.double().requires_grad_()
+    oracle = torch.dot(a, b)
+    seed = torch.tensor(0.6875)
+    target = torch.autograd.grad(oracle, (a, b), seed.double())
+    value = dot(x.cuda(), y.cuda())
+    actual = dot_backward(seed.cuda(), x.cuda(), y.cuda())
+    relative = (value.cpu().double() - oracle).abs() / oracle.abs()
+    print(
+        "Signed 3072-element dot",
+        value.item(),
+        oracle.item(),
+        "relative error",
+        relative.item(),
+        "condition number",
+        ((a * b).abs().sum() / oracle.abs()).item(),
+        flush=True,
+    )
+    for got, want in zip(actual, target):
+        torch.testing.assert_close(got.cpu(), want.float(), rtol=1e-6, atol=1e-7)
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -299,3 +357,5 @@ if __name__ == "__main__":
     padded_group()
     eval_instance()
     tiny_instance()
+    centered_batch_statistics()
+    dot_cancellation()

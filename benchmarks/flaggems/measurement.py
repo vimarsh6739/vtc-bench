@@ -34,6 +34,7 @@ def check(actual, expected, dtype):
     if actual.keys() != expected.keys():
         raise AssertionError(f"Wrong outputs: {list(actual)} != {list(expected)}")
     limits = {
+        torch.float64: (1e-11, 1e-10),
         torch.float32: (3e-6, 1e-5),
         torch.float16: (2e-3, 5e-3),
         torch.bfloat16: (8e-3, 1.6e-2),

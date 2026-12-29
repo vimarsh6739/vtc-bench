@@ -23,9 +23,10 @@ else:
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
+DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
+FP64_ONLY = {"cudnn_bn_eval_double", "cudnn_bn_train_double", "cudnn_bn_large_double"}
 LOW_PRECISION_ONLY = {
     "scaled_softmax",
     "std_mean_full_half",
@@ -65,7 +66,16 @@ def select_dtypes(ops, requested):
     available = {}
     skipped = {}
     for op in ops:
-        if requested in ("bf16", "fp16") and op in FP32_ONLY:
+        if op in FP64_ONLY:
+            if requested not in (None, "fp64"):
+                skipped[op] = "This kernel dispatch requires FP64"
+            else:
+                available[op] = "fp64"
+        elif requested == "fp64":
+            skipped[op] = "This case has no FP64 profile"
+        elif requested == "bf16" and op.startswith("cudnn_bn_"):
+            skipped[op] = "Requires FP16, FP32 or FP64"
+        elif requested in ("bf16", "fp16") and op in FP32_ONLY:
             skipped[op] = "This kernel dispatch requires FP32"
         elif requested == "fp32" and op in LOW_PRECISION_ONLY:
             skipped[op] = "Supports FP16 and BF16 only"
@@ -183,7 +193,7 @@ def main():
     parser.add_argument(
         "--dtype",
         choices=DTYPES,
-        help="Default FP32, or FP16 for low-precision-only operators",
+        help="Use the default precision of each dispatch unless specified",
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")

@@ -31,7 +31,8 @@ INSTANCE = (
     "instance_loop_affine",
     "instance_eval",
 )
-OPS = (*LAYER, *GROUP, *POST, *INSTANCE)
+TE = ("te_rmsnorm", "te_rmsnorm_tall", "te_rmsnorm_loop")
+OPS = (*TE, *LAYER, *GROUP, *POST, *INSTANCE)
 
 
 def make(op, config, rand, generated):
@@ -40,6 +41,43 @@ def make(op, config, rand, generated):
 
     tail = config == "tail"
     eps = 1e-4
+    if op in TE:
+        mod = import_module("flag_gems.ops.te_rmsnorm")
+        if op == "te_rmsnorm":
+            shape = (2, 3, 97) if tail else (16, 1024)
+        elif op == "te_rmsnorm_tall":
+            shape = (2051, 73) if tail else (4096, 128)
+        else:
+            shape = (3, 32771) if tail else (4, 65536)
+        centered = op != "te_rmsnorm"
+        inputs = {"x": rand(*shape), "w": rand(shape[-1])}
+
+        def forward(x, w):
+            y, amax, r = mod.te_rmsnorm_fwd(x, w, eps, zero_centered_gamma=centered)
+            assert amax is None
+            return y, r
+
+        def gold(x, w):
+            r = (x.square().mean(-1, keepdim=True) + eps).rsqrt()
+            return x * r * (w + int(centered)), r.flatten()
+
+        def backward(xs, ys, dy):
+            x, w = xs
+            if generated:
+                return mod.te_rmsnorm_bwd_vtc(
+                    dy[0], x, ys[1], w, zero_centered_gamma=centered, eps=eps
+                )
+            return mod.te_rmsnorm_bwd(dy[0], x, ys[1], w, zero_centered_gamma=centered)
+
+        return Case(
+            inputs,
+            tuple(inputs),
+            forward,
+            gold,
+            backward,
+            handwritten_launches=3 if op == "te_rmsnorm_tall" else 2,
+        )
+
     if op in INSTANCE:
         mod = import_module("flag_gems.fused.instance_norm")
         train = op != "instance_eval"

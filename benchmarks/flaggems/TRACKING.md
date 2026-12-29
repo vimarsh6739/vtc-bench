@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 294 FP32 and 7 FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 245 one-to-one backward comparisons
-are the primary group. 54 comparisons include more than one backward
+The current checkpoint contains 313 FP32, 7 FP16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 259 one-to-one backward comparisons
+are the primary group. 62 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 299 distinct differentiated
+Counting shared primals once, the cases exercise 318 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,137 definitions
-in 365 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,146 definitions
+in 370 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 299 | Actual differentiated source exercised against FP64 |
-| comparator | 190 | Handwritten side of a validated comparison |
+| validated | 318 | Actual differentiated source exercised against FP64 |
+| comparator | 204 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 182 | Review queue of potential additional pairs |
-| separate | 22,580 | Other roles or blockers documented per definition |
+| candidate | 176 | Review queue of potential additional pairs |
+| separate | 22,553 | Other roles or blockers documented per definition |
 
-The provisional worklist of 493 includes 299 validated definitions and
+The provisional worklist of 506 includes 318 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-182 leads, 62 look like direct pairs, 85 need launch accounting, 35
+176 leads, 63 look like direct pairs, 78 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1214,4 +1214,68 @@ python benchmarks/flaggems/rsqrt_probe.py libdevice
 python benchmarks/flaggems/rsqrt_probe.py triton
 python run-benchmark.py flaggems --op layer_loop --op group_norm_large --op post_layer_norm --op instance_eval --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{layer_norm_backward,group_norm,post_layer_norm_residual,instance_norm}.py)
+```
+
+### Batch normalization and Transformer Engine RMSNorm
+
+* The TE forward already returns reciprocal RMS. Its backward ABI omits
+  epsilon. Keep that function intact and pass the actual forward scalar
+  to the separate generated entry. Test centering and preallocated output.
+  The large kernel specializes the loop extent, keeping the original tile.
+  The tall case includes both launches of the manual scale reduction.
+* Training and evaluation use different batch normalization statistics.
+  Mark the returned estimates passive. Keep the original training
+  update in forward only and check the buffers after every pullback.
+  For training in the runner, initialize fresh state from identical
+  inputs and compare updated mean and variance as two more outputs.
+  The frozen functional spelling that mutates state receives private
+  copies on both sides. The generated API never aliases missing writable
+  estimates to the input. Small channels, chunked planes and input-only,
+  affine-only and missing parameters have separate checks.
+* Preserve the original tuners and their chosen tiles. Channels with
+  dynamic iteration counts use static extents for bounded scratch. Where
+  the reciprocal square root of active variance calls libdevice, use
+  native Triton arithmetic. For the functional update, mean and inverse
+  scale are views of one allocation. VTC requires disjoint storage for
+  saved outputs. Use combined reverse with temporary passive destinations.
+  The split variant replays only the partial statistics. Both VJPs
+  contribute to the same input shadow, which starts at zero only once.
+* The generic cuDNN-compatible case has distinct FP64 inference and
+  three-stage training primals. The NVIDIA module uses the generic
+  training forward with its own FP64 backward. The two FP64 training
+  cases verify this dispatch. FP16 uses FP32 parameters. The names
+  describe the FlagGems API, with Triton code on both sides.
+* Centering on the first sample produced cancelling contributions at
+  that input. The three-stage case at (3, 5, 7, 113) with seed 869
+  missed the peak test (6.70e-5 absolute error at peak 5.64). Replay
+  partial, merge and apply in their existing double specialization.
+  The NVIDIA channel loop reached 7.34e-5 normalized peak error on
+  dense seed 42. Its split version reached 1.55e-5. These kernels now
+  take an optional origin. The original forward uses the first sample.
+  Reverse uses the existing saved mean as a fixed center for the
+  mathematically shift-invariant normalization. No new tape is retained.
+  Recognizing this invariance in the compiler could avoid the cancellation
+  and the need to widen these reductions.
+* For the generic three-stage primal, seed 42 at (3, 5, 7, 113) with
+  zero-centered random inputs gives saved-mean relative L2 7.29e-6 on
+  both sides. Maximum absolute error is 1.08e-7. The normalized result
+  and inverse scale pass. The training profiles for this family use a
+  population mean of 0.5, with the zero-centered diagnostic retained
+  in reference_issues.py. This changes neither tolerances nor gradients.
+* The benchmark cases above passed the two standard shapes and the
+  supported FP16 tail profiles. Tests included 254 upstream batch
+  normalization passes, 36 activity and layout passes, 14 functional
+  passes with two skips, and 225 cuDNN-compatible passes with nine
+  skips. The earlier clean checkout of 222 definitions also passed all
+  217 default comparisons. A separate dense check found the signed
+  3,072-element dot on the frozen forward off by 3.16e-6 relative
+  (condition number 905). Both gradients pass. Keep this partial-tile
+  diagnosis in reference_issues.py. The dense one-block case now uses
+  2,048 elements to fill a complete tile.
+
+```bash
+python benchmarks/flaggems/reference_issues.py
+python run-benchmark.py flaggems --op batch_update_split --op cudnn_bn_nvidia_loop --op te_rmsnorm_tall --config dense --check-only
+python run-benchmark.py flaggems --op cudnn_bn_eval_double --op cudnn_bn_train_double --op cudnn_bn_large_double --dtype fp64 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{te_rmsnorm,batch_norm_no_update,batch_norm_no_update_backward,_native_batch_norm_legit_no_training,batch_norm,batch_norm_impl_index,batch_norm_impl_index_backward,native_batch_norm_legit_functional,batch_norm_with_update,native_batch_norm_backward,native_batch_norm_backward_masks,vtc_batch_norm,batch_norm_with_update_functional,cudnn_batch_norm,cudnn_batch_norm_backward}.py)
 ```

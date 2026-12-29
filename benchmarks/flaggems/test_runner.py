@@ -238,3 +238,12 @@ def test_autograd_excludes_passive_statistics():
     ys = case.forward(x)
     (dx,) = case.backward((x,), ys, (torch.tensor([-1.0, 2.0]),))
     torch.testing.assert_close(dx, torch.tensor([-2.0, 8.0]))
+
+
+def test_inference_and_training_precision_routes():
+    from .benchmark import select_dtypes
+
+    ops = ["cudnn_bn_eval", "cudnn_bn_eval_double"]
+    assert select_dtypes(ops, None) == (dict(zip(ops, ("fp32", "fp64"))), {})
+    assert select_dtypes(ops, "fp64")[0] == {ops[1]: "fp64"}
+    assert select_dtypes(ops, "bf16")[0] == {}
