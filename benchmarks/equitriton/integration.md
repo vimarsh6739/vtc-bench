@@ -25,12 +25,12 @@ separate output pointer for every nonconstant component through that order.
 | direct-0 | `direct/y_0.py` | `zeroth_order_fwd` | `zeroth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/8c65032) |
 | direct-1 | `direct/y_1.py` | `first_order_fwd` | `first_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/8f8418c) |
 | direct-2 | `direct/y_2.py` | `second_order_fwd` | `second_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/a0c348f) |
-| direct-3 | `direct/y_3.py` | `third_order_fwd` | `third_order_bwd` | Pending |
-| direct-4 | `direct/y_4.py` | `fourth_order_fwd` | `fourth_order_bwd` | Pending |
-| direct-5 | `direct/y_5.py` | `fifth_order_fwd` | `fifth_order_bwd` | Pending |
-| direct-6 | `direct/y_6.py` | `sixth_order_fwd` | `sixth_order_bwd` | Pending |
-| direct-7 | `direct/y_7.py` | `seventh_order_fwd` | `seventh_order_bwd` | Pending |
-| direct-8 | `direct/y_8.py` | `eighth_order_fwd` | `eighth_order_bwd` | Pending |
+| direct-3 | `direct/y_3.py` | `third_order_fwd` | `third_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/2caeec5) |
+| direct-4 | `direct/y_4.py` | `fourth_order_fwd` | `fourth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/6d94b73) |
+| direct-5 | `direct/y_5.py` | `fifth_order_fwd` | `fifth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/23b0577) |
+| direct-6 | `direct/y_6.py` | `sixth_order_fwd` | `sixth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/db37e03) |
+| direct-7 | `direct/y_7.py` | `seventh_order_fwd` | `seventh_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/18682e5) |
+| direct-8 | `direct/y_8.py` | `eighth_order_fwd` | `eighth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/f07390c) |
 | direct-9 | `direct/y_9.py` | `ninth_order_fwd` | `ninth_order_bwd` | Pending |
 | direct-10 | `direct/y_10.py` | `tenth_order_fwd` | `tenth_order_bwd` | Pending |
 | fused-2 | `direct/special.py` | `joint_second_order_fwd` | `joint_second_order_bwd` | Pending |
@@ -81,3 +81,21 @@ assertions and low-precision marks. Run from either checkout with
   `notebooks/fwd_implementations/fwd_8.py` specifies y⁸. This changes
   projection 8, including its sign at (0, −1, 0). The handwritten VJP
   agrees with the degree-eight polynomial. Treat this as a source error.
+
+## Numerical checks in progress
+
+Direct orders 0–8 passed the independent FP32 and FP64 cases, including
+masked tails, a second backward with zero seed and guard columns for the
+bindings that accept preallocated storage. The corrected order-eight
+primal and PyTorch mirror use `VAR15 * VAR15`. A parity regression test
+also selects projection 8 with a one-hot seed on the positive and negative
+y axis. Neither the handwritten backward nor its checkout was changed.
+
+One isolated upstream order-seven FP64 comparison with all-one seeds
+missed `atol=1e-5, rtol=1e-3` in one of 49,152 coordinates. At
+(0.8492205703397526, 0.9096645698568051, 0.7745420326321437), VTC
+returned −0.00016684204678085734 for dx and the unrounded PyTorch mirror
+returned −0.0001788924479342313. Quantizing just the coefficients of the
+mirror to the FP32 literals materialized by Triton gave a relative L2
+gradient error of 3.2e-16, versus 5.2e-8 for the unrounded polynomial.
+The original kernel and upstream assertions are unchanged.
