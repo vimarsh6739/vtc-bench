@@ -103,8 +103,13 @@ def test_every_source_has_a_current_decision():
     actual = {r["definition"] for r in rows if r["status"] == "validated"}
     expected = {p for entry in manifest().values() for p in entry["primal"].split("|")}
     assert actual == expected
+    reports = read("blockers.csv")
+    assert all(all(r.values()) for r in reports)
+    assert {r["definition"] for r in reports} == {
+        r["definition"] for r in rows if r["status"] == "blocked"
+    }
     for row in rows:
-        if row["status"] in {"validated", "candidate"}:
+        if row["status"] in {"validated", "candidate", "blocked"}:
             assert row["counterparts"]
         if row["status"] in {"validated", "comparator"}:
             assert row["cases"]

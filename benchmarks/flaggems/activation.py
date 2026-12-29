@@ -1,11 +1,26 @@
 """Activation primals, including operators with auxiliary outputs."""
 
 if __package__:
-    from .contracts import Case
+    from .contracts import Case, autograd_case
 else:
-    from contracts import Case
+    from contracts import Case, autograd_case
 
-OPS = ("softplus", "softshrink", "hardshrink", "log_sigmoid", "log_sigmoid_forward")
+OPS = (
+    "acosh",
+    "expm1",
+    "sin",
+    "cos",
+    "cosh",
+    "celu",
+    "elu",
+    "relu",
+    "logit",
+    "softplus",
+    "softshrink",
+    "hardshrink",
+    "log_sigmoid",
+    "log_sigmoid_forward",
+)
 
 
 def make(op, config, rand, generated):
@@ -18,6 +33,55 @@ def make(op, config, rand, generated):
 
     x = rand(rows, cols)
     x[0, :3] = torch.tensor([0.0, 0.5, -0.5])
+    if op in ("acosh", "expm1", "sin", "cos", "cosh"):
+        from importlib import import_module
+
+        mod = import_module(f"flag_gems.ops.{op}")
+        if op == "acosh":
+            x = x.abs() + 1.125
+        if op in ("acosh", "expm1") and generated:
+            fn = getattr(mod, op + "_primal_vjp")
+
+            def backward(xs, ys, dy):
+                return fn(dy[0], xs[0], *ys) if op == "expm1" else fn(dy[0], xs[0])
+
+            return Case(
+                {"x": x}, ("x",), getattr(mod, op), getattr(torch, op), backward
+            )
+        return autograd_case({"x": x}, ("x",), getattr(mod, op), getattr(torch, op))
+    if op == "celu":
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda x: fg.celu(x, alpha=0.75),
+            lambda x: F.celu(x, alpha=0.75),
+        )
+    if op == "elu":
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda x: fg.elu(x, 1.25, 0.75, 1.0),
+            lambda x: F.elu(x, 1.25) * 0.75,
+            lambda xs, ys, dy: fg.elu_backward(dy[0], 1.25, 0.75, 1.0, False, xs[0]),
+        )
+    if op == "relu":
+        return Case(
+            {"x": x},
+            ("x",),
+            fg.relu,
+            torch.relu,
+            lambda xs, ys, dy: fg.relu_backward(dy[0], ys[0]),
+        )
+    if op == "logit":
+        x = x.sigmoid()
+        x[0, :4] = torch.tensor([0.0, 0.125, 0.875, 1.0])
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda x: fg.logit(x, eps=0.125),
+            lambda x: torch.logit(x, eps=0.125),
+            lambda xs, ys, dy: fg.logit_backward(dy[0], xs[0], eps=0.125),
+        )
     if op == "softplus":
         from importlib import import_module
 

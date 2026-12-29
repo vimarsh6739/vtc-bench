@@ -61,6 +61,10 @@ def join():
         raise ValueError("Duplicate definition")
     if review.keys() - index.keys():
         raise ValueError("Unknown reviewed source")
+    reports = read("blockers.csv")
+    blocked = {r["definition"]: r for r in reports}
+    if len(reports) != len(blocked) or blocked.keys() - review.keys():
+        raise ValueError("Unknown or repeated blocked definition")
     cases = defaultdict(list)
     verified = defaultdict(set)
     used = defaultdict(set)
@@ -76,6 +80,8 @@ def join():
                 used[derivative].add(entry["op"])
     if (verified.keys() | used.keys()) - index.keys():
         raise ValueError("Unknown comparison source")
+    if blocked.keys() & verified.keys():
+        raise ValueError("Reclassify or remove resolved blockers")
     for key, s in index.items():
         scope, kind, role = s["scope"], s["kind"], s["role"]
         r = review.get(key)
@@ -108,6 +114,9 @@ def join():
             status = "validated"
             links, link = sorted(verified[key]), "observed"
             blocker = ""
+        elif key in blocked:
+            status = "blocked"
+            blocker = blocked[key]["observed"]
         elif key in used and route not in CANDIDATES:
             status = "comparator"
             blocker = ""
@@ -152,6 +161,6 @@ if __name__ == "__main__":
             raise SystemExit("Stale coverage.csv")
     else:
         path.write_text(render(rows))
-    for status in ("validated", "candidate", "comparator", "separate"):
+    for status in ("validated", "blocked", "candidate", "comparator", "separate"):
         counts = Counter(row["route"] for row in rows if row["status"] == status)
         print(status, counts.total(), dict(sorted(counts.items())))

@@ -9,13 +9,14 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 78 FP32 tail comparisons. Both checkouts
-passed independent FP64 checks. The 70 one-to-one backward comparisons
-are the primary group. 6 comparisons include more than one backward
+The current checkpoint contains 97 FP32 tail comparisons. Both checkouts
+passed independent FP64 checks. The 87 one-to-one backward comparisons
+are the primary group. 8 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 79 distinct differentiated
+Counting shared primals once, the cases exercise 100 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
-has three. Each of these full chains has one handwritten comparator.
+has three. Mean MSE and mean Smooth L1 also each use two stages.
+Each of these full chains has one handwritten comparator.
 The CLI and timing scopes are in the [runner guide](README.md).
 
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
@@ -73,14 +74,16 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 79 | Actual differentiated source exercised against FP64 |
-| comparator | 83 | Handwritten side of a validated comparison |
-| candidate | 354 | Review queue of potential additional pairs |
-| separate | 22,747 | Other roles or blockers documented per definition |
+| validated | 100 | Actual differentiated source exercised against FP64 |
+| comparator | 98 | Handwritten side of a validated comparison |
+| blocked | 11 | Reproduced a limitation on the actual primal |
+| candidate | 328 | Review queue of potential additional pairs |
+| separate | 22,726 | Other roles or blockers documented per definition |
 
-The provisional worklist of 433 includes 79 validated definitions. Of the
-354 leads, 206 look like direct pairs, 105 need launch accounting, 37
-have index or tie semantics and 6 need an independent entry point to
+The provisional worklist of 439 includes 100 validated definitions and
+11 [reproduced blockers](blockers.csv). Of the
+328 leads, 182 look like direct pairs, 105 need launch accounting, 37
+have index or tie semantics and 4 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
 can serve both roles. For example GLU backward is also the primal of
@@ -393,4 +396,84 @@ python -m pytest -q --quick tests/test_{mv,addmv}.py
 python -m pytest -q --quick tests/test_addmm.py -k 'backward or out_beta_zero or broadcast_bias or vector_bias'
 python -m pytest -q --quick tests/test_{hardshrink,hardshrink_backward,log_sigmoid,log_sigmoid_forward,log_sigmoid_backward,log_sigmoid_forward_backward}.py
 python -m pytest -q --quick tests/test_{softshrink,softplus,softshrink_backward,softplus_backward,softmax,log_softmax}.py
+```
+
+### Activations, products and losses
+
+* ReLU is idempotent. The retained result is a valid point for its VJP,
+  including the closed nonpositive half line. The primal preserves NaN
+  like ATen. ELU tests the input-based schema with input scale one. The
+  frozen positive branch multiplies by input scale even though ATen does
+  not. Result-only and out schemas have separate contracts. CELU likewise
+  uses the out-of-place input. Logit splits the log ratio to avoid overflow
+  and uses strict clamp comparisons at the two endpoints. 99 tests passed.
+* Addbmm keeps all eight original configurations. Its VJP specializes the
+  batch and inner extents, clears active shadows for each trial and permits
+  empty products. 20 tests passed including the one-arithmetic-launch
+  assertion. Initial tuning took over ten minutes here.
+* Cos uses full-precision arguments for FP64. Its dispatch test observes
+  the generated kernel. Sin uses native Triton math, copying an unaligned
+  seed through FlagGems to avoid a hidden binding clone. Recursive higher
+  derivatives remain separate. Cosh retains its size buckets. The raw
+  acosh case covers the real smooth domain. Expm1 takes the original
+  input and matching result.
+* The trigonometric tests had 636 passes, one skip and two exact ATen
+  failures in `test_native_low_precision_cos_rounding`. ATen rounds cosine
+  before multiplying the seed. Differences affected 49/257 FP16 and
+  59/257 BF16 values, with respective peaks 0.001953125 and 0.0078125.
+  Both precisions passed the separate `test_sin_single_rounding_fp64`
+  on the same inputs. The exact comparisons are intact.
+* MSE and Smooth L1 have pointwise and reduced cases. For a scalar
+  seed, pull back the linear terminal sum at zero and feed its shadow
+  to the partial reduction VJP. This avoids retaining any partials.
+  For an elementwise seed accepted by the standalone reduction schema,
+  one-element tiles provide a separate contribution per element. The
+  standalone Smooth L1 divisor precedes broadcasting. The CUDA zero-beta
+  schema at an exact tie returns NaN while the primal absolute value's
+  VJP gives zero. That special independent callback is outside the
+  positive-beta comparison. The raw entry rejects beta zero. All 183
+  Smooth L1 tests passed after separating that contract.
+* Soft margin uses the same sign predicate in both terms at zero. Its
+  standalone backward accepts a full tensor of seeds. Compare unreduced
+  scores. BCE covers weighted and unweighted elementwise and atomic-sum
+  primals, with passive labels and weights. Use interior probabilities
+  for a true input VJP. ATen prescribes an independently clamped denominator
+  near the boundary. A private seed and zero scalar are required for the
+  atomic sum. The BCE files and the two sine FP64 tests passed 38 tests.
+
+```bash
+python -m pytest -q --quick tests/test_{relu,elu,elu_backward_out,celu,celu_backward,logit,logit_backward,addbmm}.py
+python -m pytest -q --quick tests/test_{acosh,expm1,cos,cosh,cosh_backward,sin,sin_backward}.py
+python -m pytest -q --quick tests/test_{mse_loss,mse_loss_backward,smooth_l1_loss,soft_margin_loss,soft_margin_loss_backward,binary_cross_entropy,binary_cross_entropy_backward}.py
+```
+
+### Unmodified external calls and loop scratch
+
+[Blockers](blockers.csv) records the affected source, expected result,
+actual diagnostic and command. The external-call probe checks each
+original FP32 primal against FP64 before differentiating. The 11 failures
+span acos, asin, two atan implementations, atan2, atanh, tan, sinh and
+three pow forms. Each needs a reverse rule for the named libdevice call.
+Native exponential and libdevice tanh controls pass. Preserve domain,
+signed-zero and precision semantics when considering a compiler rewrite.
+
+A 128-element product recurrence with a runtime trip count fails at
+`memref.alloc` with `Triton tape exceeds the scratch offset range`.
+The static version passes FP64. A sum-of-squares control passes both
+ways. The online log-softmax reproducer has the same runtime failure.
+Its static version compiles but misses the small reproducer's pointwise
+tolerance on 1/128 elements (absolute 9.14e-7, relative 2.30e-6).
+The actual log-softmax cases pass the common independent norm checks.
+These point to reverse storage bounds for loop-carried values and a
+separate numerical investigation. No compiler changes are included.
+
+```bash
+python benchmarks/flaggems/external_calls.py all
+python benchmarks/flaggems/external_calls.py atan2_kernel
+python benchmarks/flaggems/reproduce.py atan2
+python benchmarks/flaggems/reproduce.py product_runtime
+python benchmarks/flaggems/reproduce.py product_static
+python benchmarks/flaggems/reproduce.py rms_runtime
+python benchmarks/flaggems/reproduce.py stream_runtime
+python benchmarks/flaggems/reproduce.py stream_static
 ```
