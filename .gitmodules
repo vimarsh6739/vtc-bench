@@ -46,3 +46,9 @@
 [submodule "DrainSinkhorn-vtc"]
 	path = DrainSinkhorn-vtc
 	url = ../DrainSinkhorn.git
+[submodule "generative-recommenders-ref"]
+	path = generative-recommenders-ref
+	url = ../generative-recommenders.git
+[submodule "generative-recommenders-vtc"]
+	path = generative-recommenders-vtc
+	url = ../generative-recommenders.git
