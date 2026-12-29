@@ -16,6 +16,18 @@ python run-benchmark.py --list
 python run-benchmark.py fla --op l2norm
 ```
 
+## Liger Kernel
+
+The [Liger comparison](benchmarks/liger/) covers 32 single-kernel reverse
+comparisons and four composite training calls. Check one pair first.
+
+```sh
+git submodule update --init -- liger-ref liger-vtc
+python run-benchmark.py liger --coverage
+python run-benchmark.py liger --op softmax --check-only
+python run-benchmark.py liger --op softmax
+```
+
 ## Single-kernel JVPs
 
 The [forward-mode suite](benchmarks/jvp/) compares handwritten and

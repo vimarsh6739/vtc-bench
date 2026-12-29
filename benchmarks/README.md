@@ -81,6 +81,7 @@ Each folder lists its inputs, run commands, upstream revision and any additional
 
 | Workload | What to run |
 | --- | --- |
+| Liger Kernel | [Paired reverse-mode operators](liger/) with independent FP64 checks and separate kernel and GPU step timings |
 | Single-kernel JVPs | [Paired upstream and VTC kernels](jvp/) from Qwen influence scoring, MirrorOPD, DrainSinkhorn, latent bounded interfaces, rCM and Luma TVM |
 | Language models | [Qwen3.5 next-token JVP](qwen_gdn_sensitivity/) and [LoRA training with a frozen gate scale](qwen_frozen_gate/). The gate VJP passes, but the whole optimizer update exceeds the benchmark’s error threshold. |
 | Vision and audio | [RoPE-ViT training step](mixed_rope/), [iMeanFlow velocity JVP](meanflow_rope/), [HDRNet low-light training](hdrnet/training/) and [Whisper word alignment](whisper_alignment/) |
