@@ -36,6 +36,7 @@ Installing FlagGems would introduce a second copy of the operators.
   The three cuDNN-compatible cases ending in `_double` use FP64. Those
   are the only FP64 profiles. That family has no BF16 path.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
+  Use `index_add_bfloat` for the staged form of `index_add_dense`.
   Use `python benchmarks/flaggems/precision_issues.py` to inspect low-precision
   sinc separately. The reference misses the numerical bounds there.
   An explicit `--op all --dtype fp32` reports these exclusions in the

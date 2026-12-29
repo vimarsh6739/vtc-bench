@@ -1948,16 +1948,16 @@ ops/igammac.py:970:_igammac_backward_kernel,generic,entry,backward,derivative,se
 ops/igammac_.py:30:lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/igammac_.py:36:igammac_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/im2col.py:54:im2col_kernel,generic,entry,forward,single,validated,observed,ops/col2im.py:43:col2im_kernel,im2col,
-ops/index_add.py:457:_index_add_dense,generic,entry,forward,multiple,candidate,explicit,ops/index_select.py:33:index_select_kernel|ops/index_select.py:58:_select_dense,,Index-select gathers source contributions while the base input consumes the seed.
-ops/index_add.py:549:_index_add_cast_kernel,generic,entry,forward,auxiliary,separate,none,,,Index-select gathers source contributions while the base input consumes the seed.
-ops/index_add.py:570:_index_add_inplace_unique_indices,generic,entry,forward,auxiliary,separate,none,,,Index-select gathers source contributions while the base input consumes the seed.
-ops/index_add.py:583:_index_add_inplace_unique_update,generic,entry,forward,inplace,separate,host,@ops/index_add.py:424:index_add_backward|@ops/index_add.py:446:backward,,Index-select gathers source contributions while the base input consumes the seed.
+ops/index_add.py:457:_index_add_dense,generic,entry,forward,single,validated,observed,ops/index_select.py:58:_select_dense,index_add_bfloat|index_add_dense,
+ops/index_add.py:549:_index_add_cast_kernel,generic,entry,forward,multiple,validated,observed,ops/index_select.py:58:_select_dense,index_add_bfloat,
+ops/index_add.py:570:_index_add_inplace_unique_indices,generic,entry,forward,auxiliary,separate,none,,,Recompute flags for unique updates. Include both BF16 cast directions for the atomic path.
+ops/index_add.py:583:_index_add_inplace_unique_update,generic,entry,forward,multiple,validated,observed,ops/index_select.py:58:_select_dense,index_add_unique,
 ops/index_copy_.py:261:_index_copy_clone_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/index_fill.py:65:index_fill_kernel,generic,entry,forward,multiple,candidate,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:147:index_fill_tail_kernel,generic,entry,forward,multiple,candidate,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:233:index_fill_contiguous_kernel,generic,entry,forward,multiple,candidate,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:289:index_fill_copy_kernel,generic,entry,forward,auxiliary,separate,none,,,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:305:index_fill_copy_tail_kernel,generic,entry,forward,auxiliary,separate,none,,,A copied base and the scalar-value reduction are separate.
+ops/index_fill.py:65:index_fill_kernel,generic,entry,forward,single,validated,observed,ops/index_fill.py:65:index_fill_kernel,index_fill_strided,
+ops/index_fill.py:147:index_fill_tail_kernel,generic,entry,forward,discrete,separate,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
+ops/index_fill.py:233:index_fill_contiguous_kernel,generic,entry,forward,multiple,validated,observed,ops/index_fill.py:233:index_fill_contiguous_kernel|ops/index_fill.py:289:index_fill_copy_kernel|ops/index_select.py:58:_select_dense,index_fill|index_fill_both|index_fill_value,
+ops/index_fill.py:289:index_fill_copy_kernel,generic,entry,forward,multiple,validated,observed,ops/index_fill.py:233:index_fill_contiguous_kernel|ops/index_fill.py:289:index_fill_copy_kernel|ops/index_select.py:58:_select_dense,index_fill|index_fill_both|index_fill_value,
+ops/index_fill.py:305:index_fill_copy_tail_kernel,generic,entry,forward,discrete,separate,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
 ops/index_put.py:140:_index_put_mask_count,generic,entry,forward,auxiliary,separate,none,,,Index selection and scatter use different kernels.
 ops/index_put.py:148:_index_put_masked,generic,entry,forward,stage,separate,host,@ops/index_put.py:429:_row_index_put_backward|@ops/index_put.py:450:_index_put_backward|@ops/index_put.py:526:index_put_backward|@ops/index_put.py:507:backward,,Index selection and scatter use different kernels.
 ops/index_put.py:227:_index_put_dense,generic,entry,forward,stage,separate,host,@ops/index_put.py:429:_row_index_put_backward|@ops/index_put.py:450:_index_put_backward|@ops/index_put.py:526:index_put_backward|@ops/index_put.py:507:backward,,Index selection and scatter use different kernels.
@@ -1968,7 +1968,7 @@ ops/index_reduce.py:282:_index_reduce_mean_finalize_kernel,generic,entry,forward
 ops/index_reduce.py:310:_index_reduce_unique_kernel,generic,entry,forward,host,separate,host,@ops/index_reduce.py:844:index_reduce_backward|@ops/index_reduce.py:823:backward,,"The backward dispatches other arithmetic, gather and scatter operations."
 ops/index_reduce.py:353:_index_reduce_scan_kernel,generic,entry,forward,host,separate,host,@ops/index_reduce.py:844:index_reduce_backward|@ops/index_reduce.py:823:backward,,"The backward dispatches other arithmetic, gather and scatter operations."
 ops/index_select.py:33:index_select_kernel,generic,entry,forward,single,validated,observed,ops/index_select_backward.py:35:index_select_backward_kernel,index_select_strided,
-ops/index_select.py:58:_select_dense,generic,entry,forward,single,validated,observed,ops/index_select_backward.py:35:index_select_backward_kernel,index_select,
+ops/index_select.py:58:_select_dense,generic,entry,forward,single,validated,observed,ops/index_select_backward.py:35:index_select_backward_kernel,index_add|index_add_bfloat|index_add_dense|index_add_unique|index_fill_both|index_fill_value|index_select,
 ops/index_select_backward.py:35:index_select_backward_kernel,generic,entry,backward,derivative,comparator,none,,index_select|index_select_strided,
 ops/indices.py:53:_indices_touch_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/indices_copy.py:36:indices_copy_flat,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -23262,3 +23262,4 @@ tests/test_pointwise_dynamic_balance_grid.py:279:copy_scalar,tests,pointwise,for
 tests/test_scaled_mm.py:49:_convert_probe,tests,entry,forward,outside,separate,none,,,Outside the Python operator package
 tests/test_scaled_mm.py:56:_dot_probe,tests,entry,forward,outside,separate,none,,,Outside the Python operator package
 tests/test_tensor_wrapper.py:27:double,tests,entry,forward,outside,separate,none,,,Outside the Python operator package
+ops/index_add.py:57:_index_add_jit_function,generic,emitted,forward,emitted,validated,observed,ops/index_select.py:58:_select_dense,index_add,

@@ -37,6 +37,7 @@ REASONS = {
     "backend": "Requires the matching backend and dispatch",
     "outside": "Outside the Python operator package",
     "gluon": "Gluon frontend",
+    "emitted": "Runtime kernel mapped to a template site",
 }
 
 
@@ -49,8 +50,18 @@ def family(path):
     return re.sub(r"_(backward|bwd|jvp)(?:_.*)?$", "", path.removesuffix(".py"))
 
 
+def source_rows():
+    """Link a checked runtime entry to its generator, once across all ranks."""
+    sites = {(s["path"], s["line"], s["generator"]) for s in read("templates.csv")}
+    emitted = read("emitted.csv")
+    keys = [(s["path"], s["line"], s["generator"]) for s in emitted]
+    if len(keys) != len(set(keys)) or not set(keys) <= sites:
+        raise ValueError("Unknown or duplicate generator site")
+    return read("sources.csv") + [dict(s, kind="emitted") for s in emitted]
+
+
 def join():
-    sources = read("sources.csv")
+    sources = source_rows()
     index = {
         f"{s['path'].removeprefix('src/flag_gems/')}:{s['line']}:{s['name']}": s
         for s in sources
@@ -100,6 +111,8 @@ def join():
             route = "unpaired"
             if not s["path"].startswith("src/flag_gems/"):
                 route = "outside"
+            elif kind == "emitted":
+                route = "emitted"
             elif kind == "gluon":
                 route = "gluon"
             elif kind == "helper":

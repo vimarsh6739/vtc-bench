@@ -114,6 +114,14 @@ def verify_launches(launches, expected, generated, prefix="revdiffe"):
         )
 
 
+def separate_preprocess(launches, expected):
+    head = launches[: len(expected)]
+    names = tuple(k["kernel"] for k in head)
+    if names != expected:
+        raise RuntimeError(f"Expected preprocessing {expected}, observed {names}")
+    return head, launches[len(expected) :]
+
+
 def separate_postprocess(launches, expected):
     if not expected:
         return launches, []
@@ -239,6 +247,12 @@ def evaluate(case, dtype, generated, seed, repeats):
         .cuda()
         for i in case.differentiable
     )
+    if case.match_output_strides:
+        # Exercise the original strided backward with identical logical seeds.
+        seeds = tuple(
+            torch.empty_like(ys[i]).copy_(g)
+            for i, g in zip(case.differentiable, seeds, strict=True)
+        )
     expected_grad = torch.autograd.grad(
         tuple(expected_y[i] for i in case.differentiable),
         leaves,
@@ -266,8 +280,11 @@ def evaluate(case, dtype, generated, seed, repeats):
     replay = case.replay_launches if generated else 0
     if replay:
         verify_launches(launches[:replay], replay, False)
+    preprocess, active_launches = separate_preprocess(
+        launches[replay:], case.preprocess if generated else ()
+    )
     reverse, postprocess = separate_postprocess(
-        launches[replay:], case.postprocess if generated else ()
+        active_launches, case.postprocess if generated else ()
     )
     verify_launches(
         reverse,
@@ -285,6 +302,7 @@ def evaluate(case, dtype, generated, seed, repeats):
         forward=primals,
         recomputation=launches[:replay],
         derivative=reverse,
+        preprocess=preprocess,
         postprocess=postprocess,
         errors=errors,
     )

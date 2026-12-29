@@ -1,6 +1,5 @@
 """CPU-only checks of the runner's failure paths and source provenance."""
 
-import csv
 from pathlib import Path
 import re
 import subprocess
@@ -28,11 +27,12 @@ def test_list_without_site_packages():
 
 
 def test_entries_refer_to_frozen_sources():
-    with (HERE / "sources.csv").open() as f:
-        sources = {
-            f"{r['path'].removeprefix('src/flag_gems/')}:{r['line']}:{r['name']}"
-            for r in csv.DictReader(f)
-        }
+    from .coverage import source_rows
+
+    sources = {
+        f"{r['path'].removeprefix('src/flag_gems/')}:{r['line']}:{r['name']}"
+        for r in source_rows()
+    }
     owners = {}
     for entry in manifest().values():
         sha = entry["commit"]
@@ -100,7 +100,7 @@ def test_every_source_has_a_current_decision():
     from .coverage import join, read, render
 
     rows = list(join())
-    assert len(rows) == len(read("sources.csv"))
+    assert len(rows) == len(read("sources.csv")) + len(read("emitted.csv"))
     assert render(rows) == (HERE / "coverage.csv").read_text()
     actual = {r["definition"] for r in rows if r["status"] == "validated"}
     expected = {p for entry in manifest().values() for p in entry["primal"].split("|")}
@@ -266,3 +266,17 @@ def test_sinc_comparison_excludes_inaccurate_reference():
     for precision in ("fp16", "bf16"):
         active, skipped = select_dtypes(["sinc"], precision)
         assert not active and "precision_issues" in skipped["sinc"]
+
+
+def test_precision_casts_are_accounted_for():
+    from .measurement import separate_preprocess
+
+    convert = launch("_copy_kernel_kernel_rank_2")
+    rev = launch("revdiffeasinh_func_kernel_rank_1")
+    expected = (convert["kernel"],) * 2
+    assert separate_preprocess([convert, convert, rev], expected) == (
+        [convert, convert],
+        [rev],
+    )
+    with pytest.raises(RuntimeError):
+        separate_preprocess([convert, rev], expected)

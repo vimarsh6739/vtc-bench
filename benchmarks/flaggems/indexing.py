@@ -6,6 +6,14 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "index_add",
+    "index_add_dense",
+    "index_add_unique",
+    "index_add_bfloat",
+    "index_fill_strided",
+    "index_fill_value",
+    "index_fill",
+    "index_fill_both",
     "put_source",
     "put",
     "put_add",
@@ -168,5 +176,78 @@ def make(op, config, rand, generated):
             lambda *a: call(fn, *a),
             lambda *a: call(torch.put, *a),
             generated_launches=1 if only else 4 if op == "put_bfloat" else 2,
+        )
+    if op.startswith("index_fill"):
+        mod = import_module("flag_gems.ops.index_fill")
+        fn = mod.index_fill_vtc if generated else mod.index_fill
+        shape = (11, 17, 67) if tail else (16, 128, 128)
+        x = rand(*shape)
+        strided = op == "index_fill_strided"
+        if strided:
+            x = x.transpose(0, 1)
+        values = op in ("index_fill_value", "index_fill_both")
+        args = {"x": x, "index": torch.tensor([0, 2, 3, 7])}
+        if values:
+            args["value"] = rand()
+        active = (
+            ("value",)
+            if op == "index_fill_value"
+            else ("x", "value") if values else ("x",)
+        )
+        return autograd_case(
+            args,
+            active,
+            lambda x, i, v=0.25: fn(x, 1, i, v),
+            lambda x, i, v=0.25: torch.index_fill(x, 1, i, v),
+            match_output_strides=strided,
+            handwritten_launches=1 if strided else 3 if values else 2,
+            generated_launches=1 if strided or op == "index_fill_value" else 2,
+            kernel_scope=not values,
+        )
+    if op.startswith("index_add"):
+        mod = import_module("flag_gems.ops.index_add")
+        unique = op == "index_add_unique"
+        if unique:
+            n, m, d, k = (4, 37, 513, 33) if tail else (8, 128, 512, 64)
+        else:
+            n, m, d, k = (5, 17, 73, 7) if tail else (16, 32, 128, 16)
+        index = torch.randperm(m)[:k].clone()
+        if not unique:
+            index[-1] = index[0]
+        args = {"x": rand(n, m, d), "index": index, "src": rand(n, k, d)}
+
+        def oracle(x, idx, src):
+            return torch.index_add(x, 1, idx, src)
+
+        if op == "index_add":
+            fn = mod.index_add_vtc if generated else mod.index_add
+            return autograd_case(
+                args, ("x", "src"), lambda x, i, s: fn(x, 1, i, s), oracle
+            )
+
+        def forward(x, idx, src):
+            # The mutation is part of the original operator. Give both arms
+            # a private destination and keep the supplied input immutable.
+            return mod.index_add_(x.clone(), 1, idx, src)
+
+        def backward(xs, ys, dy):
+            _, i, s = xs
+            if generated:
+                return mod.index_add_inplace_vjp(dy[0], 1, i, s)
+            from types import SimpleNamespace
+
+            ctx = SimpleNamespace(dim=1, index=i, alpha=1)
+            dx, _, _, ds, _ = mod.IndexAddOpFunction.backward(ctx, dy[0])
+            return dx, ds
+
+        return Case(
+            args,
+            ("x", "src"),
+            forward,
+            oracle,
+            backward,
+            replay_launches=int(unique),
+            generated_launches=3 if op == "index_add_bfloat" else 1,
+            capture_graph=not unique,
         )
     raise KeyError(op)

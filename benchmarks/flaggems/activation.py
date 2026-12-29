@@ -59,6 +59,17 @@ def make(op, config, rand, generated):
                 reference,
                 lambda xs, ys, dy: mod.special_entr_primal_vjp(dy[0], xs[0]),
             )
+        if op == "asinh" and x.dtype in (torch.float16, torch.bfloat16):
+            cast = "_copy_kernel_kernel_rank_2"
+            return autograd_case(
+                {"x": x},
+                ("x",),
+                fn,
+                reference,
+                preprocess=(cast, cast),
+                postprocess=(cast,),
+                kernel_scope=False,
+            )
         return autograd_case({"x": x}, ("x",), fn, reference)
     if op in ("acosh", "expm1", "sin", "cos", "cosh"):
         from importlib import import_module

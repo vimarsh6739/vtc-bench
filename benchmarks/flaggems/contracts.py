@@ -17,8 +17,10 @@ class Case:
     generated_launches: int = 1
     replay_launches: int = 0
     kernel_scope: bool = True
+    preprocess: tuple[str, ...] = ()
     postprocess: tuple[str, ...] = ()
     capture_graph: bool = True
+    match_output_strides: bool = False
     cotangent_scale: float = 1.0
     phase = "backward"
 

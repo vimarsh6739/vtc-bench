@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 355 FP32, 7 FP16, 1 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 283 one-to-one backward comparisons
-are the primary group. 81 comparisons include more than one backward
+The current checkpoint contains 362 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 286 one-to-one backward comparisons
+are the primary group. 86 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 355 distinct differentiated
-definitions. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 362 distinct differentiated
+definitions. These include 361 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 355 | Actual differentiated source exercised against FP64 |
+| validated | 362 | Actual differentiated source exercised against FP64 |
 | comparator | 226 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 161 | Review queue of potential additional pairs |
-| separate | 22,509 | Other roles or blockers documented per definition |
+| candidate | 157 | Review queue of potential additional pairs |
+| separate | 22,507 | Other roles or blockers documented per definition |
 
-The provisional worklist of 528 includes 355 validated definitions and
+The provisional worklist of 531 includes 362 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-161 leads, 54 look like direct pairs, 72 need launch accounting, 35
+157 leads, 54 look like direct pairs, 68 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1414,4 +1414,46 @@ python benchmarks/flaggems/precision_issues.py
 python run-benchmark.py flaggems --op masked_select --op masked_select_scan --op masked_scatter_sparse --op masked_scatter_pair --replays 7
 python run-benchmark.py flaggems --op masked_fill_tensor --op masked_fill_complex_tensor --op masked_scatter_rows --config dense --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_masked_{select,select_backward,scatter,scatter_backward,fill}.py)
+```
+
+## Index updates and generated entries
+
+* The [emitted entries](emitted.csv) link a verified runtime kernel
+  name to its generator in templates.csv. Coverage includes one additional
+  row per verified template, beyond the 23,263 static JIT and Gluon
+  definitions. Generating more ranks does not create new entries.
+* Out-of-place `index_add` uses the rank-specific JIT function emitted by
+  `generate_index_add_kernel`. Its original Python wrapper now exposes
+  the materialized entry. `index_add_` has independent dense, unique-index
+  and BF16 staging launches. The runner mutates a private destination.
+  Replay the uniqueness check with the original passive map, with no
+  extra saved tensor. That route uses eager GPU timing because the check
+  reads a status scalar. BF16 includes both cast VJPs. Unit alpha compares
+  the gather directly. Fork tests also cover a negative scale.
+* The contiguous and strided index fill kernels and the dense copy now
+  take the number of grid-stride iterations as a constexpr argument.
+  They keep the launch cap and last-block masks. The strided case uses
+  a matching noncontiguous cotangent. The two tail kernels only handle
+  int64 on backends without native int64 support.
+* For `index_fill_value`, a BF16 scatter with shape (11, 17, 67) and
+  seed 42 produced 26.375 versus the FP64 result rounded to 25.75.
+  Widening only the bound scalar still lost 2.4% because the broadcast
+  store's reverse reduction operated at destination precision. Replay
+  the linear operation with FP32 destination and seed when a low-precision
+  scalar is active. BF16 relative error is now 0.000261. A compiler
+  opportunity is to accumulate the broadcast cotangent in FP32 without
+  promoting the whole destination. The exact-rounding tests cover both
+  layouts. The manual tensor-value wrapper also computes the base
+  projection for value-only activity. Its gather uses a native sum.
+* Tests had 74 passes for index fill and 250 passes with 18 skips for
+  index addition. Both default shapes and FP16 and BF16 variants passed.
+  The five-case timing smoke passed. The runner's explicit cast checks
+  also account for the two widening and one narrowing launches around
+  low-precision asinh. Both shapes and both low precisions passed.
+  That multi-launch path reports complete backward time.
+
+```bash
+python run-benchmark.py flaggems --op index_add --op index_add_unique --op index_add_bfloat --op index_fill_strided --op index_fill_both --replays 7
+python run-benchmark.py flaggems --op index_fill_value --op index_fill_both --op asinh --dtype bf16 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_index_{fill,add}.py)
 ```

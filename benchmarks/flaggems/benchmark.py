@@ -75,11 +75,13 @@ def select_dtypes(ops, requested):
                 "Frozen sinc backward exceeds FP64 limits. See precision_issues.py"
             )
             continue
-        if op == "put_bfloat":
+        if op in ("put_bfloat", "index_add_bfloat"):
             if requested not in (None, "bf16"):
                 skipped[op] = "BF16 uses a separate accumulator and cast kernel"
             else:
                 available[op] = "bf16"
+        elif requested == "bf16" and op == "index_add_dense":
+            skipped[op] = "Use index_add_bfloat for staged BF16 index addition"
         elif requested == "bf16" and op == "put_add":
             skipped[op] = "Use put_bfloat for staged BF16 accumulation"
         elif op in FP64_ONLY:

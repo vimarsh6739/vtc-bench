@@ -68,6 +68,15 @@ def verify_dispatch(entry, row):
         if forward[: len(expected_prefix)] != expected_prefix:
             raise RuntimeError(f"Missing preparation of saved means {forward}")
         forward = forward[len(expected_prefix) :]
+    if row["op"] == "index_fill_value" and forward != [
+        "index_fill_copy_kernel",
+        "index_fill_contiguous_kernel",
+    ]:
+        raise RuntimeError(f"Unexpected index_fill path {forward}")
+    if not generated and row["op"].startswith("index_fill"):
+        sequence = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
+        if derivatives != sequence:
+            raise RuntimeError(f"Unexpected index_fill gradient {derivatives}")
     if row["op"].startswith(("masked_select", "masked_scatter")):
         passive = []
         initial = []

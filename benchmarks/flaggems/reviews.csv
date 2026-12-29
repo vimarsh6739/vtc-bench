@@ -411,16 +411,16 @@ ops/i0.py:30:i0_kernel,single,unique,ops/i0.py:162:_i0_backward_kernel,
 ops/igamma.py:35:igamma_kernel,single,unique,ops/igamma.py:182:_igamma_backward_kernel,Only the input activity with a library derivative is comparable.
 ops/igammac.py:54:igammac_kernel,single,unique,ops/igammac.py:970:_igammac_backward_kernel,Only the input activity with a library derivative is comparable.
 ops/im2col.py:54:im2col_kernel,single,explicit,ops/col2im.py:43:col2im_kernel,Transpose is the out-of-place col2im gather.
-ops/index_add.py:457:_index_add_dense,multiple,explicit,ops/index_select.py:33:index_select_kernel|ops/index_select.py:58:_select_dense,Index-select gathers source contributions while the base input consumes the seed.
-ops/index_add.py:549:_index_add_cast_kernel,auxiliary,none,,Index-select gathers source contributions while the base input consumes the seed.
-ops/index_add.py:570:_index_add_inplace_unique_indices,auxiliary,none,,Index-select gathers source contributions while the base input consumes the seed.
-ops/index_add.py:583:_index_add_inplace_unique_update,inplace,host,@ops/index_add.py:424:index_add_backward|@ops/index_add.py:446:backward,Index-select gathers source contributions while the base input consumes the seed.
+ops/index_add.py:457:_index_add_dense,single,explicit,ops/index_select.py:58:_select_dense,Recompute flags for unique updates. Include both BF16 cast directions for the atomic path.
+ops/index_add.py:549:_index_add_cast_kernel,multiple,explicit,ops/index_select.py:58:_select_dense,Recompute flags for unique updates. Include both BF16 cast directions for the atomic path.
+ops/index_add.py:570:_index_add_inplace_unique_indices,auxiliary,none,,Recompute flags for unique updates. Include both BF16 cast directions for the atomic path.
+ops/index_add.py:583:_index_add_inplace_unique_update,multiple,explicit,ops/index_select.py:58:_select_dense,Recompute flags for unique updates. Include both BF16 cast directions for the atomic path.
 ops/index_copy_.py:261:_index_copy_clone_kernel,auxiliary,none,,
-ops/index_fill.py:147:index_fill_tail_kernel,multiple,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:233:index_fill_contiguous_kernel,multiple,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:289:index_fill_copy_kernel,auxiliary,none,,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:305:index_fill_copy_tail_kernel,auxiliary,none,,A copied base and the scalar-value reduction are separate.
-ops/index_fill.py:65:index_fill_kernel,multiple,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,A copied base and the scalar-value reduction are separate.
+ops/index_fill.py:147:index_fill_tail_kernel,discrete,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
+ops/index_fill.py:233:index_fill_contiguous_kernel,multiple,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
+ops/index_fill.py:289:index_fill_copy_kernel,multiple,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
+ops/index_fill.py:305:index_fill_copy_tail_kernel,discrete,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
+ops/index_fill.py:65:index_fill_kernel,single,host,@ops/index_fill.py:577:index_fill_backward|@ops/index_fill.py:569:backward,Tail kernels only handle int64. Include the scalar reduction when the device value is active.
 ops/index_put.py:140:_index_put_mask_count,auxiliary,none,,Index selection and scatter use different kernels.
 ops/index_put.py:148:_index_put_masked,stage,host,@ops/index_put.py:429:_row_index_put_backward|@ops/index_put.py:450:_index_put_backward|@ops/index_put.py:526:index_put_backward|@ops/index_put.py:507:backward,Index selection and scatter use different kernels.
 ops/index_put.py:227:_index_put_dense,stage,host,@ops/index_put.py:429:_row_index_put_backward|@ops/index_put.py:450:_index_put_backward|@ops/index_put.py:526:index_put_backward|@ops/index_put.py:507:backward,Index selection and scatter use different kernels.
