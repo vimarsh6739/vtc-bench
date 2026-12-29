@@ -188,4 +188,11 @@ OPS = {
         ("default", "concat", "u", "x", "rms", "replay", "fast", "eval"),
         single=False,
     ),
+    "group-dropout": Op(
+        "triton/triton_hstu_linear.py",
+        "_group_norm_mul_dropout_fwd",
+        ("_group_norm_mul_dropout_bwd_dx_du", "_group_norm_bwd_dwdb"),
+        ("default", "concat", "silu", "replay", "eval"),
+        single=False,
+    ),
 }

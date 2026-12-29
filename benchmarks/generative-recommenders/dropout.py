@@ -134,3 +134,63 @@ def layer_dropout(op, config, dtype, seed, rand, case):
         return torch.cat(parts, 1) * keep / (1 - prob)
 
     return case(inputs, forward, reference, auxiliary=reconstructed if config == "replay" else None)
+
+
+def group_dropout(config, seed, rand, case):
+    n, heads, width = 71, 3, 47
+    d = heads * width
+    concat = config in ("concat", "replay")
+    silu = config in ("concat", "silu")
+    training = config != "eval"
+    probability, eps = 0.375 if training else 0.0, 1.0e-6
+    rng_seed = (1 << 40) + seed
+    inputs = dict(
+        x=rand(n, d),
+        u=rand(n, d),
+        weight=rand(heads, precision=torch.float32),
+        bias=rand(heads, precision=torch.float32),
+    )
+    options = dict(
+        eps=eps,
+        training=training,
+        dropout_ratio=probability,
+        silu_u=silu,
+        concat_ux=concat,
+        num_heads=heads,
+        linear_dim=width,
+    )
+    count = 3 if concat else 1
+    keep = inline_mask(rng_seed, n, d, count, probability, count * d, False) if training else 1.0
+    extra = {}
+
+    class Group(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, x, u, w, b):
+            y, m, r, *meta = ops.triton_group_norm_mul_dropout_fwd(x, u, w, b, seed=rng_seed, **options)
+            ctx.save_for_backward(x, u, w, b, m, r)
+            ctx.meta = meta
+            return y
+
+        @staticmethod
+        def backward(ctx, dy):
+            *launch, returned = ctx.meta
+            dx, du, dw, db, y = ops.triton_group_norm_mul_dropout_bwd(
+                dy, *ctx.saved_tensors, *launch, seed=returned, compute_y=config == "replay", **options
+            )
+            if config == "replay":
+                extra["y"] = y
+            return dx, du, dw, db
+
+    def reference(x, u, w, b):
+        z = F.group_norm(x.reshape(n, heads, width), heads, w, b, eps).reshape(n, d)
+        if silu:
+            u = F.silu(u)
+        y = z * u
+        if concat:
+            y = torch.cat((u, x, y), 1)
+        return y * keep / (1 - probability)
+
+    def reconstructed(oracle):
+        return {"replayed_y": oracle[0] if oracle is not None else extra.pop("y")}
+
+    return case(inputs, Group.apply, reference, auxiliary=reconstructed if config == "replay" else None)
