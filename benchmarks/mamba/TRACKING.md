@@ -70,8 +70,8 @@ are counted once. These are mappings, not additional training targets.
 | siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_rotary_bias_angles` | Rotary and angles |
 | siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dk_state_post` | Key state |
 | siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_ddt_dtrap_dinput_states` | Time, trapezoid and initial states |
-| siso / MIMO | mamba3/grouped_head_reduction.py | `_reduce_grouped_qk_grads_and_bias_partial_kernel` | Grouped Q/K and bias partials |
-| siso / MIMO | mamba3/grouped_head_reduction.py | `_finalize_qk_bias_kernel` | Final bias reduction |
+| MIMO | mamba3/grouped_head_reduction.py | `_reduce_grouped_qk_grads_and_bias_partial_kernel` | Grouped Q/K and bias partials |
+| MIMO | mamba3/grouped_head_reduction.py | `_finalize_qk_bias_kernel` | Final bias reduction |
 
 ## Other launchable definitions
 
@@ -279,4 +279,21 @@ for arm in ref vtc; do
     'tests/ops/triton/test_ssd.py::test_chunk_state_varlen[64-2-dtype2]')
 done
 python benchmarks/mamba/varlen_rounding.py
+```
+
+**Blackwell SISO regression.** With `return_final_states=False`,
+`mamba3_siso_combined` returns a tensor. The upstream test unpacks
+`out_kernel, *_`, losing the batch dimension. Its shape assertion fails
+on both checkouts before computing the error. The diagnostic uses the
+same 16×2048×32×64 batch, seed, step reference, error statistic and 0.05
+limit. Retaining the tensor gives 0.037702 for both. The upstream batched
+and variable-length training tests run to completion but several
+numerical assertions are commented out upstream. We use independent
+checks for the actual pass criteria.
+
+```sh
+for arm in ref vtc; do
+  (cd mamba-$arm && python -m pytest -q tests/ops/triton/test_mamba3_siso.py -k blackwell)
+  python benchmarks/mamba/blackwell.py "$arm"
+done
 ```
