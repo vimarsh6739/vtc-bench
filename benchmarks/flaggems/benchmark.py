@@ -28,6 +28,10 @@ DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 LOW_PRECISION_ONLY = {"scaled_softmax"}
 FP32_ONLY = {
+    "cumsum_strided",
+    "cumprod_rows",
+    "cumprod_flat",
+    "cumprod_axis",
     *(
         op
         for op in OPS

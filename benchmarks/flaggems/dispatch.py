@@ -37,6 +37,15 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if not generated and row["op"] in (
+        "prod_inner",
+        "prod_non_inner",
+        "prod_rows",
+        "prod_full",
+    ):
+        if forward[:2] != ["_partials", "_finish"]:
+            raise RuntimeError(f"Missing saved zero counts {forward}")
+        forward = forward[2:]
     if row["op"] == "nanmean_staged" and not generated:
         prep = ["_masked_parts", "sum_kernel_1", "sum_kernel_2"]
         if forward[: len(prep)] != prep:

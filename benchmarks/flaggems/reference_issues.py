@@ -137,6 +137,28 @@ def margin_at_zero(fg):
         print("margin", name, z.tolist(), [d.tolist() for d in gs])
 
 
+def product_rounding():
+    from flag_gems.ops.prod import prod
+    import torch
+
+    torch.manual_seed(42)
+    x = 1.0 + 0.01 * torch.randn(7, 487)
+    x[::2, 0] *= -1
+    expected = x.double().prod()
+    training = prod(x.cuda().requires_grad_())
+    raw = prod(x.cuda())
+    for name, z in (("raw", raw), ("training", training)):
+        print(
+            "Product",
+            name,
+            z.item(),
+            "FP64",
+            expected.item(),
+            "relative error",
+            abs(z.item() / expected.item() - 1),
+        )
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -150,3 +172,4 @@ if __name__ == "__main__":
     sinc_cancellation(flag_gems)
     im2col_coverage()
     margin_at_zero(flag_gems)
+    product_rounding()

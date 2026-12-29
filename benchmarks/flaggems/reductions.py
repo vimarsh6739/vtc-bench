@@ -40,7 +40,27 @@ VECTOR = (
     "vector_l1",
     "vector_l1_full",
 )
+PRODUCT = (
+    "prod_inner",
+    "prod_non_inner",
+    "prod_rows",
+    "prod_full",
+    "prod_training",
+    "prod_training_full",
+)
+SCANS = (
+    "cumsum_rows",
+    "cumsum_flat",
+    "cumsum_axis",
+    "cumsum_strided",
+    "cumsum_column",
+    "cumprod_rows",
+    "cumprod_flat",
+    "cumprod_axis",
+)
 OPS = (
+    *SCANS,
+    *PRODUCT,
     *VECTOR,
     "norm",
     "norm_l1",
@@ -69,6 +89,141 @@ OPS = (
 def make(op, config, rand, generated):
     from importlib import import_module
     import torch
+
+    if op in SCANS:
+        import triton
+
+        name, kind = op.split("_")
+        mod = import_module("flag_gems.ops." + name)
+        product = name == "cumprod"
+        tail = config == "tail"
+        dim = 1
+        if kind == "flat":
+            shape = (127,) if tail else (1024,)
+            dim = 0
+        elif kind == "axis":
+            shape = (11, 37, 13) if tail else (32, 128, 64)
+        else:
+            shape = (67, 73) if tail else (512, 1024)
+        x = rand(*shape)
+        if kind in ("strided", "column"):
+            x = x.t()
+            dim = 0 if kind == "column" else 1
+        if product:
+            x = 1 + 0.01 * x
+            x.select(dim, 3).mul_(-1)
+            # Zero, one and two zero factors in different lanes.
+            if kind == "flat":
+                x[10] = 0
+            elif kind == "axis":
+                x[1, 7, 2] = 0
+                x[3, 7:9, 1] = 0
+            else:
+                x[1, 7] = 0
+                x[3, 7:9] = 0
+
+        def forward(a):
+            if kind == "flat":
+                y = torch.empty_like(a)
+                mod.scan_then_fan_col(a, y, a.numel(), torch.float32)
+                return y
+            if kind == "column":
+                y = a.new_empty(a.shape)
+                n, cols = a.shape
+                mod._scan_column_major[(cols,)](
+                    a, y, n, cols, triton.next_power_of_2(n)
+                )
+                return y
+            return getattr(mod, name + "_wrapper")(a, dim)
+
+        def backward(xs, ys, dy):
+            if generated:
+                args = [dy[0], xs[0]]
+                if product:
+                    args.append(ys[0])
+                if kind in ("strided", "axis"):
+                    args.append(dim)
+                return getattr(mod, op + "_vjp")(*args)
+            if product:
+                return mod.cumprod_backward(dy[0], xs[0], dim, ys[0])
+            from flag_gems.ops.cumsum_backward import cumsum_backward
+
+            return cumsum_backward(dy[0], xs[0], dim)
+
+        return Case(
+            {"x": x}, ("x",), forward, lambda x: getattr(torch, name)(x, dim), backward
+        )
+
+    if op in PRODUCT:
+        import triton
+
+        mod = import_module("flag_gems.ops.prod")
+        training = op.startswith("prod_training")
+        full = op.endswith("_full")
+        dim = None if full else 1
+        if op == "prod_non_inner":
+            shape = (11, 37, 13) if config == "tail" else (32, 128, 64)
+        elif training or full:
+            shape = (7, 487) if config == "tail" else (8, 1024)
+            if op == "prod_training_full":
+                shape = (13, 73) if config == "tail" else (16, 64)
+            if training and not full:
+                shape = (3, 2081) if config == "tail" else (16, 4096)
+        else:
+            shape = (67, 73) if config == "tail" else (512, 1024)
+        x = 1.0 + 0.01 * rand(*shape)
+        x[::2, 0] *= -1
+        if not full:
+            x[1, 7] = 0
+            x[3 % shape[0], 7:9] = 0
+
+        def oracle(a):
+            return a.prod() if full else a.prod(dim)
+
+        def primal(a):
+            if op == "prod_rows":
+                out = a.new_empty((a.shape[0],))
+                grid = lambda meta: (triton.cdiv(a.shape[0], meta["BLOCK_M"]),)
+                mod.prod_kernel[grid](a, out, *a.shape)
+                return out
+            return mod.prod(a) if full else mod.prod_dim(a, dim)
+
+        if training and not generated:
+            return autograd_case({"x": x}, ("x",), primal, oracle)
+        saved = {}
+
+        def forward(a):
+            if training:
+                return mod.reduce_values(a, dim, False, product=True)[0]
+            if not generated:
+                # Only training retains zero counts. Prepare the identical
+                # metadata outside the manual VJP on the raw paths.
+                saved["zeros"] = mod.reduce_values(a, dim, False, product=True)[2]
+                saved["plan"] = mod.make_product_plan(a, dim, False)
+            return primal(a)
+
+        def backward(xs, ys, dy):
+            a, y, g = xs[0], ys[0], dy[0]
+            if not generated:
+                return saved["plan"](a, g, y, saved["zeros"])
+            if training:
+                return mod.prod_primal_vjp(g, a, y, dim)
+            if full:
+                return mod.prod_full_vjp(g, a, y)
+            if op == "prod_rows":
+                return mod.prod_rows_vjp(g, a, y)
+            return mod.prod_dim_primal_vjp(g, a, y, dim)
+
+        stages = 2 if training or full else 1
+        return Case(
+            {"x": x},
+            ("x",),
+            forward,
+            oracle,
+            backward,
+            generated_launches=stages,
+            replay_launches=stages - 1,
+        )
 
     if op == "linalg_norm":
         mod = import_module("flag_gems.ops.linalg_norm")

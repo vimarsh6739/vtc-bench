@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 239 FP32 and one FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 200 one-to-one backward comparisons
-are the primary group. 38 comparisons include more than one backward
+The current checkpoint contains 253 FP32 and one FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 211 one-to-one backward comparisons
+are the primary group. 41 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 244 distinct differentiated
+Counting shared primals once, the cases exercise 259 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 244 | Actual differentiated source exercised against FP64 |
-| comparator | 170 | Handwritten side of a validated comparison |
-| blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 221 | Review queue of potential additional pairs |
-| separate | 22,617 | Other roles or blockers documented per definition |
+| validated | 259 | Actual differentiated source exercised against FP64 |
+| comparator | 175 | Handwritten side of a validated comparison |
+| blocked | 12 | Reproduced a limitation on the actual primal |
+| candidate | 207 | Review queue of potential additional pairs |
+| separate | 22,610 | Other roles or blockers documented per definition |
 
-The provisional worklist of 476 includes 244 validated definitions and
-11 [reproduced blockers](blockers.csv). Of the
-221 leads, 88 look like direct pairs, 98 need launch accounting, 35
+The provisional worklist of 478 includes 259 validated definitions and
+12 [reproduced blockers](blockers.csv). Of the
+207 leads, 76 look like direct pairs, 96 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1036,4 +1036,50 @@ matching CUDA 12.9 libraries resolved those failures.
 
 ```bash
 (cd flaggems-vtc && LD_PRELOAD=/usr/local/cuda-12.9/lib64/libcublasLt.so.12:/usr/local/cuda-12.9/lib64/libcublas.so.12 PYTHONPATH=src python -m pytest -q --quick tests/test_{norm,norm_backward,linalg_norm}.py)
+```
+
+### Products and cumulative scans
+
+* All seven product reduction bodies are covered. The raw inner and
+  non-inner kernels retain the forward heuristic. The standalone row kernel
+  retains the original tuner. All three use static reduction extents to
+  bound reverse scratch. For these raw paths and the two-stage
+  `prod_full`, the manual comparator requires the training forward's zero
+  counts. The runner prepares them on the frozen side before timing and
+  checks both preparation launches. The VTC side has no such saved tensor.
+* `prod_training` and `prod_training_full` cover the actual training
+  primal. The VJP recomputes partials and treats integer counts and the
+  extra product store as passive. FP32 tail and dense and BF16 tail passed
+  on both checkouts for all six product cases. The upstream quick product
+  suites passed 96 tests and skipped three.
+* The initial full training input with 3,409 near-unit factors misses
+  the FP32 bound in **both forwards**. The frozen product is 0.94472355,
+  relative error 3.2582e-6 to FP64. The raw version gives 0.94472498,
+  relative error 1.7440e-6. Different multiplication trees are a likely
+  numerical cause. Reproduce this separately below. The checked full
+  training case uses 949 or 1,024 factors. The row training case still
+  covers 2,081 and 4,096 factors with zero counts. Thresholds are unchanged.
+* Five sum scans and three product scans exercise a single partition.
+  Row, flat and interior-axis kernels are distinct. The direct strided
+  sum uses NVIDIA's FP64 accumulator on FP32 inputs. The column-major
+  specialization is invoked explicitly. Product totals are passive when
+  no carry is required. Both FP32 configurations passed, as did the four
+  applicable FP16 sum scans. Quick scan suites passed 98 tests with 178
+  skips. Separate new zero-factor tests also passed. The FP16/BF16
+  cumprod backward uses a data-dependent host check followed by a possible
+  PyTorch replay, outside this one-kernel comparison. The strided low
+  precision sum uses a bit-level rounding correction.
+* `logcumsumexp_kernel` fails in the original kernel and independent
+  probes. Only single-input addf and mulf scans are supported. The
+  logaddexp combiner needs external exp and log1p reverse rules as well.
+  Preserve stable small terms when addressing this limitation.
+
+```bash
+python benchmarks/flaggems/reference_issues.py
+python benchmarks/flaggems/scan_probes.py original
+python benchmarks/flaggems/scan_probes.py scan
+python benchmarks/flaggems/scan_probes.py exp
+python benchmarks/flaggems/scan_probes.py log1p
+python run-benchmark.py flaggems --op prod_full --op prod_training --op cumsum_axis --op cumprod_rows --config dense --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{prod,prod_backward,cumprod,cumsum,cumsum_backward}.py)
 ```

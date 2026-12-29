@@ -284,12 +284,12 @@ ops/cummax.py:214:scan_part_max_kernel,stage,family,ops/cummax.py:581:cummaxmin_
 ops/cummax.py:328:scan_part_max_abc_kernel,stage,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,The saved argmax specifies which tie wins.
 ops/cummax.py:383:add_base_max_abc_kernel,stage,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,The saved argmax specifies which tie wins.
 ops/cummax.py:66:part_max_kernel,selection,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,The saved argmax specifies which tie wins.
-ops/cumprod.py:115:scan_part_product_abc_kernel,multiple,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
+ops/cumprod.py:115:scan_part_product_abc_kernel,single,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
 ops/cumprod.py:148:multiply_base_product_abc_kernel,stage,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
 ops/cumprod.py:351:reduce_then_scan_block_product_kernel_row,stage,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
-ops/cumprod.py:381:reduce_then_scan_root_scan_kernel_row,stage,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
+ops/cumprod.py:381:reduce_then_scan_root_scan_kernel_row,single,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
 ops/cumprod.py:392:reduce_then_scan_block_scan_kernel_row,stage,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
-ops/cumprod.py:70:scan_part_product_kernel,multiple,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
+ops/cumprod.py:70:scan_part_product_kernel,single,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
 ops/cumprod.py:93:multiply_base_product_kernel,stage,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,The full scan may combine several block-local stages.
 ops/cumsum.py:109:add_base_sum_kernel,stage,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
 ops/cumsum.py:133:scan_part_sum_abc_kernel,single,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
@@ -301,7 +301,7 @@ ops/cumsum.py:394:_scan_strided_2d,single,family,ops/cumsum_backward.py:61:_cums
 ops/cumsum.py:442:_scan_column_major,single,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
 ops/cumsum.py:806:reduce_then_scan_block_sum_kernel_row,stage,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
 ops/cumsum.py:80:scan_part_sum_kernel,single,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
-ops/cumsum.py:835:reduce_then_scan_root_scan_kernel_row,stage,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
+ops/cumsum.py:835:reduce_then_scan_root_scan_kernel_row,single,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
 ops/cumsum.py:847:reduce_then_scan_block_scan_kernel_row,stage,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,
 ops/cumsum.py:902:normed_cumsum_kernel,auxiliary,none,,
 ops/cumsum.py:925:block_cumsum_kernel,auxiliary,none,,
@@ -381,16 +381,16 @@ ops/gt.py:40:gt_func,discrete,host,@ops/gt.py:158:backward,
 ops/gt.py:61:gt_func_scalar,discrete,host,@ops/gt.py:158:backward,
 ops/gt.py:83:_gt_tensor_typed,discrete,host,@ops/gt.py:158:backward,
 ops/gt.py:93:_gt_scalar_typed,discrete,host,@ops/gt.py:158:backward,
-ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,single,reuse,ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,single,reuse,ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,single,reuse,ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:268:_fht_kernel_1d_native,single,reuse,ops/hadamard_transform.py:268:_fht_kernel_1d_native,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:300:_fht_kernel_2d_native,single,reuse,ops/hadamard_transform.py:300:_fht_kernel_2d_native,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:343:_fht_kernel_1d,single,reuse,ops/hadamard_transform.py:343:_fht_kernel_1d,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:383:_fht_kernel_2d,single,reuse,ops/hadamard_transform.py:383:_fht_kernel_2d,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:438:_h3_fht_kernel,single,reuse,ops/hadamard_transform.py:438:_h3_fht_kernel,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:479:_h5_fht_kernel,single,reuse,ops/hadamard_transform.py:479:_h5_fht_kernel,Self-adjoint transform. Verify actual dispatch and the padded output slice.
-ops/hadamard_transform.py:534:_h7_fht_kernel,single,reuse,ops/hadamard_transform.py:534:_h7_fht_kernel,Self-adjoint transform. Verify actual dispatch and the padded output slice.
+ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,single,reuse,ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,single,reuse,ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,single,reuse,ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:268:_fht_kernel_1d_native,single,reuse,ops/hadamard_transform.py:268:_fht_kernel_1d_native,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:300:_fht_kernel_2d_native,single,reuse,ops/hadamard_transform.py:300:_fht_kernel_2d_native,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:343:_fht_kernel_1d,single,reuse,ops/hadamard_transform.py:343:_fht_kernel_1d,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:383:_fht_kernel_2d,single,reuse,ops/hadamard_transform.py:383:_fht_kernel_2d,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:438:_h3_fht_kernel,auxiliary,none,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:479:_h5_fht_kernel,auxiliary,none,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:534:_h7_fht_kernel,auxiliary,none,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
 ops/hardshrink.py:29:_hardshrink_kernel,single,unique,ops/hardshrink_backward.py:28:hardshrink_backward_kernel,
 ops/hardsigmoid.py:28:hardsigmoid_kernel,single,family,ops/hardsigmoid_backward.py:39:_hsb_flat|ops/hardsigmoid_backward.py:102:_hsb_strided,
 ops/hardswish.py:28:hardswish_kernel,single,unique,ops/hardswish_backward.py:28:hardswish_backward_func,
@@ -711,10 +711,10 @@ ops/nllloss.py:74:_gradient,derivative,none,,
 ops/nnpack_spatial_convolution.py:80:_conv_fwd_kernel,multiple,family,ops/nnpack_spatial_convolution.py:171:_conv_bwd_x_kernel|ops/nnpack_spatial_convolution.py:259:_conv_bwd_w_kernel|ops/nnpack_spatial_convolution.py:344:_conv_bwd_b_kernel,
 ops/norm.py:162:_gradient,derivative,none,,
 ops/norm.py:226:_count_ties,derivative,none,,
-ops/norm.py:287:_l2,single,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,
+ops/norm.py:287:_l2,derivative,none,,
 ops/norm.py:39:_empty_value,auxiliary,none,,
-ops/norm.py:45:_partials,stage,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,
-ops/norm.py:78:_finish,stage,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,
+ops/norm.py:45:_partials,stage,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties|ops/norm.py:287:_l2,
+ops/norm.py:78:_finish,stage,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties|ops/norm.py:287:_l2,
 ops/normal.py:62:transform_func_tensor_tensor,random,host,@ops/normal.py:41:backward|@ops/normal.py:173:backward|@ops/normal.py:232:backward,PyTorch specifies a zero VJP rather than a reparameterized sample.
 ops/normal.py:70:transform_func_tensor_float,random,host,@ops/normal.py:41:backward|@ops/normal.py:173:backward|@ops/normal.py:232:backward,PyTorch specifies a zero VJP rather than a reparameterized sample.
 ops/normal.py:78:transform_func_float_tensor,random,host,@ops/normal.py:41:backward|@ops/normal.py:173:backward|@ops/normal.py:232:backward,PyTorch specifies a zero VJP rather than a reparameterized sample.
