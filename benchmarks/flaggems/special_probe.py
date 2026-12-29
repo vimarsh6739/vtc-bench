@@ -31,6 +31,12 @@ def evaluate(x, y, n, CALL: tl.constexpr):
             v = libdevice.div_rn(1.0, a)
         elif CALL == "fast_div":
             v = libdevice.fast_dividef(1.0, a)
+        elif CALL == "lgamma":
+            v = libdevice.lgamma(a)
+        elif CALL == "exp2":
+            v = libdevice.exp2(a)
+        elif CALL == "pow64":
+            v = libdevice.pow(a, tl.full((), -3.0, tl.float64))
         elif CALL == "pow":
             v = libdevice.pow(a, -3.0)
         elif CALL == "exp":
@@ -47,7 +53,7 @@ def run(mode):
         0.875,
         n,
         device="cuda",
-        dtype=torch.float64 if mode in ("ndtri", "tan64") else torch.float32,
+        dtype=torch.float64 if mode in ("ndtri", "tan64", "pow64") else torch.float32,
     )
     y = torch.empty_like(x)
     dx = torch.zeros_like(x)
@@ -62,6 +68,9 @@ def run(mode):
         tan64=torch.tan,
         div=torch.reciprocal,
         fast_div=torch.reciprocal,
+        lgamma=torch.lgamma,
+        exp2=torch.exp2,
+        pow64=lambda a: a ** (-3),
         pow=lambda a: a ** (-3),
         exp=torch.exp,
     ).get(mode, lambda a: (-2 * a.log()).sqrt())(p)
@@ -85,6 +94,9 @@ if __name__ == "__main__":
         "div",
         "fast_div",
         "pow",
+        "pow64",
+        "lgamma",
+        "exp2",
         "exp",
     ]
     parser.add_argument("call", choices=["all", *modes])

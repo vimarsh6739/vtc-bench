@@ -88,6 +88,7 @@ ops/_logcumsumexp.py:232:_logcumsumexp_fanin_kernel,multiple,unique,ops/logcumsu
 ops/_logcumsumexp.py:267:_logcumsumexp_complex_chunk_kernel,complex,none,,The real row scan and two-stage scan share a real handwritten logcumsumexp derivative. Complex scans operate on a pair of reals and have no matching handwritten derivative.
 ops/_logcumsumexp.py:330:_logcumsumexp_complex_fanin_kernel,complex,none,,The real row scan and two-stage scan share a real handwritten logcumsumexp derivative. Complex scans operate on a pair of reals and have no matching handwritten derivative.
 ops/_logcumsumexp.py:367:_logcumsumexp_complex_kernel,complex,none,,The real row scan and two-stage scan share a real handwritten logcumsumexp derivative. Complex scans operate on a pair of reals and have no matching handwritten derivative.
+ops/_masked_scale.py:28:_masked_scale_kernel,single,explicit,ops/native_dropout_backward.py:26:_dropout_backward_flat_kernel,Linear masked scaling has the native dropout backward as its transpose.
 ops/_masked_softmax.py:27:_masked_softmax_kernel,independent,unique,ops/_masked_softmax_backward.py:28:_masked_softmax_backward_kernel,The ATen derivative accepts a saved result and mask independent of the logits.
 ops/_masked_softmax.py:61:_masked_softmax_kernel_mt1_lastdim,independent,unique,ops/_masked_softmax_backward.py:28:_masked_softmax_backward_kernel,The ATen derivative accepts a saved result and mask independent of the logits.
 ops/_masked_softmax.py:94:_masked_softmax_kernel_mt0_lastdim,independent,unique,ops/_masked_softmax_backward.py:28:_masked_softmax_backward_kernel,The ATen derivative accepts a saved result and mask independent of the logits.
@@ -179,6 +180,8 @@ ops/_weight_norm.py:221:_wn_fwd_last_scale_kernel,stage,explicit,ops/_weight_nor
 ops/_weight_norm.py:246:_wn_fwd_mid_kernel,single,explicit,ops/_weight_norm.py:424:_wn_bwd_mid_kernel,
 ops/_weight_norm.py:53:_wn_fwd_first_kernel,single,explicit,ops/_weight_norm.py:294:_wn_bwd_first_kernel,
 ops/abs.py:30:abs_func,single,unique,ops/abs.py:36:_abs_backward_kernel,
+ops/absolute.py:28:_absolute_kernel,single,explicit,ops/abs.py:36:_abs_backward_kernel,Complex magnitude is an L2 norm on interleaved pairs.
+ops/absolute.py:41:_absolute_complex_kernel,single,explicit,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,Complex magnitude is an L2 norm on interleaved pairs.
 ops/acos.py:31:acos_kernel,single,unique,ops/acos.py:38:_acos_backward_kernel,
 ops/acos_.py:28:acos_kernel,inplace,unique,ops/acos.py:38:_acos_backward_kernel,Distinct scalar libdevice definition with an overwritten result.
 ops/acosh.py:142:_acosh_inplace_autograd_func,inplace,unique,ops/acosh.py:55:_acosh_backward_kernel,
@@ -325,6 +328,9 @@ ops/clamp.py:43:clamp_func_tensor,host,host,@ops/clamp.py:204:backward|@ops/clam
 ops/clamp.py:57:clamp_bound_tensor,host,host,@ops/clamp.py:204:backward|@ops/clamp.py:239:backward|@ops/clamp_backward.py:83:clamp_backward,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
 ops/clamp.py:71:clamp_func,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
 ops/clamp.py:89:clamp_bound_scalar,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
+ops/clip.py:30:clip_func,single,explicit,ops/clamp_backward.py:41:_clamp_backward_kernel,Each clipping alias matches the corresponding finite scalar clamp backward.
+ops/clip.py:40:clip_func_min,single,explicit,ops/clamp_min_backward.py:42:_clamp_min_backward_kernel,Each clipping alias matches the corresponding finite scalar clamp backward.
+ops/clip.py:46:clip_func_max,single,explicit,ops/clamp_max_backward.py:44:_clamp_max_bwd_kernel,Each clipping alias matches the corresponding finite scalar clamp backward.
 ops/clone.py:30:_clone_kernel,host,host,@ops/clone.py:73:backward,Identity gradient.
 ops/col2im.py:43:col2im_kernel,single,family,ops/col2im_backward.py:81:_tile_kernel|ops/col2im_backward.py:172:_im2col_kernel,
 ops/conj_physical.py:33:conj_physical_kernel,complex,family,ops/conj_physical_backward_.py:61:_flat_kernel|ops/conj_physical_backward_.py:101:_strided_kernel,
@@ -445,6 +451,7 @@ ops/embedding_bag.py:111:_embedding_bag_forward_kernel,multiple,family,ops/embed
 ops/embedding_renorm_.py:30:embedding_renorm_kernel,multiple,explicit,ops/embedding_renorm_backward.py:62:_copy_kernel|ops/embedding_renorm_backward.py:71:_zero_i8|ops/embedding_renorm_backward.py:80:_mark_i8|ops/embedding_renorm_backward.py:105:_renorm_bwd_row|ops/embedding_renorm_backward.py:165:_renorm_bwd_fused,The sorted in-place row launch has a FlagGems autograd bridge. Small tables copy and update rows. Large tables build a membership map and launch a fused pass.
 ops/erf.py:28:erf_func,single,unique,ops/erf_backward.py:51:_erf_backward_kernel,
 ops/erfinv_.py:32:erfinv_func,single,unique,ops/erfinv_backward.py:65:_erfinv_backward_kernel,Independent of the special polynomial overload. Uses CUDA erfinv.
+ops/exp2.py:27:exp2_func,single,explicit,ops/pow.py:165:scalar_tensor_gradient,The scalar-base power VJP consumes the result at base two.
 ops/expm1.py:29:expm1_func,independent,unique,ops/expm1.py:46:_expm1_backward_kernel,
 ops/exponential_.py:144:fused_exponential_kernel_f32_unroll8,random,host,@ops/exponential_.py:353:backward,
 ops/exponential_.py:204:fused_exponential_kernel_f32,random,host,@ops/exponential_.py:353:backward,
@@ -468,6 +475,11 @@ ops/flash_kernel.py:789:flash_fwd_splitkv_kernel,single,family,ops/flash_attenti
 ops/flip.py:28:copy_func,single,reuse,ops/flip.py:28:copy_func,
 ops/flipud.py:30:flipud_contiguous_kernel,single,reuse,ops/flipud.py:30:flipud_contiguous_kernel,
 ops/flipud.py:49:flipud_strided_kernel,single,reuse,ops/flipud.py:49:flipud_strided_kernel,
+ops/float_power_.py:16:float_power_func,inplace,explicit,ops/pow.py:102:tensor_tensor_gradient,In-place opmath and out-of-place double power. External call blocks reverse.
+ops/float_power_.py:37:float_power_func_tensor_scalar,inplace,explicit,ops/pow.py:147:tensor_scalar_gradient,In-place opmath and out-of-place double power. External call blocks reverse.
+ops/float_power_.py:54:float_power_tensor_tensor_func,single,explicit,ops/pow.py:102:tensor_tensor_gradient,In-place opmath and out-of-place double power. External call blocks reverse.
+ops/float_power_.py:60:float_power_tensor_scalar_func,single,explicit,ops/pow.py:147:tensor_scalar_gradient,In-place opmath and out-of-place double power. External call blocks reverse.
+ops/float_power_.py:66:float_power_scalar_tensor_func,single,explicit,ops/pow.py:165:scalar_tensor_gradient,In-place opmath and out-of-place double power. External call blocks reverse.
 ops/floor.py:28:floor_func,discrete,host,@ops/floor.py:38:backward,
 ops/floor_.py:28:floor_kernel_,inplace,host,@ops/floor.py:38:backward,The host callback returns zeros_like for a real input.
 ops/fmax.py:29:fmax_kernel,selection,unique,ops/fmax.py:99:fmax_backward_kernel,
@@ -839,11 +851,13 @@ ops/nansum.py:293:nansum_dim_kernel,single,unique,ops/nansum.py:42:_nansum_kerne
 ops/nansum.py:472:nansum_dim_kernel_non_inner,single,unique,ops/nansum.py:42:_nansum_kernel,
 ops/nansum.py:534:nansum_dim_kernel_inner,single,unique,ops/nansum.py:42:_nansum_kernel,
 ops/narrow_copy.py:137:narrow_copy_kernel,single,unique,ops/narrow_copy.py:36:_narrow_kernel,
+ops/native_channel_shuffle.py:28:_native_channel_shuffle_kernel,single,explicit,ops/channel_shuffle.py:40:channel_shuffle_kernel,The hand VJP reuses the other shuffle definition with inverse groups.
 ops/native_group_norm.py:45:_native_group_norm_kernel,multiple,family,ops/groupnorm.py:42:_small|ops/groupnorm.py:157:_channel_sums|ops/groupnorm.py:188:_group_coeff|ops/groupnorm.py:229:_group_dx|ops/groupnorm.py:266:_group_affine|ops/groupnorm.py:296:_group_dx_hw1_fp64|ops/groupnorm.py:608:group_norm_backward_kernel|ops/groupnorm.py:675:weight_bias_backward_kernel,
 ops/ne_.py:103:_ne_scalar_strided_kernel,discrete,host,@ops/ne_.py:47:backward|@ops/ne_.py:185:backward|@ops/ne_.py:199:backward,
 ops/ne_.py:31:_zeros,derivative,none,,
 ops/ne_.py:67:_ne_strided_kernel,discrete,host,@ops/ne_.py:47:backward|@ops/ne_.py:185:backward|@ops/ne_.py:199:backward,
 ops/neg.py:175:neg_func,single,unique,ops/neg.py:87:_negative_kernel,Check sign-bit implementations before treating bitwise arithmetic as a real derivative.
+ops/negative.py:27:negative_kernel,single,explicit,ops/neg.py:87:_negative_kernel,Flat alias of neg. The byte type is nondifferentiable and has a separate wrapping discrepancy.
 ops/nll_loss2d.py:130:_nll_loss2d_finalize_kernel,stage,explicit,ops/nllloss.py:391:nll_loss2d_backward_kernel,
 ops/nll_loss2d.py:29:_nll_loss2d_none_kernel,single,explicit,ops/nllloss.py:391:nll_loss2d_backward_kernel,
 ops/nll_loss2d.py:74:_nll_loss2d_reduce_kernel,stage,explicit,ops/nllloss.py:391:nll_loss2d_backward_kernel,
@@ -895,6 +909,7 @@ ops/pow.py:199:pow_func_tensor_scalar,single,family,ops/pow.py:44:_sum_broadcast
 ops/pow.py:216:pow_func_scalar_tensor,single,family,ops/pow.py:44:_sum_broadcast|ops/pow.py:102:tensor_tensor_gradient|ops/pow.py:118:tensor_tensor_base_gradient|ops/pow.py:130:tensor_tensor_exponent_gradient|ops/pow.py:147:tensor_scalar_gradient|ops/pow.py:165:scalar_tensor_gradient|ops/pow.py:242:_dense_pow_tensor_gradients,
 ops/pow.py:242:_dense_pow_tensor_gradients,derivative,none,,
 ops/pow.py:44:_sum_broadcast,derivative,none,,
+ops/prelu.py:28:prelu_kernel,multiple,unique,ops/_prelu_kernel_backward.py:28:_prelu_kernel_backward_kernel,Parameter reduction follows the per-element backward.
 ops/prod.py:105:_finish,stage,family,ops/prod.py:242:_product_grad_scan|ops/prod.py:321:_product_gradient,
 ops/prod.py:321:_product_gradient,derivative,none,,
 ops/prod.py:55:_empty_value,auxiliary,none,,
@@ -925,6 +940,8 @@ ops/reflection_pad2d.py:77:copy_tensor_kernel,single,unique,ops/reflection_pad2d
 ops/reflection_pad3d.py:30:reflection_pad3d_kernel,single,unique,ops/reflection_pad3d_backward.py:30:reflection_pad3d_backward_kernel,Verify whether zero padding reaches Triton in both directions.
 ops/reflection_pad3d.py:91:copy_tensor_kernel,host,host,@ops/reflection_pad3d_backward.py:123:reflection_pad3d_backward,Verify whether zero padding reaches Triton in both directions.
 ops/relu.py:30:relu_forward,independent,unique,ops/relu.py:36:_relu_backward_func,
+ops/relu6.py:28:relu6_kernel,single,unique,ops/hardtanh_backward.py:28:hardtanh_backward_kernel,Use the hardtanh backward with bounds zero and six.
+ops/relu6_.py:28:relu6_forward,inplace,unique,ops/hardtanh_backward.py:28:hardtanh_backward_kernel,Use the point before the ReLU6 overwrite.
 ops/remainder.py:49:rem_tt,single,unique,ops/remainder.py:70:remainder_backward_kernel,
 ops/remainder.py:55:rem_ts,single,unique,ops/remainder.py:70:remainder_backward_kernel,
 ops/remainder.py:61:rem_st,single,unique,ops/remainder.py:70:remainder_backward_kernel,
@@ -1015,6 +1032,8 @@ ops/select_scatter.py:115:_dense_select_forward,single,unique,ops/select_scatter
 ops/select_scatter.py:38:copy_storage_kernel,multiple,unique,ops/select_scatter.py:45:stripe_kernel,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
 ops/select_scatter.py:45:stripe_kernel,derivative,none,,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
 ops/select_scatter.py:99:assign_kernel,multiple,unique,ops/select_scatter.py:45:stripe_kernel,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
+ops/selu.py:28:selu_kernel,single,explicit,ops/elu.py:42:elu_backward_kernel_with_self,ELU with the SELU alpha and scale.
+ops/selu_.py:28:selu_kernel_,inplace,explicit,ops/elu.py:42:elu_backward_kernel_with_self,Contiguous overwrite with scaled ELU parameters.
 ops/sgn.py:31:sgn_real_kernel,discrete,host,@ops/sgn.py:336:sgn_backward|@ops/sgn.py:427:backward,
 ops/sgn.py:60:sgn_complex_kernel,complex,family,ops/sgn.py:136:sgn_backward_kernel|ops/sgn.py:202:_sgn_backward_tile,
 ops/sgn_.py:45:sgn_kernel_,inplace,family,ops/sgn.py:136:sgn_backward_kernel|ops/sgn.py:202:_sgn_backward_tile,
@@ -1087,6 +1106,9 @@ ops/special_entr.py:31:special_entr_func,single,explicit,ops/special_entr.py:66:
 ops/special_erfc.py:15:_erfc_kernel,single,unique,ops/erfc_backward.py:51:_erfc_backward_kernel,
 ops/special_erfcx.py:31:special_erfcx_func,single,explicit,ops/special_erfcx.py:44:_special_erfcx_backward_kernel,
 ops/special_erfinv.py:28:_special_erfinv_kernel,single,unique,ops/erfinv_backward.py:65:_erfinv_backward_kernel,
+ops/special_expit.py:28:special_expit_forward,single,explicit,ops/sigmoid.py:48:sigmoid_backward_kernel,The aliased sigmoid derivative consumes its matching saved output.
+ops/special_gammainc.py:29:special_gammainc_func,single,explicit,ops/igamma.py:182:_igamma_backward_kernel,Differentiate the argument with the shape parameter passive.
+ops/special_gammaln.py:86:special_gammaln_func,multiple,host,@ops/lgamma_.py:46:lgamma_backward|@ops/lgamma_.py:59:backward,Use the upstream log-gamma callback with registered multiplication.
 ops/special_i0.py:26:_special_i0_kernel,single,unique,ops/i0.py:162:_i0_backward_kernel,Independent piecewise polynomial for the modified Bessel function.
 ops/special_i0e.py:53:_special_i0e_kernel,single,explicit,ops/special_i0e.py:161:_special_i0e_backward_kernel,
 ops/special_i1.py:34:special_i1_kernel,single,explicit,ops/special_i1.py:180:_special_i1_backward_kernel,
@@ -1114,6 +1136,8 @@ ops/special_xlogy.py:28:special_xlogy_func,multiple,unique,ops/xlogy_backward.py
 ops/special_zeta.py:242:special_zeta_flat_kernel,host,host,@ops/special_zeta.py:534:backward,The manual input gradient invokes zeta with a shifted order.
 ops/special_zeta.py:275:special_zeta_strided_kernel,host,host,@ops/special_zeta.py:534:backward,The manual input gradient invokes zeta with a shifted order.
 ops/sqrt.py:29:sqrt_func,independent,unique,ops/sqrt.py:37:_sqrt_backward_kernel,
+ops/square.py:28:square_func,single,explicit,ops/pow.py:147:tensor_scalar_gradient,Tensor-scalar power with exponent two. Separate direct and opmath entries.
+ops/square.py:34:square_func_hp,single,explicit,ops/pow.py:147:tensor_scalar_gradient,Tensor-scalar power with exponent two. Separate direct and opmath entries.
 ops/stack.py:26:stack_copy_func_kernel_4,host,host,@ops/stack.py:98:backward,
 ops/std.py:123:_std_fused_dim_kernel,single,unique,ops/std.py:309:_std_backward_kernel,
 ops/std.py:193:_std_dim_kernel_inner,single,unique,ops/std.py:309:_std_backward_kernel,

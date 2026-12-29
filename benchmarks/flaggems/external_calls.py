@@ -32,6 +32,12 @@ CASES = {
     "atanh_func": "atanh",
     "tan_func": "tan",
     "sinh_kernel": "sinh",
+    "lgamma_func": "lgamma_",
+    "float_power_func": "float_power_",
+    "float_power_func_tensor_scalar": "float_power_",
+    "float_power_tensor_tensor_func": "float_power_",
+    "float_power_tensor_scalar_func": "float_power_",
+    "float_power_scalar_tensor_func": "float_power_",
     "pow_func": "pow",
     "pow_func_tensor_scalar": "pow",
     "pow_func_scalar_tensor": "pow",
@@ -46,15 +52,29 @@ def probe(name):
         name = "acos_kernel"
     fn = getattr(import_module("flag_gems.ops." + op), name)
     x = torch.linspace(0.1, 0.85, 137, device="cuda")
+    if op == "float_power_" and name.endswith("_func") and name != "float_power_func":
+        x = x.double()
     if op == "arccosh":
         x = x + 1.0
     y = x.flip((0,)).contiguous() + 0.5
     seed = torch.linspace(-1.0, 1.0, 137, device="cuda")
-    if name in ("arctan2_kernel", "atan2_kernel", "pow_func", "angle_func"):
+    seed = seed.to(x.dtype)
+    if name in (
+        "arctan2_kernel",
+        "atan2_kernel",
+        "pow_func",
+        "angle_func",
+        "float_power_func",
+        "float_power_tensor_tensor_func",
+    ):
         args = (x, y)
-    elif name == "pow_func_tensor_scalar":
+    elif name in (
+        "pow_func_tensor_scalar",
+        "float_power_func_tensor_scalar",
+        "float_power_tensor_scalar_func",
+    ):
         args = (x, 1.25)
-    elif name == "pow_func_scalar_tensor":
+    elif name in ("pow_func_scalar_tensor", "float_power_scalar_tensor_func"):
         args = (1.25, x)
     else:
         args = (x,)
@@ -91,7 +111,7 @@ def probe(name):
         fn[(2,)](x, out, x.numel(), *launch)
     else:
         out = fn(*args)
-    torch.testing.assert_close(out.cpu(), gold.float(), rtol=3e-6, atol=1e-7)
+    torch.testing.assert_close(out.cpu(), gold.to(x.dtype), rtol=3e-6, atol=1e-7)
     if name in (
         "_atan_dense",
         "_arctanh_kernel",
@@ -111,7 +131,9 @@ def probe(name):
     else:
         actual = pointwise_vjp(fn, seed, *args, active=active)
     for dx, reference in zip(actual, expected, strict=True):
-        torch.testing.assert_close(dx.cpu(), reference.float(), rtol=3e-6, atol=1e-7)
+        torch.testing.assert_close(
+            dx.cpu(), reference.to(x.dtype), rtol=3e-6, atol=1e-7
+        )
 
 
 if __name__ == "__main__":

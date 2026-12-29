@@ -653,6 +653,16 @@ def renorm_rounding(fg):
         )
 
 
+def negative_bytes():
+    import torch
+    from flag_gems.ops.negative import negative
+
+    x = torch.tensor([0, 1, 2, 127, 128, 199, 255], dtype=torch.uint8, device="cuda")
+    actual = negative(x)
+    print("FlagGems", actual.tolist(), "ATen", x.neg().tolist())
+    torch.testing.assert_close(actual, x.neg())
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))

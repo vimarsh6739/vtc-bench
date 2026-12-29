@@ -98,6 +98,7 @@ FP64_ONLY = {
     "cudnn_bn_large_double",
 }
 LOW_PRECISION_ONLY = {
+    "square_half",
     "flash_split_causal",
     "flash_split_gqa",
     "flash_split",
@@ -123,6 +124,12 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "special_gammaln",
+    "special_gammainc",
+    "prelu_shared",
+    "prelu_channels",
+    "square",
+    "absolute_complex",
     "cumprod_axis_long",
     "cumsum_axis_long",
     "cumprod_flat_long",

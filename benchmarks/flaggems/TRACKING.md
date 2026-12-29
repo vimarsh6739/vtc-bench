@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 892 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 675 one-to-one backward comparisons
-are the primary group. 302 comparisons include more than one backward
+The current checkpoint contains 911 FP32, 28 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 692 one-to-one backward comparisons
+are the primary group. 305 comparisons include more than one backward
 launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 757 distinct differentiated
-definitions. These include 755 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 776 distinct differentiated
+definitions. These include 774 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,21 +68,21 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,315 definitions
-in 480 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,339 definitions
+in 496 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 757 | Actual differentiated source exercised against FP64 |
-| comparator | 450 | Handwritten side of a validated comparison |
-| blocked | 37 | Reproduced a limitation on the actual primal |
+| validated | 776 | Actual differentiated source exercised against FP64 |
+| comparator | 452 | Handwritten side of a validated comparison |
+| blocked | 43 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,021 | Other roles or blockers documented per definition |
+| separate | 21,994 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 794 includes 757 validated definitions,
-37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
+The reviewed comparison set of 819 includes 776 validated definitions,
+43 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
 when their contracts and dispatch are established. A single definition
@@ -4409,4 +4409,65 @@ python run-benchmark.py flaggems --op cum{sum,prod}_{blocks,rows_long,flat_long,
 python benchmarks/flaggems/partition_probe.py dynamic
 python benchmarks/flaggems/partition_probe.py static
 PYTHONPATH=flaggems-ref/src python benchmarks/flaggems/partition_probe.py striped
+```
+
+### Activation aliases, independent pointwise kernels and shared parameters
+
+The 20 additional comparisons exercise 19 distinct kernels in
+[aliases.py](aliases.py). Alternate entries use the existing callback
+for the same mathematical function. The two checkouts run the same
+primal entry and presentation of each gradient.
+
+* ReLU6 uses hardtanh on [0, 6], SELU uses ELU with the original
+  constants and the clip variants use their corresponding clamp
+  callbacks. The primals use ordered choices to give the saturating
+  branch at the ReLU6 bounds, the negative branch at SELU zero and
+  the input at both clip bounds. Tests pin the original flat SELU and
+  ReLU6 NaN behavior. Keep an independent point before overwrite.
+  Expit uses native `tl.exp2` in the same base conversion since the
+  external exponential has no reverse rule. Use its saved result and
+  the sigmoid callback.
+* PReLU in `ops/prelu.py` has an independent NCS grid. The public
+  forward retains its identity choice at zero including the sign of
+  zero for negative weights. A constexpr choice selects the equivalent
+  lower branch at the kink for differentiation, matching the upstream
+  callback. The comparison is two-dimensional because the callback
+  expects channels last. Include the required batch or shared reduction
+  of its per-element weight contributions. The generated reverse updates
+  both gradients directly. Fork tests include spatial dimensions,
+  individual activities, repeated calls and zero seeds.
+* The two square kernels and base-two exponential use the corresponding
+  fixed-operand power VJPs. The latter uses the matching forward output.
+  Complex absolute value is the two-component L2 norm. It reuses the
+  magnitude and keeps zero radii out of the singular sqrt. The real
+  kernel selects its existing zero expression at the origin.
+  Native channel shuffle uses the library's inverse permutation,
+  masked scale the native dropout transpose and negative the cached
+  negation callback.
+* The original `special_gammaln` expansion differentiates directly
+  through reflection, the polynomial and shifted Stirling series.
+  The comparator is `lgamma_backward` with registered multiplication.
+  The incomplete gamma case activates only the positive argument, so
+  the external call on the passive shape needs no reverse. Both sides
+  of the series/fraction switch and inactive singular terms are tested.
+* Six more definitions fail with missing reverse rules for
+  `__nv_lgammaf`, `__nv_pow` or `__nv_powf` in the alternative
+  log gamma or float power entries. [Blockers](blockers.csv) gives
+  each command. The standalone special function probe reproduces each
+  without FlagGems. A rewrite for external base-two exponential could
+  also remove the small expit adaptation.
+* Both profiles passed the 20 comparisons at their default precision.
+  Fourteen also passed FP16 and BF16 tails. The fork passed all 21 new
+  tests and 655 upstream quick checks with 8 skips. One additional
+  upstream case fails identically on the frozen tree. Unsigned byte
+  negation stores all zeros for [0, 1, 2, 127, 128, 199, 255] where ATen
+  wraps modulo 256. The frozen load negates a float cast before the
+  unsigned store. This integer-only discrepancy is outside the VJP.
+
+```bash
+python run-benchmark.py flaggems --op negative absolute absolute_complex relu6 relu6_inplace selu selu_inplace clip clip_min clip_max prelu_channels prelu_shared special_expit special_gammaln special_gammainc native_channel_shuffle masked_scale exp2 square square_half --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{vtc_aliases,absolute,prelu,negative,clip,selu,relu6,relu6_,special_expit,native_channel_shuffle,square,exp2,fused_dropout_backward,special_gammaln,special_gammainc}.py)
+PYTHONPATH=flaggems-ref/src:benchmarks/flaggems python -c 'import reference_issues as r; r.negative_bytes()'
+python benchmarks/flaggems/special_probe.py all
+python benchmarks/flaggems/external_calls.py all
 ```
