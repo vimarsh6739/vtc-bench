@@ -54,6 +54,10 @@ and is labeled `eager-cuda-events`. Its backward remains graph-captured.
 The jagged tensor single-row cases select that route on all architectures.
 Multirow cases use the explicit multirow API. Launch checks include the
 source file because these names recur in two different modules.
+`addmm-tma` calls the persistent descriptor API with warp specialization
+off on SM90+ hardware supporting TMA. `aot-addmm` uses the AOT kernel's
+explicit IEEE mode. The regular training default enables TF32. See the
+[precision and dispatch notes](TRACKING.md#dense-addmm).
 
 ## Reproducing the validation environment
 
@@ -89,13 +93,15 @@ python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' 
   -k 'not large_tensor and not emit_amd'
 ```
 
-### Removed block pointers
+### Reference compatibility
 
 Triton 3.9 removed `tl.make_block_ptr`. For affected reference cases,
 the worker copies the Python package into its temporary directory, applies
-only the corresponding [indexing patches](compat/) and verifies both source
+only the corresponding [compatibility patches](compat/) and verifies both source
 and result hashes. The patches spell out pointer arithmetic, boundary masks
-and zero padding. They leave the handwritten derivative arithmetic and
+and zero padding. The explicit TMA addmm case also spells out the identity
+when its unavailable epilogue helper would produce just one subtile.
+The ports leave the handwritten derivative arithmetic and
 autotuning in place. The worker announces the port and records the hashes
 under `compatibility_ports`. No checkout or compiler is patched in place.
 To inspect the source used for these upstream tests, from the benchmark root run

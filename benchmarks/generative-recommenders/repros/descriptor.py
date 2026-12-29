@@ -30,6 +30,7 @@ def descriptor(tensor):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", action="store_true")
+    parser.add_argument("--omit", action="store_true")
     args = parser.parse_args()
     if args.device:
         triton.set_allocator(lambda size, align, stream: torch.empty(size, device="cuda", dtype=torch.uint8))
@@ -46,7 +47,7 @@ if __name__ == "__main__":
     vjp = vtc.autodiff(kernel, fast_math=True, zeroed_grad_args=("src",))
     vjp[(1,)](
         vtc.Duplicated(wrap(x), wrap(dx)),
-        vtc.Duplicated(wrap(y), wrap(dy.clone())),
+        vtc.DuplicatedNoNeed.from_seed(dy) if args.omit else vtc.Duplicated(wrap(y), wrap(dy.clone())),
     )
     torch.testing.assert_close(dx, dy, atol=0, rtol=0)
     print("Descriptor reverse passed")

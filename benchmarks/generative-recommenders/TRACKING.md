@@ -10,8 +10,8 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 
 | ID | Source | Case | Handwritten backward | Status | Scope |
 |---:|---|---|---|---|---|
-| 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | static K probe passed, testing API | Generic tiled GEMM. Matrix and vector bias. |
-| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | bounded device descriptor probe passed | SM100 descriptor path, warp specialization. |
+| 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | tested (cc7c946) | Generic tiled GEMM. Matrix and vector bias. |
+| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested (7f3c44e) | SM100 descriptor path, warp specialization. |
 | 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | pending | Only full precision Y carries a training seed. FP8 and scale are metadata. |
@@ -45,7 +45,7 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | pending | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | pending | SiLU and per-head striding are configurations. |
 | 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested (bc2f622) | Two sorted index streams, two shared tables. |
-| 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | static K probe passed | Separate Triton source in triton_aot. |
+| 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | tested (c798bab) | Separate Triton source in triton_aot. |
 
 ## Backward-only kernels
 
@@ -263,13 +263,19 @@ fails even with warp specialization disabled. Its one-piece epilogue
 calls `_split_n_2D`, imported as `None`. The missing helper is the
 identity in this configuration. The public VTC binder also rejects
 active host-created tensor descriptors as scalars. A standalone device
-descriptor copy differentiates, so the remaining question is the
-persistent loop with matrix products. 5 and 6 require the TLX extension
-and cannot execute here.
+descriptor copy differentiates with ordinary duplicated output storage.
+The derivative still uses the original descriptor base when the output
+is omitted and raises `RequiredPrimal`. Eliminating those uses could save
+a private buffer and a seed copy. **5 and 6** require TLX local memory,
+asynchronous tasks and barriers on datacenter Blackwell. Without the
+extension the unmodified forward cannot execute. A generic generated
+matrix VJP does not count as coverage of the two TLX definitions.
 
 ```sh
 python benchmarks/generative-recommenders/repros/descriptor.py          # primal passes, reverse rejects src
 python benchmarks/generative-recommenders/repros/descriptor.py --device # both pass for one tile
+python benchmarks/generative-recommenders/repros/descriptor.py --device --omit # expected RequiredPrimal
+python -c 'import triton.language.extra.tlx'  # absent on this stack
 ```
 
 The subsequent probe used the library's persistent tile body, device
@@ -278,7 +284,14 @@ For a 128 × 64 by 64 × 128 multiplication all three gradient errors
 were below 1.6e-7 in FP32 and 5e-4 in FP16 (relative L2). On SM120,
 explicit warp specialization also hits a two-warp candidate rejected by
 Triton. The upstream dispatch predicate targets SM100 through SM103.
-Explicit non-warp-specialized TMA is being tested separately.
+The paired TMA case calls the original non-warp-specialized persistent
+API directly in both workers. The reference uses the reviewed identity
+epilogue port. The fork retains the host descriptor autotuner and
+differentiates the same persistent primal through a wrapper with device
+descriptors. Its bounded reverse specialization masks only the excess
+programs in the final wave. The matrix and vector cases use partial tiles
+and the 1037 × 320 output requires a second wave on SM120. All three
+passed in FP32. The architecture-selected path remains untested on SM100.
 
 ### Matrix product constraints
 
@@ -307,3 +320,24 @@ python benchmarks/generative-recommenders/repros/matmul_loop.py large
 python benchmarks/generative-recommenders/repros/matmul_loop.py bf16
 python benchmarks/generative-recommenders/repros/matmul_loop.py static
 ```
+
+### Dense addmm
+
+**1 and 89** retain the original JIT definitions, tuning keys and tile
+lists. A static reduction length is passed only when differentiating.
+The fork keeps the original bias input for training. The older low-level
+callers supply only its rank. They receive the same generated VJP at a
+zero bias since this additive operand has no influence on the Jacobian.
+Shared input gradients accumulate in FP32. Both definitions passed
+vector, matrix, transposed and weight-only FP64 comparisons. The two
+20-example upstream mm tests passed. The A100-specific TLX test skips.
+
+**89, precision**. The AOT entry point defaults to TF32 even when the
+PyTorch flag is off. On an 83 × 99 by 99 × 127 random FP32 product this
+gave 7.65e-4 relative L2 forward error. The existing
+`_triton_aot_addmm_fwd(..., allow_tf32=False)` option reduced that to
+1.84e-7. Both workers therefore use the explicit IEEE option and the
+actual training backward. The training API retains its TF32 default
+and has separate low-precision and default-mode tests. All dense addmm
+backwards are compared at whole-operation scope because the handwritten
+code uses two PyTorch matrix multiplications and an optional sum.

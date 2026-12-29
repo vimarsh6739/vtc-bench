@@ -1,4 +1,4 @@
-"""Prepare a temporary reference import tree for operators using removed block pointers."""
+"""Prepare a temporary reference import tree for operators using unavailable Triton APIs."""
 
 import argparse
 import hashlib
@@ -10,6 +10,10 @@ HERE = Path(__file__).resolve().parent
 PACKAGE = "generative_recommenders"
 # Verify the source and the complete result. A revision change requires review.
 PORTS = {
+    "triton_addmm": (
+        "b32ec27e224b8f5b7acbb5748789318516d360375f3956f30d082e9f5f340629",
+        "fda45db32ee2f74e2b524ad7d4dd82e8a41c25f71c5094821d22c600b4b65693",
+    ),
     "triton_layer_norm": (
         "2e8b4a97c3e577abd136019040e7f7d4929407eee0db7d763fc5798829c45322",
         "fed93f756ed0c1fe711a015f112a23e3112ac86a249673cd88ccdc2e12d7aba7",
@@ -20,6 +24,7 @@ PORTS = {
     ),
 }
 NEEDS = {
+    "addmm-tma": "triton_addmm",
     "layer-norm": "triton_layer_norm",
     "weighted-layer-norm": "triton_layer_norm",
     "rms-norm": "triton_layer_norm",

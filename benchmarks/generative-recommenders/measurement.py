@@ -162,7 +162,7 @@ def evaluate(op, config, dtype, seed, generated, mode, repetitions):
 def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     spec = OPS[op]
     torch.manual_seed(seed)
-    case = make_case(op, config, getattr(torch, dtype), seed)
+    case = make_case(op, config, getattr(torch, dtype), seed, generated=generated)
     active = case.active or tuple(k for k, t in case.tensors.items() if t.is_floating_point())
     inputs = {k: v.cuda().requires_grad_(k in active) for k, v in case.tensors.items()}
     leaves = tuple(inputs[k] for k in active)

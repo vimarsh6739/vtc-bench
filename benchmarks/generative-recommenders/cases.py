@@ -17,7 +17,7 @@ class Case:
     active: tuple[str, ...] | None = None
 
 
-def make_case(op, config, dtype, seed):
+def make_case(op, config, dtype, seed, *, generated):
     generator = torch.Generator().manual_seed(seed)
 
     def rand(*shape, precision=dtype):
@@ -48,6 +48,63 @@ def make_case(op, config, dtype, seed):
             lambda off, x, b: triton_jagged_dense_broadcast_add(size, off, x, b),
             lambda off, x, b: x + b.repeat_interleave(off.diff(), dim=0),
         )
+
+    if op in ("addmm", "aot-addmm"):
+        if op == "aot-addmm":
+            from generative_recommenders.ops.triton_aot import triton_addmm as aot
+
+            # Training defaults to TF32 in the primal regardless of the
+            # PyTorch precision flag. Use its explicit IEEE launch option.
+            class Aot(torch.autograd.Function):
+                @staticmethod
+                def forward(ctx, x, w, b):
+                    ctx.save_for_backward(x, w, b)
+                    return aot._triton_aot_addmm_fwd(x, w, b, allow_tf32=False)
+
+                @staticmethod
+                def backward(ctx, dz):
+                    x, w, b = ctx.saved_tensors
+                    if generated:
+                        return aot.triton_addmm_bwd(x, w, dz, b.ndim == 1, b)
+                    return aot.triton_addmm_bwd(x, w, dz, b.ndim == 1)
+
+            def triton_addmm(b, x, w):
+                return Aot.apply(x, w, b)
+        else:
+            from generative_recommenders.ops.triton.triton_addmm import triton_addmm
+
+        m, n, k = 83, 127, 99
+        x = rand(k, m).t() if config == "transposed" else rand(m, k)
+        w = rand(n, k).t() if config == "transposed" else rand(k, n)
+        tensors = dict(x=x, w=w, bias=rand(m, n) if config == "matrix" else rand(n))
+        return Case(
+            tensors,
+            lambda x, w, b: triton_addmm(b, x, w),
+            lambda x, w, b: x @ w + b,
+            active=("w",) if config == "weight-only" else None,
+        )
+
+    if op == "addmm-tma":
+        from generative_recommenders.ops.triton import triton_addmm as mm
+
+        # SM120 is outside the SM100 dispatch predicate. Call the actual
+        # descriptor primal and each checkout's training backward directly.
+        class Persistent(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, x, w, b):
+                ctx.save_for_backward(x, w, b)
+                return mm.triton_addmm_fwd_tma_persistent(x, w, b, warp_specialize=False)
+
+            @staticmethod
+            def backward(ctx, dz):
+                x, w, b = ctx.saved_tensors
+                if generated:
+                    return mm.triton_addmm_tma_bwd(x, w, b, dz)
+                return mm.triton_addmm_bwd(x, w, dz, b.ndim == 1)
+
+        m, n, k = (1037, 320, 64) if config == "multi-tile" else (131, 144, 80)
+        tensors = dict(x=rand(m, k), w=rand(k, n), bias=rand(m, n) if config == "matrix" else rand(n))
+        return Case(tensors, Persistent.apply, lambda x, w, b: x @ w + b)
 
     if op == "position":
         from generative_recommenders.ops.triton.triton_position import (

@@ -1,0 +1,8 @@
+--- a/generative_recommenders/ops/triton/triton_addmm.py
++++ b/generative_recommenders/ops/triton/triton_addmm.py
+@@ -685 +685,4 @@
+-    acc_subtiles = _split_n_2D(accumulator, EPILOGUE_SUBTILE)  # pyre-ignore[16]
++    if EPILOGUE_SUBTILE == 1:
++        acc_subtiles = (accumulator,)
++    else:
++        acc_subtiles = _split_n_2D(accumulator, EPILOGUE_SUBTILE)  # pyre-ignore[16]

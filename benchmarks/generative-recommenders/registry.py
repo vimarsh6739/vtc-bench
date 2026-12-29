@@ -114,4 +114,25 @@ OPS = {
         ("default", "sqrt", "interleaved", "no-targets"),
         single=False,
     ),
+    "addmm": Op(
+        "triton/triton_addmm.py",
+        "_addmm_fwd",
+        (),
+        ("default", "matrix", "transposed", "weight-only"),
+        single=False,
+    ),
+    "aot-addmm": Op(
+        "triton_aot/triton_addmm.py",
+        "_addmm_fwd",
+        (),
+        ("default", "matrix", "transposed", "weight-only"),
+        single=False,
+    ),
+    "addmm-tma": Op(
+        "triton/triton_addmm.py",
+        "_addmm_fwd_tma_persistent",
+        (),
+        ("default", "matrix", "multi-tile"),
+        single=False,
+    ),
 }

@@ -47,7 +47,7 @@ def worker(arm, request, result):
         if names:
             imports = result.parent / "ported-ref"
             used_ports = prepare(checkout, imports, names)
-            print(f"Reference uses the Triton 3.9 block-pointer port for {sorted(names)}", flush=True)
+            print(f"Reference uses the Triton 3.9 compatibility port for {sorted(names)}", flush=True)
     sys.path.insert(0, str(imports))
     import generative_recommenders
     import torch
