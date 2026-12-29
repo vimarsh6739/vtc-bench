@@ -43,3 +43,11 @@ with resident repeated inputs after JIT and autotuning. The reported
 value is the median of three medians over the middle 17 of 29 replays.
 The default JSON path is `results/mamba.json`. Use a separate `--report`
 for each run.
+
+`segsum` and `segsum-varlen` accept FP32 in this suite. The handwritten
+consumer uses Triton exp on the decay inputs and rejects FP16/BF16.
+Their forward checks cover the three raw logs, and the backward seeds
+apply to their exponentials with the segment matrix transposed. The JSON
+records this convention. For packed segment sums, mapping code calls
+`.item()` on CUDA offsets, so the runner profiles eager replays in both
+workers. The GPU measurements exclude that host wait.

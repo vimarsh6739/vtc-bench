@@ -29,7 +29,7 @@ are included below.
 | chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/391ca47e4) | Multiple kernels for one scan. CB is a separate BMM primal |
 | angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/3fec434a9) | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
 | segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/c921fd473) | Three log outputs. Two backward launches include exponentiation from the consumer |
-| segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | Pending | Distinct packed-sequence indexing and two backward launches |
+| segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/deaf51b10) | Distinct packed-sequence indexing and two backward launches |
 | siso | mamba3/mamba3_siso_fwd.py | `mamba3_siso_fwd_kernel` | Pending | Recurrent SISO with rotary PTX, state I/O, grouped Q/K and several specialized reverse passes |
 
 ## Handwritten reverse definitions
@@ -182,6 +182,13 @@ are counted once. These are mappings, not additional training targets.
   could read past a partial chunk. The paired API requires aligned
   lengths. Both upstream functions return true under explicit assertions.
   The frozen exp kernels reject FP16/BF16 operands. These cases use FP32.
+- **Packed segment sums** use the same seed contract and the separate
+  variable-length primal. Sequence offsets and both chunk maps are
+  passive. Raw and consumer tests cover inactive slots, partial chunks
+  and lengths divisible by the chunk size. The paired cases check both
+  unaligned and aligned boundaries. Both embedded upstream validation
+  functions returned true. This path uses eager replay because both
+  original mapping functions read device offsets on the host.
 
 ## Compiler observations
 

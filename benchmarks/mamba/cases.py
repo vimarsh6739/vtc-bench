@@ -1,10 +1,12 @@
 """Per-definition math and launch boundaries. Only workers import Mamba."""
 
+import itertools
 from collections.abc import Callable
 from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "segsum-varlen": ("default", "aligned"),
     "segsum": ("default", "c16"),
     "angle-dt": ("default", "plain", "packed"),
     "chunk-scan": ("default", "plain"),
@@ -352,6 +354,52 @@ def make_case(op, config, dtype, generated):
             forward,
             ("bwd_dadt_cumsum_fused_kernel", "bwd_segsum_dadt_kernel"),
             backward,
+            consumer=consumer,
+        )
+
+    if op == "segsum-varlen":
+        from mamba_ssm.ops.triton.mamba3 import mamba3_mimo_utils as mod
+
+        c = 16
+        bounds = (0, 13, 45, 68, 73) if config == "default" else (0, 32, 48)
+        data = {
+            "da": -0.005 - torch.rand(1, 4, bounds[-1]) * 0.1,
+            "cu_seqlens": torch.tensor(bounds, dtype=torch.int32),
+        }
+
+        def oracle(da, cu_seqlens):
+            prefix, suffix = [], []
+            slots = da.shape[-1] // c + len(bounds) - 1
+            matrix = da.new_zeros(1, 4, slots, c, c)
+            for i, (start, end) in enumerate(itertools.pairwise(bounds)):
+                size = end - start
+                x = F.pad(da[..., start:end], (0, -size % c)).unflatten(-1, (-1, c))
+                p = x.cumsum(-1)
+                s = F.pad(x.flip(-1).cumsum(-1).flip(-1)[..., 1:], (0, 1))
+                prefix.append(p.flatten(-2)[..., :size])
+                suffix.append(s.flatten(-2)[..., :size])
+                offset = start // c + i
+                matrix[:, :, offset : offset + x.shape[2]] = (p.unsqueeze(-1) - p.unsqueeze(-2)).tril()
+            return torch.cat(prefix, -1), torch.cat(suffix, -1), matrix
+
+        def consumer(prefix, suffix, seg):
+            return prefix.exp(), suffix.exp(), seg.exp().transpose(-1, -2)
+
+        def forward(da, cu_seqlens):
+            return mod.compute_dacs_segsum_triton_varlen(da, c, cu_seqlens), ()
+
+        def backward(inputs, outputs, state, seeds):
+            prefix, suffix, seg = outputs
+            gp, gs, gm = seeds
+            return mod.bwd_dadt_fused_triton_varlen(gm, seg, gp, gs, prefix, suffix, c, inputs["cu_seqlens"])
+
+        return Case(
+            data,
+            oracle,
+            forward,
+            ("bwd_dadt_cumsum_fused_kernel_varlen", "bwd_segsum_dadt_kernel_varlen"),
+            backward,
+            active=("da",),
             consumer=consumer,
         )
 

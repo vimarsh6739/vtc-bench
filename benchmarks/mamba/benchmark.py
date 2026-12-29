@@ -22,7 +22,7 @@ else:
     from inventory import audit
 
 ROOT = Path(__file__).resolve().parents[2]
-FP32_ONLY = {"segsum"}
+FP32_ONLY = {"segsum", "segsum-varlen"}
 DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
@@ -191,7 +191,8 @@ def run(arm, op, config, args):
         "seed": args.seed,
         "dtype": args.dtype,
         "phase": args.phase,
-        "replay": "graph",
+        # Packed segment indexing reads CUDA offsets on the host.
+        "replay": "eager" if op == "segsum-varlen" else "graph",
     }
     with torch.cuda.stream(torch.cuda.Stream()):
         case = make_case(op, config, dtype, arm == "vtc")
