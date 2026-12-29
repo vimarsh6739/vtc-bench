@@ -1,0 +1,182 @@
+"""Compare the frozen FlagGems implementation with its VTC derivative."""
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+from importlib.metadata import version
+import json
+import multiprocessing
+import os
+from pathlib import Path
+from statistics import median
+import subprocess
+import sys
+import traceback
+
+if __package__:
+    from .cases import OPS, make_case
+    from .measurement import evaluate
+else:
+    from cases import OPS, make_case
+    from measurement import evaluate
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
+
+
+def git(path, *args):
+    return subprocess.check_output(["git", *args], text=True, cwd=path).strip()
+
+
+def run(op, arm, args):
+    checkout = ROOT / f"flaggems-{arm}"
+    if not (checkout / ".git").exists():
+        raise RuntimeError(
+            "Run git submodule update --init -- flaggems-ref flaggems-vtc"
+        )
+    src = str(checkout / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+        # Avoid sharing generated modules and tuning databases between variants.
+        cache = Path(os.environ.get("FLAGGEMS_CACHE_DIR", Path.home() / ".flaggems"))
+        os.environ["FLAGGEMS_CACHE_DIR"] = str(cache / "vtc-bench" / arm)
+    import torch
+    import flag_gems
+
+    if Path(flag_gems.__file__).resolve().parents[1] != Path(src):
+        raise RuntimeError(f"Unexpected FlagGems import: {flag_gems.__file__}")
+    torch.set_num_threads(min(6, torch.get_num_threads()))
+    torch.manual_seed(args.seed)
+    device = torch.cuda.get_device_properties(torch.cuda.current_device())
+    dtype = getattr(torch, DTYPES[args.dtype])
+    generated = arm == "vtc"
+    with torch.cuda.stream(torch.cuda.Stream()):
+        case = make_case(op, args.config, dtype, generated)
+        row = evaluate(
+            case, dtype, generated, args.seed, 0 if args.check_only else args.replays
+        )
+        row.update(
+            op=op,
+            arm=arm,
+            phase="backward",
+            config=args.config,
+            dtype=args.dtype,
+            seed=args.seed,
+            device=dict(
+                uuid=str(device.uuid),
+                name=device.name,
+                arch=[device.major, device.minor],
+            ),
+            software=dict(
+                python=sys.version,
+                torch=str(torch.__version__),
+                cuda=torch.version.cuda,
+                triton=version("triton"),
+                vtc=version("vtc"),
+                compiler=version("enzyme-ad"),
+                ptxas=os.environ.get("TRITON_PTXAS_BLACKWELL_PATH")
+                or os.environ.get("TRITON_PTXAS_PATH"),
+            ),
+            commit=git(checkout, "rev-parse", "HEAD"),
+            dirty=bool(git(checkout, "status", "--porcelain")),
+        )
+        return row
+
+
+def compare(ref, vtc):
+    for key in (
+        "op",
+        "phase",
+        "config",
+        "dtype",
+        "seed",
+        "inputs",
+        "shapes",
+        "active",
+        "types",
+        "device",
+        "software",
+    ):
+        if ref[key] != vtc[key]:
+            raise RuntimeError(f"Mismatched {key} across checkouts")
+    ratios = {}
+    if "runs_us" in ref:
+        for scope, values in ref["runs_us"].items():
+            if scope not in vtc["runs_us"]:
+                continue
+            a, b = median(values), median(vtc["runs_us"][scope])
+            ratios[scope] = b / a
+            print(
+                f"{ref['op']} {scope}: FlagGems {a:.3f} us, VTC {b:.3f} us, VTC / FlagGems {b/a:.3f}x"
+            )
+    return ratios
+
+
+def save(path, report):
+    path.parent.mkdir(exist_ok=True, parents=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    tmp.replace(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--op", choices=[*OPS, "all"], action="append")
+    parser.add_argument("--config", choices=("tail", "dense"), default="tail")
+    parser.add_argument("--dtype", choices=DTYPES, default="fp32")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--check-only", action="store_true")
+    parser.add_argument(
+        "--replays", type=int, default=31, help="CUDA graph replays per trial"
+    )
+    parser.add_argument(
+        "--output", type=Path, help="one JSON file with all selected results"
+    )
+    args = parser.parse_args()
+    if args.list:
+        print(*OPS, sep="\n")
+        return
+    if args.replays < 5:
+        parser.error("Use at least five replays")
+    ops = args.op or ["swiglu"]
+    ops = OPS if "all" in ops else list(dict.fromkeys(ops))
+    mode = "check" if args.check_only else "timing"
+    name = ops[0] if len(ops) == 1 else "selection"
+    path = (
+        args.output
+        or ROOT
+        / "results"
+        / "flaggems"
+        / f"{name}-{args.config}-{args.dtype}-{args.seed}-{mode}.json"
+    )
+    results = {op: {} for op in ops}
+    report = dict(protocol=1, bench=git(ROOT, "rev-parse", "HEAD"), results=results)
+    failed = []
+    for arm in ("ref", "vtc"):
+        with ProcessPoolExecutor(
+            1, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            for op in ops:
+                try:
+                    row = pool.submit(run, op, arm, args).result()
+                    results[op][arm] = row
+                    error = max(e["l2"] for e in row["errors"].values())
+                    print(
+                        f"{op:24} {arm:4} passed FP64, max relative L2 {error:.3g}",
+                        flush=True,
+                    )
+                    if arm == "vtc" and "error" not in results[op]["ref"]:
+                        results[op]["vtc_over_ref"] = compare(results[op]["ref"], row)
+                except Exception as exc:
+                    traceback.print_exc()
+                    results[op][arm] = {"error": f"{type(exc).__name__}: {exc}"}
+                    failed.append(f"{op}/{arm}")
+                save(path, report)
+    print(f"Saved {path}")
+    if failed:
+        raise SystemExit("Failed checks: " + ", ".join(failed))
+
+
+if __name__ == "__main__":
+    main()

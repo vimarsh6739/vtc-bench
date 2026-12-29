@@ -20,8 +20,16 @@ checks before it counts as validated.
 | fused/swiglu.py · swiglu_kernel | dswiglu_kernel | One packed input and one output | [Pass](https://github.com/vimarsh6739/FlagGems/commit/5e5e4b7e0) |
 | fused/geglu.py · geglu_kernel | dgeglu_kernel | Tanh GELU variant | [Pass](https://github.com/vimarsh6739/FlagGems/commit/a026457e6) |
 | fused/reglu.py · reglu_kernel | dreglu_kernel | Autotuned ReLU gate | [Pass](https://github.com/vimarsh6739/FlagGems/commit/501d28e00) |
-| ops/glu.py · glu_kernel | glu_backward_kernel | Two views of a packed input | Scheduled |
-| ops/glu.py · glu_kernel | ops/glu_jvp.py · _glu_jvp_kernel | Forward AD. Handwritten ATen helper consumes the saved output and returns only its tangent | Check equivalence |
+| ops/threshold.py · threshold_kernel | threshold_backward_kernel | Constant threshold and replacement | [Pass](https://github.com/vimarsh6739/FlagGems/commit/643312b2d) |
+| fused/gelu_and_mul.py · gelu_none_and_mul_kernel | gelu_none_and_mul_grad_kernel | Both inputs active | [Pass](https://github.com/vimarsh6739/FlagGems/commit/11e3d15fc) |
+| fused/gelu_and_mul.py · gelu_tanh_and_mul_kernel | gelu_tanh_and_mul_grad_kernel | Both inputs active | [Pass](https://github.com/vimarsh6739/FlagGems/commit/87831cc5d) |
+| deprecated/silu_and_mul.py · silu_and_mul_kernel | silu_and_mul_grad_kernel | Both inputs active | [Pass](https://github.com/vimarsh6739/FlagGems/commit/d62db1efa) |
+| deprecated/silu_and_mul_with_clamp.py · silu_and_mul_with_clamp_kernel | silu_and_mul_with_clamp_grad_kernel | Include clamp boundaries | [Pass](https://github.com/vimarsh6739/FlagGems/commit/72240b223) |
+| ops/gelu.py · gelu_none | gelu_backward_none | Exact | [Pass](https://github.com/vimarsh6739/FlagGems/commit/151c7979c) |
+| ops/gelu.py · gelu_tanh | gelu_backward_tanh | Approximate | [Pass](https://github.com/vimarsh6739/FlagGems/commit/1bd795181) |
+| ops/_prelu_kernel.py · _prelu_kernel_func | _prelu_kernel_backward_kernel | Unreduced weight contributions | [Pass](https://github.com/vimarsh6739/FlagGems/commit/e1945ae9a) |
+| ops/glu.py · glu_kernel | glu_backward_kernel | Two views of a packed input | [Pass](https://github.com/vimarsh6739/FlagGems/commit/e874bebd7) |
+| ops/glu.py · glu_kernel | ops/glu_jvp.py · _glu_jvp_kernel | Forward AD. Handwritten ATen helper consumes the saved output and returns only its tangent | [Joint test passed](https://github.com/vimarsh6739/FlagGems/commit/558c37396) |
 | ops/glu.py · glu_backward_kernel | ops/glu_backward_jvp.py · _glu_bwd_jvp_kernel | Higher order rule. Upstream tests supply independent saved gradient values | Separate contract |
 | fused/outer.py · _outer_dense | Two calls to mv | Multi-launch handwritten VJP | Separate comparison |
 
@@ -61,6 +69,15 @@ gradient for every LibTuner trial. Each operator passed its two upstream
 quick tests plus one FP64 autograd test for masked sizes, noncontiguous
 inputs, zero and repeated nonuniform cotangents.
 
+The first 12 reverse cases passed direct checks against CPU FP64 PyTorch
+autograd on both checkouts with the runner's default FP32 tail inputs.
+The pointwise tests and threshold had 110 passes and two skips. The
+GELU tests passed including new FP16, BF16 and FP32 near-cancellation
+regressions. The 412 Ascend-specific cases were skipped on NVIDIA.
+The GLU forward AD endpoint computes both outputs. The existing arbitrary
+saved-value API remains independent, so time two handwritten launches
+against the joint generated launch and keep that out of single-kernel ratios.
+
 ## Compiler and caller findings
 
 * VTC dev32 rejects reverse differentiation of the NVIDIA external calls
@@ -75,3 +92,11 @@ inputs, zero and repeated nonuniform cotangents.
   in the key but looks them up without it. The first `materialize(1)`
   on the CUDA configuration raises `KeyError('1_False')`. The caller
   needs matching keys to access the original generated primal.
+
+* After replacing external erf and pow with native operations, the original
+  GELU primal still narrowed one input path too early. The BF16 quick backward
+  tests failed on 6 of 266 elements (exact) and 7 of 266 (tanh). Reuse one
+  FP32 cast in both factors before narrowing. This caller-side adjustment
+  passes the unchanged upstream tolerances. To reproduce the original issue,
+  change the outer factor back to `0.5 * x` in either JIT function and run
+  `python -m pytest --quick tests/test_gelu.py -k backward` in the fork.

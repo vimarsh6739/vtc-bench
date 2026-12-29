@@ -1,0 +1,234 @@
+"""Independent FP64 checks, launch accounting and warmed GPU timing."""
+
+from hashlib import sha256
+from statistics import median
+from unittest.mock import patch
+
+
+def tensors(value):
+    return value if isinstance(value, tuple) else (value,)
+
+
+def fingerprint(values):
+    import torch
+
+    digest = sha256()
+    for x in values:
+        digest.update(str((tuple(x.shape), x.stride(), x.dtype)).encode())
+        digest.update(
+            x.detach()
+            .cpu()
+            .contiguous()
+            .reshape(-1)
+            .view(torch.uint8)
+            .numpy()
+            .tobytes()
+        )
+    return digest.hexdigest()
+
+
+def check(actual, expected, dtype):
+    import torch
+
+    if actual.keys() != expected.keys():
+        raise AssertionError(f"Wrong outputs: {list(actual)} != {list(expected)}")
+    limits = {
+        torch.float32: (3e-6, 1e-5),
+        torch.float16: (2e-3, 5e-3),
+        torch.bfloat16: (8e-3, 1.6e-2),
+    }
+    errors = {}
+    for name, value in actual.items():
+        target = expected[name]
+        if value.shape != target.shape or target.dtype != torch.float64:
+            raise AssertionError(
+                f"Expected FP64 reference for {name} of shape {tuple(value.shape)}"
+            )
+        delta = value.detach().cpu().double() - target
+        l2 = (delta.norm() / target.norm().clamp_min(1e-30)).item()
+        peak = (delta.abs().max() / target.abs().max().clamp_min(1e-30)).item()
+        errors[name] = dict(l2=l2, linf=peak, max_abs=delta.abs().max().item())
+        norm_limit, peak_limit = limits[dtype]
+        if not (l2 <= norm_limit and peak <= peak_limit):
+            raise AssertionError(
+                f"{name} failed FP64 check, relative L2 {l2:.5g}, Linf {peak:.5g}"
+            )
+    return errors
+
+
+def observe(fn):
+    from triton.compiler.compiler import CompiledKernel
+
+    launches = []
+    original = CompiledKernel.launch_metadata
+
+    def record(kernel, grid, stream, *args):
+        meta = kernel.metadata
+        launches.append(
+            dict(
+                kernel=kernel.name,
+                grid=list(grid),
+                scalars=[x for x in args if isinstance(x, (int, float))],
+                warps=meta.num_warps,
+                stages=meta.num_stages,
+                registers=kernel.n_regs,
+                spills=kernel.n_spills,
+                shared=meta.shared,
+                scratch=getattr(meta, "global_scratch_size", 0),
+                cubin=sha256(kernel.asm["cubin"]).hexdigest(),
+            )
+        )
+        return original(kernel, grid, stream, *args)
+
+    with patch.object(CompiledKernel, "launch_metadata", record):
+        outputs = tensors(fn())
+    return outputs, launches
+
+
+def verify_launches(launches, expected, generated):
+    if len(launches) != expected or any(
+        k["kernel"].startswith("revdiffe") != generated for k in launches
+    ):
+        raise RuntimeError(
+            f"Expected {expected} {'VTC' if generated else 'handwritten'} launches, got {launches}"
+        )
+
+
+def time_backward(step, launches, *, repeats):
+    """Capture the complete backward. Attribute named Triton work separately."""
+    import torch
+    from torch.profiler import profile, ProfilerActivity
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+        output = step()
+    for _ in range(5):
+        graph.replay()
+    torch.cuda.synchronize()
+    target = launches[0]["kernel"] if len(launches) == 1 else None
+    runs = {"backward": []}
+    if target:
+        runs["kernel"] = []
+    pattern = None
+    for _ in range(3):
+        with profile(activities=[ProfilerActivity.CUDA]) as capture:
+            for _ in range(repeats):
+                graph.replay()
+            torch.cuda.synchronize()
+        events = sorted(
+            (
+                e
+                for e in capture.events()
+                if e.device_type == torch.autograd.DeviceType.CUDA
+            ),
+            key=lambda e: e.time_range.start,
+        )
+        n, rem = divmod(len(events), repeats)
+        if not n or rem:
+            raise RuntimeError(
+                f"Unexpected {len(events)} CUDA events in {repeats} replays"
+            )
+        if pattern is None:
+            pattern = [e.name for e in events[:n]]
+        if [e.name for e in events] != pattern * repeats:
+            raise RuntimeError("CUDA graph launches differ between replays")
+        if target and pattern.count(target) != 1:
+            raise RuntimeError(f"Expected one {target} in {pattern}")
+        trim = repeats // 4
+        steps = [events[i * n : (i + 1) * n] for i in range(trim, repeats - trim)]
+        runs["backward"].append(
+            median(
+                max(e.time_range.end for e in s) - s[0].time_range.start for s in steps
+            )
+        )
+        if target:
+            runs["kernel"].append(
+                median(s[pattern.index(target)].time_range.elapsed_us() for s in steps)
+            )
+    return {"runs_us": runs, "events": pattern, "replays": repeats}, output
+
+
+def evaluate(case, dtype, generated, seed, repeats):
+    import torch
+
+    names = tuple(case.inputs)
+    indices = [names.index(k) for k in case.active]
+    inputs = tuple(case.inputs.values())
+    args = tuple(x.cuda() for x in inputs)
+    original = fingerprint(args)
+    ref = tuple(
+        x.detach().double() if x.is_floating_point() else x.detach() for x in inputs
+    )
+    leaves = [ref[i].requires_grad_() for i in indices]
+    expected_y = tensors(case.reference(*ref))
+    y_keys = [f"y{i}" for i in range(len(expected_y))]
+    g_keys = [f"d{k}" for k in case.active]
+
+    def named(keys, xs):
+        return dict(zip(keys, xs, strict=True))
+
+    def forward():
+        return case.forward(*args)
+
+    forward()  # compile and autotune
+    ys, primals = observe(forward)
+    if not primals:
+        raise RuntimeError("Missing Triton primal")
+    if fingerprint(args) != original:
+        raise AssertionError("Forward modified an input")
+    errors = check(named(y_keys, ys), named(y_keys, expected_y), dtype)
+    rng = torch.Generator().manual_seed(seed + 1)
+    seeds = tuple(
+        torch.randn(ys[i].shape, generator=rng, dtype=torch.float32)
+        .to(ys[i].dtype)
+        .cuda()
+        for i in case.differentiable
+    )
+    expected_grad = torch.autograd.grad(
+        tuple(expected_y[i] for i in case.differentiable),
+        leaves,
+        tuple(s.cpu().double() for s in seeds),
+    )
+    expected = named(g_keys, expected_grad)
+    saved = fingerprint((*args, *ys, *seeds))
+
+    def step():
+        return tensors(case.backward(args, ys, seeds))
+
+    warm = step()
+    check(named(g_keys, warm), expected, dtype)
+    if fingerprint((*args, *ys, *seeds)) != saved:
+        raise AssertionError(
+            "Warmup modified an input, saved output or upstream gradient"
+        )
+    zeros = tuple(torch.zeros_like(x) for x in seeds)
+    zero_grad = tensors(case.backward(args, ys, zeros))
+    if any(torch.count_nonzero(x) for x in (*zero_grad, *zeros)):
+        raise AssertionError(
+            "Zero cotangent produced stale contributions or was modified"
+        )
+    grads, launches = observe(step)
+    verify_launches(
+        launches,
+        case.generated_launches if generated else case.handwritten_launches,
+        generated,
+    )
+    errors.update(check(named(g_keys, grads), expected, dtype))
+    row = dict(
+        inputs=fingerprint((*args, *seeds)),
+        shapes={k: list(x.shape) for k, x in case.inputs.items()},
+        types={k: str(x.dtype) for k, x in named(y_keys + g_keys, ys + grads).items()},
+        active=case.active,
+        forward=primals,
+        derivative=launches,
+        errors=errors,
+    )
+    if repeats:
+        timing, replayed = time_backward(step, launches, repeats=repeats)
+        check(named(g_keys, replayed), expected, dtype)
+        row.update(timing)
+    if fingerprint((*args, *ys, *seeds)) != saved:
+        raise AssertionError(
+            "Backward modified an input, saved output or upstream gradient"
+        )
+    return row
