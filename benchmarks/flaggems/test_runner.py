@@ -216,3 +216,10 @@ def test_nonfinite_launch_constants_are_valid_json():
         "-inf",
         "nan",
     ]
+
+
+def test_scale_must_match_when_comparing_scaled_cotangents():
+    keys = "op phase config dtype seed inputs shapes active types device software"
+    arm = dict.fromkeys(keys.split(), "same")
+    with pytest.raises(RuntimeError, match="cotangent_scale"):
+        compare(dict(arm, cotangent_scale=1), dict(arm, cotangent_scale=32))

@@ -18,6 +18,7 @@ class Case:
     replay_launches: int = 0
     kernel_scope: bool = True
     postprocess: tuple[str, ...] = ()
+    cotangent_scale: float = 1.0
     phase = "backward"
 
 

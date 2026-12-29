@@ -26,8 +26,16 @@ ROOT = Path(__file__).resolve().parents[2]
 DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
-LOW_PRECISION_ONLY = {"scaled_softmax"}
+LOW_PRECISION_ONLY = {
+    "scaled_softmax",
+    "std_mean_full_half",
+    *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
+}
 FP32_ONLY = {
+    "std_mean_full",
+    *(k for k in OPS if k.startswith("std_mean_") and k.endswith("_complex")),
+    "hadamard_1d",
+    "hadamard_2d",
     "cumsum_strided",
     "cumprod_rows",
     "cumprod_flat",
@@ -144,6 +152,8 @@ def compare(ref, vtc):
     ):
         if ref[key] != vtc[key]:
             raise RuntimeError(f"Mismatched {key} across checkouts")
+    if ref.get("cotangent_scale") != vtc.get("cotangent_scale"):
+        raise RuntimeError("Mismatched cotangent_scale across checkouts")
     ratios = {}
     if "runs_us" in ref:
         for scope, values in ref["runs_us"].items():

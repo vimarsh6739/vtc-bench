@@ -46,6 +46,28 @@ def verify_dispatch(entry, row):
         if forward[:2] != ["_partials", "_finish"]:
             raise RuntimeError(f"Missing saved zero counts {forward}")
         forward = forward[2:]
+    if not generated and row["op"] in (
+        "std_inner",
+        "std_non_inner",
+        "std_axes",
+        "std_full",
+    ):
+        expected_prefix = {
+            "std_inner": ["_std_mean_row_kernel"],
+            "std_non_inner": ["_std_mean_non_inner_kernel"],
+            "std_axes": ["_std_mean_strided_kernel"],
+            "std_full": ["_std_mean_row_kernel"],
+        }[row["op"]]
+        if row["op"] == "std_full" and row["config"] == "dense":
+            real_map = (
+                "_std_mean_global_welford_map_kernel"
+                if row["dtype"] in ("fp32", "float32")
+                else "_std_mean_global_map_kernel"
+            )
+            expected_prefix = [real_map, "_std_mean_global_finish_kernel"]
+        if forward[: len(expected_prefix)] != expected_prefix:
+            raise RuntimeError(f"Missing preparation of saved means {forward}")
+        forward = forward[len(expected_prefix) :]
     if row["op"] == "nanmean_staged" and not generated:
         prep = ["_masked_parts", "sum_kernel_1", "sum_kernel_2"]
         if forward[: len(prep)] != prep:

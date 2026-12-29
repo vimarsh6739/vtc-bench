@@ -212,6 +212,7 @@ def evaluate(case, dtype, generated, seed, repeats):
     rng = torch.Generator().manual_seed(seed + 1)
     seeds = tuple(
         torch.randn(ys[i].shape, generator=rng, dtype=torch.float32)
+        .mul(case.cotangent_scale)
         .to(ys[i].dtype)
         .cuda()
         for i in case.differentiable
@@ -254,6 +255,7 @@ def evaluate(case, dtype, generated, seed, repeats):
     errors.update(check(named(g_keys, grads), expected, dtype))
     row = dict(
         inputs=fingerprint((*args, *seeds)),
+        cotangent_scale=case.cotangent_scale,
         shapes={k: list(x.shape) for k, x in case.inputs.items()},
         types={k: str(x.dtype) for k, x in named(y_keys + g_keys, ys + grads).items()},
         active=case.active,

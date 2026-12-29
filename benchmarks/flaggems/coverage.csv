@@ -1890,13 +1890,13 @@ ops/gt.py:83:_gt_tensor_typed,generic,pointwise,forward,discrete,separate,host,@
 ops/gt.py:93:_gt_scalar_typed,generic,pointwise,forward,discrete,separate,host,@ops/gt.py:158:backward,,Discrete inputs or outputs
 ops/hadamard_transform.py:63:_butterfly_stage_1d,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/hadamard_transform.py:80:_butterfly_stage_2d,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
-ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
-ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
-ops/hadamard_transform.py:268:_fht_kernel_1d_native,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:268:_fht_kernel_1d_native,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
-ops/hadamard_transform.py:300:_fht_kernel_2d_native,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:300:_fht_kernel_2d_native,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
-ops/hadamard_transform.py:343:_fht_kernel_1d,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:343:_fht_kernel_1d,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
-ops/hadamard_transform.py:383:_fht_kernel_2d,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:383:_fht_kernel_2d,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
+ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:105:_fht_kernel_256_4row_native,hadamard_256_4row_native,
+ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:196:_fht_kernel_256_1d_native,hadamard_256_1d_native,
+ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:232:_fht_kernel_512_1d_native,hadamard_512_1d_native,
+ops/hadamard_transform.py:268:_fht_kernel_1d_native,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:268:_fht_kernel_1d_native,hadamard_1d_native,
+ops/hadamard_transform.py:300:_fht_kernel_2d_native,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:300:_fht_kernel_2d_native,hadamard_2d_native,
+ops/hadamard_transform.py:343:_fht_kernel_1d,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:343:_fht_kernel_1d,hadamard_1d,
+ops/hadamard_transform.py:383:_fht_kernel_2d,generic,entry,forward,single,validated,observed,ops/hadamard_transform.py:383:_fht_kernel_2d,hadamard_2d,
 ops/hadamard_transform.py:438:_h3_fht_kernel,generic,entry,forward,auxiliary,separate,none,,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
 ops/hadamard_transform.py:479:_h5_fht_kernel,generic,entry,forward,auxiliary,separate,none,,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
 ops/hadamard_transform.py:534:_h7_fht_kernel,generic,entry,forward,auxiliary,separate,none,,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
@@ -3434,36 +3434,36 @@ ops/stable_radix_sort.py:101:_scan_tiles,generic,entry,forward,unpaired,separate
 ops/stable_radix_sort.py:124:_scan_groups,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/stable_radix_sort.py:144:_scatter_tiles,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/stack.py:26:stack_copy_func_kernel_4,generic,entry,forward,host,separate,host,@ops/stack.py:98:backward,,Check for an equivalent handwritten Triton comparator
-ops/std.py:44:_std_map_kernel,generic,entry,forward,stage,separate,unique,ops/std.py:309:_std_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/std.py:44:_std_map_kernel,generic,entry,forward,stage,validated,observed,ops/std.py:309:_std_backward_kernel,std_full,
 ops/std.py:66:_std_merge_m2,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/std.py:90:_std_reduce_kernel,generic,entry,forward,stage,separate,unique,ops/std.py:309:_std_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/std.py:123:_std_fused_dim_kernel,generic,entry,forward,single,candidate,unique,ops/std.py:309:_std_backward_kernel,,"Check launch, activities and independent math"
-ops/std.py:193:_std_dim_kernel_inner,generic,entry,forward,single,candidate,unique,ops/std.py:309:_std_backward_kernel,,"Check launch, activities and independent math"
-ops/std.py:249:_std_dim_kernel_non_inner,generic,entry,forward,single,candidate,unique,ops/std.py:309:_std_backward_kernel,,"Check launch, activities and independent math"
-ops/std.py:309:_std_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/std.py:90:_std_reduce_kernel,generic,entry,forward,stage,validated,observed,ops/std.py:309:_std_backward_kernel,std_full,
+ops/std.py:123:_std_fused_dim_kernel,generic,entry,forward,single,validated,observed,ops/std.py:309:_std_backward_kernel,std_axes,
+ops/std.py:193:_std_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/std.py:309:_std_backward_kernel,std_inner,
+ops/std.py:249:_std_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/std.py:309:_std_backward_kernel,std_non_inner,
+ops/std.py:309:_std_backward_kernel,generic,entry,backward,derivative,comparator,none,,std_axes|std_full|std_inner|std_non_inner,
 ops/std_mean.py:50:_decode_denominator,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/std_mean.py:67:_stable_mean_from_shift,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/std_mean.py:85:_std_mean_row_kernel,generic,entry,forward,single,candidate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,"Check launch, activities and independent math"
+ops/std_mean.py:85:_std_mean_row_kernel,generic,entry,forward,single,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_row,
 ops/std_mean.py:142:_std_mean_ascend_legacy_rows_mean_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/std_mean.py:170:_std_mean_ascend_legacy_rows_std_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/std_mean.py:201:_std_mean_ascend_cached_rows_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-ops/std_mean.py:249:_std_mean_row_complex_kernel,generic,entry,forward,complex,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,Complex or conjugate gradient contract
-ops/std_mean.py:328:_std_mean_non_inner_kernel,generic,entry,forward,single,candidate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,"Check launch, activities and independent math"
-ops/std_mean.py:380:_std_mean_non_inner_complex_kernel,generic,entry,forward,complex,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,Complex or conjugate gradient contract
+ops/std_mean.py:249:_std_mean_row_complex_kernel,generic,entry,forward,complex,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_row_complex,
+ops/std_mean.py:328:_std_mean_non_inner_kernel,generic,entry,forward,single,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_non_inner,
+ops/std_mean.py:380:_std_mean_non_inner_complex_kernel,generic,entry,forward,complex,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_non_inner_complex,
 ops/std_mean.py:451:_unravel_strided_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/std_mean.py:506:_std_mean_strided_kernel,generic,entry,forward,single,candidate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,"Check launch, activities and independent math"
-ops/std_mean.py:662:_std_mean_strided_complex_kernel,generic,entry,forward,complex,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,Complex or conjugate gradient contract
+ops/std_mean.py:506:_std_mean_strided_kernel,generic,entry,forward,single,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_strided,
+ops/std_mean.py:662:_std_mean_strided_complex_kernel,generic,entry,forward,complex,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_strided_complex,
 ops/std_mean.py:850:_welford_combine,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/std_mean.py:861:_std_mean_global_welford_map_kernel,generic,entry,forward,stage,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/std_mean.py:903:_std_mean_global_map_kernel,generic,entry,forward,stage,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/std_mean.py:861:_std_mean_global_welford_map_kernel,generic,entry,forward,stage,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_full,
+ops/std_mean.py:903:_std_mean_global_map_kernel,generic,entry,forward,stage,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_full_half,
 ops/std_mean.py:947:_std_mean_global_ascend_legacy_mean_map_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/std_mean.py:974:_std_mean_global_ascend_legacy_m2_map_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-ops/std_mean.py:1001:_std_mean_global_map_complex_kernel,generic,entry,forward,complex,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,Complex or conjugate gradient contract
-ops/std_mean.py:1077:_std_mean_global_finish_kernel,generic,entry,forward,stage,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/std_mean.py:1001:_std_mean_global_map_complex_kernel,generic,entry,forward,complex,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_full_complex,
+ops/std_mean.py:1077:_std_mean_global_finish_kernel,generic,entry,forward,stage,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_full|std_mean_full_half,
 ops/std_mean.py:1127:_std_mean_global_ascend_legacy_finish_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-ops/std_mean.py:1177:_std_mean_global_finish_complex_kernel,generic,entry,forward,complex,separate,family,ops/std_mean.py:1860:_std_backward_kernel_v2|ops/std_mean.py:1941:_std_backward_kunlun_group_tile,,Complex or conjugate gradient contract
+ops/std_mean.py:1177:_std_mean_global_finish_complex_kernel,generic,entry,forward,complex,validated,observed,ops/std_mean.py:1860:_std_backward_kernel_v2,std_mean_full_complex,
 ops/std_mean.py:1257:_std_mean_nan_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/std_mean.py:1860:_std_backward_kernel_v2,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/std_mean.py:1860:_std_backward_kernel_v2,generic,entry,backward,derivative,comparator,none,,std_mean_full|std_mean_full_complex|std_mean_full_half|std_mean_non_inner|std_mean_non_inner_complex|std_mean_row|std_mean_row_complex|std_mean_strided|std_mean_strided_complex,
 ops/std_mean.py:1941:_std_backward_kunlun_group_tile,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/stft.py:51:_pad_index,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/stft.py:67:_load_pair,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3765,17 +3765,17 @@ ops/vander.py:31:vander_complex_kernel,generic,entry,forward,unpaired,separate,n
 ops/vander.py:68:vander_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/vander.py:106:vander_int_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/var.py:30:welford_func,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/var.py:42:var_welford_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/var.py:78:var_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/var.py:110:var_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/var_mean.py:45:var_mean_welford_kernel,generic,entry,forward,single,candidate,family,ops/var_mean_backward.py:116:_vm_bwd_row_kernel|ops/var_mean_backward.py:233:_vm_bwd_gen_kernel|ops/var_mean_backward.py:350:_vm_bwd_kunlun_short_centers|ops/var_mean_backward.py:390:_vm_bwd_kunlun_short_apply,,"Check launch, activities and independent math"
-ops/var_mean.py:86:var_mean_kernel_1,generic,entry,forward,stage,separate,family,ops/var_mean_backward.py:116:_vm_bwd_row_kernel|ops/var_mean_backward.py:233:_vm_bwd_gen_kernel|ops/var_mean_backward.py:350:_vm_bwd_kunlun_short_centers|ops/var_mean_backward.py:390:_vm_bwd_kunlun_short_apply,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/var_mean.py:120:var_mean_kernel_2,generic,entry,forward,stage,separate,family,ops/var_mean_backward.py:116:_vm_bwd_row_kernel|ops/var_mean_backward.py:233:_vm_bwd_gen_kernel|ops/var_mean_backward.py:350:_vm_bwd_kunlun_short_centers|ops/var_mean_backward.py:390:_vm_bwd_kunlun_short_apply,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/var.py:42:var_welford_kernel,generic,entry,forward,unpaired,validated,observed,ops/var_mean_backward.py:116:_vm_bwd_row_kernel,var,
+ops/var.py:78:var_kernel_1,generic,entry,forward,unpaired,validated,observed,ops/var_mean_backward.py:116:_vm_bwd_row_kernel,var_full,
+ops/var.py:110:var_kernel_2,generic,entry,forward,unpaired,validated,observed,ops/var_mean_backward.py:116:_vm_bwd_row_kernel,var_full,
+ops/var_mean.py:45:var_mean_welford_kernel,generic,entry,forward,single,validated,observed,ops/var_mean_backward.py:116:_vm_bwd_row_kernel|ops/var_mean_backward.py:233:_vm_bwd_gen_kernel,var_mean|var_mean_interior,
+ops/var_mean.py:86:var_mean_kernel_1,generic,entry,forward,stage,validated,observed,ops/var_mean_backward.py:116:_vm_bwd_row_kernel,var_mean_full,
+ops/var_mean.py:120:var_mean_kernel_2,generic,entry,forward,stage,validated,observed,ops/var_mean_backward.py:116:_vm_bwd_row_kernel,var_mean_full,
 ops/var_mean_backward.py:82:_vm_bwd_coefficients,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/var_mean_backward.py:96:_vm_bwd_pair_add,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/var_mean_backward.py:101:_vm_bwd_center,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/var_mean_backward.py:116:_vm_bwd_row_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/var_mean_backward.py:233:_vm_bwd_gen_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/var_mean_backward.py:116:_vm_bwd_row_kernel,generic,entry,backward,derivative,comparator,none,,var|var_full|var_mean|var_mean_full,
+ops/var_mean_backward.py:233:_vm_bwd_gen_kernel,generic,entry,backward,derivative,comparator,none,,var_mean_interior,
 ops/var_mean_backward.py:335:_vm_bwd_kunlun_compensated_add,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/var_mean_backward.py:350:_vm_bwd_kunlun_short_centers,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/var_mean_backward.py:390:_vm_bwd_kunlun_short_apply,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"

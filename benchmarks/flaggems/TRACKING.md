@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 253 FP32 and one FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 211 one-to-one backward comparisons
-are the primary group. 41 comparisons include more than one backward
+The current checkpoint contains 272 FP32 and 7 FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 230 one-to-one backward comparisons
+are the primary group. 47 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 259 distinct differentiated
+Counting shared primals once, the cases exercise 288 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 259 | Actual differentiated source exercised against FP64 |
-| comparator | 175 | Handwritten side of a validated comparison |
+| validated | 288 | Actual differentiated source exercised against FP64 |
+| comparator | 179 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 207 | Review queue of potential additional pairs |
-| separate | 22,610 | Other roles or blockers documented per definition |
+| candidate | 193 | Review queue of potential additional pairs |
+| separate | 22,591 | Other roles or blockers documented per definition |
 
-The provisional worklist of 478 includes 259 validated definitions and
+The provisional worklist of 493 includes 288 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-207 leads, 76 look like direct pairs, 96 need launch accounting, 35
+193 leads, 62 look like direct pairs, 96 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1082,4 +1082,85 @@ python benchmarks/flaggems/scan_probes.py exp
 python benchmarks/flaggems/scan_probes.py log1p
 python run-benchmark.py flaggems --op prod_full --op prod_training --op cumsum_axis --op cumprod_rows --config dense --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{prod,prod_backward,cumprod,cumsum,cumsum_backward}.py)
+```
+
+### Hadamard transforms
+
+The seven standard kernels use the same source for the forward and the
+handwritten symmetric transform in backward. A common launch helper keeps
+the original selection by width, rows and dtype. The new
+`hadamard_transform_vtc` entry calls the same primal. In the specialization
+used for autodiff each lane gathers its XOR partner and computes the same
+sum or difference. This replaces split and join in the primal butterfly.
+The independent reproductions show missing reverse rules for both TTIR
+operations. A native transpose rule for this permutation could eliminate
+the gather workaround. No tape is needed. The padded case uses the same
+zero extension and result slice in the generated path.
+
+Both benchmark shapes passed against dense FP64 Sylvester matrices at
+the native dispatch dtypes. All 35 upstream quick tests passed, including
+the padded width 137. The mixed-radix 3, 5 and 7 kernels are separate
+raw forward APIs. They do not pass through the standard custom autograd
+function. Their original inventory label overstated backward coverage.
+
+```bash
+python benchmarks/flaggems/reduction_probes.py split
+python benchmarks/flaggems/butterfly_probe.py join
+python benchmarks/flaggems/butterfly_probe.py gather
+python run-benchmark.py flaggems --op hadamard_1d --op hadamard_256_4row_native --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_hadamard_transform.py)
+```
+
+### Variance, standard deviation and joint moments
+
+* `var` and `var_full` compare against the existing var_mean backward
+  with a zero cotangent for the unused mean. Joint `var_mean` receives
+  two independent cotangents. Row reverses specialize only the loop
+  bound. Global reverses replay partials locally. A library-independent
+  Welford example fails with “reverse mode supports single-input
+  addf/mulf/maxnumf/minnumf reductions”. The generated merge uses sums of
+  weighted means and centered second moments. The original forward still
+  uses its tuple reduction.
+* The initial full var_mean VJP differentiated the common reference
+  sample literally. At 32 × 1,024 with seed 42, the peak normalized
+  error reached 2.29e-5 at element zero. All other elements were within
+  1.2e-7. Summing cancelling terms in input precision also penalized
+  FP16 and BF16. For the VJP only, replay about a fixed zero origin in
+  FP64. This also keeps the squared residual representable for finite
+  FP32 inputs. Both benchmark shapes passed and the fork has a separate
+  regression for the common sample across three dtypes. A compiler
+  rewrite for shifted moments should address the cancellation before
+  reducing precision.
+* The training std forward produces mean and standard deviation via
+  std_mean. The four raw std comparisons use the distinct inference
+  kernels, preparing the manual VJP's saved mean outside timing.
+  Preserve the original tuner and use its existing scalar merge
+  specialization for reverse. Constant inputs exercise strong zero.
+* Joint standard deviation and mean has real and complex row, interior,
+  strided and global paths. Treat complex values as interleaved real
+  components and compare against CPU complex128. VTC reuses the two
+  original saved outputs. Full reductions locally replay the original
+  scratch layout. Interior and full complex paths also needed the fixed
+  origin in wide arithmetic. The FP32 Welford map uses a scalar merge
+  in reverse. Missing output seeds, repeated calls and joint seeds are
+  tested in the fork. Zero or negative degrees of freedom have separate
+  ATen semantics and are excluded by the generated entry points.
+* At 128 × 1,024 the unscaled FP16 joint input gradient lies entirely
+  below the normal range. Even rounding the FP64 answer once gives a
+  relative L2 error of 0.002348. The frozen and generated errors were
+  0.002359 and 0.003223. Scaling both seeds by 32 on both sides lowers
+  the floor to 0.000209. The runner records this choice for this single
+  configuration. All tolerances are unchanged.
+* The two FP32 variance shapes, FP16 tail and BF16 tail passed. The raw
+  std cases passed both FP32 shapes and FP16 tail. All nine joint cases
+  passed both configurations. The final var_mean and backward quick suites
+  passed 194 tests. The standalone var tests passed in the earlier combined
+  198-test run. Raw std suites passed 198 with 12 skips. Joint std_mean
+  suites passed 406 with 36 skips.
+
+```bash
+python benchmarks/flaggems/welford_probe.py
+python benchmarks/flaggems/reference_issues.py
+python run-benchmark.py flaggems --op var_mean_full --op std_full --op std_mean_non_inner_complex --op std_mean_full_half --config dense --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{var,var_mean,var_mean_backward,std,std_backward,std_mean,std_mean_correction}.py)
 ```

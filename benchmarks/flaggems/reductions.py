@@ -58,7 +58,23 @@ SCANS = (
     "cumprod_flat",
     "cumprod_axis",
 )
+VARIANCE = ("var", "var_full", "var_mean", "var_mean_interior", "var_mean_full")
+STD = ("std_inner", "std_non_inner", "std_axes", "std_full")
+STD_MEAN = (
+    "std_mean_row",
+    "std_mean_non_inner",
+    "std_mean_strided",
+    "std_mean_row_complex",
+    "std_mean_non_inner_complex",
+    "std_mean_strided_complex",
+    "std_mean_full",
+    "std_mean_full_half",
+    "std_mean_full_complex",
+)
 OPS = (
+    *STD_MEAN,
+    *STD,
+    *VARIANCE,
     *SCANS,
     *PRODUCT,
     *VECTOR,
@@ -89,6 +105,155 @@ OPS = (
 def make(op, config, rand, generated):
     from importlib import import_module
     import torch
+
+    if op in STD_MEAN:
+        mod = import_module("flag_gems.ops.std_mean")
+        entry = mod.std_mean_correction_vtc if generated else mod.std_mean_correction
+        complex_input = op.endswith("_complex")
+        full = op.startswith("std_mean_full")
+        tail = config == "tail"
+        if full:
+            dim = None
+            shape = (41, 897) if tail else (128, 1024)
+        elif "strided" in op:
+            dim = (0, 2)
+            shape = (3, 37, 13) if tail else (16, 128, 32)
+        elif "non_inner" in op:
+            dim = 1
+            shape = (7, 17, 11) if tail else (32, 64, 128)
+        else:
+            dim = 1
+            shape = (67, 73) if tail else (512, 1024)
+        x = rand(*shape, *((2,) if complex_input else ())) + 0.5
+        if not full and dim == 1:
+            x[0] = 1.25
+
+        def call(fn, x):
+            a = torch.view_as_complex(x) if complex_input else x
+            std, mean = fn(a, dim, correction=0.5, keepdim=True)
+            if complex_input:
+                mean = torch.view_as_real(mean)
+            return std, mean
+
+        # At unit scale, the FP16 quantization floor exceeds the test
+        # tolerance for this long scalar reduction. Scale both seeds
+        # on both sides before evaluating the FP64 reference.
+        scale = 32.0 if full and not tail and x.dtype == torch.float16 else 1.0
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda x: call(entry, x),
+            lambda x: call(torch.std_mean, x),
+            cotangent_scale=scale,
+            differentiable=(0, 1),
+            generated_launches=2 if full else 1,
+            replay_launches=int(full),
+        )
+
+    if op in STD:
+        import math
+
+        mod = import_module("flag_gems.ops.std")
+        tail = config == "tail"
+        dim = 1
+        if op == "std_non_inner":
+            shape = (11, 37, 13) if tail else (32, 128, 64)
+        elif op == "std_axes":
+            shape = (37, 9, 13) if tail else (128, 32, 32)
+            dim = (1, 2)
+        else:
+            shape = (67, 73) if tail else (128, 1024)
+            if op == "std_full":
+                dim = None
+        dims = (
+            tuple(range(len(shape)))
+            if dim is None
+            else ((dim,) if isinstance(dim, int) else dim)
+        )
+        keep = [1 if d in dims else k for d, k in enumerate(shape)]
+        count = math.prod(shape[d] for d in dims)
+        x = rand(*shape)
+        x[0] = 0.75
+        saved = {}
+        correction = 0.5
+
+        def forward(x):
+            if not generated:
+                # The raw primal returns only std. The training VJP
+                # expects a saved mean, produced outside backward.
+                saved["mean"] = mod.std_mean_correction(x, dim, correction=correction)[
+                    1
+                ]
+            return mod.std(x, dim, correction=correction)
+
+        def reference(x):
+            return torch.std(x, dim=dim, correction=correction)
+
+        def backward(xs, ys, dy):
+            if generated:
+                return mod.std_primal_vjp(dy[0], xs[0], ys[0], dim, correction)
+            return mod._std_backward_impl(
+                xs[0], saved["mean"], ys[0], dy[0], None, keep, count - correction, 1
+            )
+
+        full = dim is None
+        return Case(
+            {"x": x},
+            ("x",),
+            forward,
+            reference,
+            backward,
+            generated_launches=2 if full else 1,
+            replay_launches=1 if full else 0,
+        )
+
+    if op in VARIANCE:
+        dual = op.startswith("var_mean")
+        name = "var_mean" if dual else "var"
+        full = op.endswith("_full")
+        axis = op.endswith("_interior")
+        mod = import_module("flag_gems.ops." + name)
+        dim = None if full else (1,)
+        shape = (67, 73) if config == "tail" else (512, 1024)
+        if full:
+            shape = (67, 73) if config == "tail" else (32, 1024)
+        if axis:
+            shape = (11, 37, 13) if config == "tail" else (32, 128, 64)
+        x = rand(*shape)
+        x[0] = 0.75
+        correction = 0.5
+
+        def forward(x):
+            return getattr(mod, name)(x, dim, correction=correction)
+
+        def reference(x):
+            return getattr(torch, name)(x, dim=dim, correction=correction)
+
+        both = (0, 1) if dual else (0,)
+        if dual and not generated:
+            return autograd_case(
+                {"x": x}, ("x",), forward, reference, differentiable=both
+            )
+
+        def backward(xs, ys, dy):
+            if generated:
+                return getattr(mod, name + "_primal_vjp")(*dy, xs[0], dim, correction)
+            from flag_gems.ops.var_mean_backward import var_mean_backward
+
+            return var_mean_backward(
+                dy[0], torch.zeros_like(dy[0]), xs[0], dim, correction
+            )
+
+        return Case(
+            {"x": x},
+            ("x",),
+            forward,
+            reference,
+            backward,
+            differentiable=both,
+            generated_launches=2 if full else 1,
+            replay_launches=1 if full else 0,
+        )
 
     if op in SCANS:
         import triton

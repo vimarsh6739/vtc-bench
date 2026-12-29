@@ -31,13 +31,17 @@ Installing FlagGems would introduce a second copy of the operators.
 * Repeat `--op` to choose a subset. The default is `swiglu`. Use
   `--config tail` (default, based on 67 × 73) or `--config dense`
   (based on 512 × 1024), `--dtype fp32`, `fp16` or `bf16`.
-  The default is FP32, except scaled_softmax uses FP16 because
-  the upstream API only accepts FP16 and BF16. An explicit
-  `--op all --dtype fp32` reports that exclusion in the JSON
-  `skipped` field. A low-precision run likewise skips FP32-only
+  The default is FP32. The native Hadamard kernels, scaled_softmax
+  and std_mean_full_half use FP16 to exercise their intended dispatch.
+  An explicit `--op all --dtype fp32` reports these exclusions in the
+  JSON `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components
   in ger_complex, cross_complex and mul_complex. Explicitly requesting an incompatible pair errors.
   Actual dimensions and active arguments are recorded for each case.
+  The dense FP16 std_mean_full_half case scales both upstream seeds
+  by 32 before evaluating either checkout or the FP64 reference. Without
+  scaling, the FP16 rounding floor alone exceeds the L2 bound. Every
+  backward record includes `cotangent_scale`, normally 1.
   The hopper_mul cases exercise the CUDA module explicitly. The frozen
   mul backward needs explicit constexpr tuples at launch on this build.
   See [the compatibility notes](TRACKING.md#vector-products-and-multiplication).

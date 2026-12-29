@@ -159,6 +159,25 @@ def product_rounding():
         )
 
 
+def std_mean_quantization():
+    import torch
+
+    torch.manual_seed(42)
+    x = (torch.randn((128, 1024)).half() + 0.5).double().requires_grad_()
+    result = torch.std_mean(x, dim=None, correction=0.5, keepdim=True)
+    rng = torch.Generator().manual_seed(43)
+    seeds = tuple(torch.randn(y.shape, generator=rng).half().double() for y in result)
+    (g,) = torch.autograd.grad(result, x, seeds)
+    for scale in (1, 32):
+        rounded = (scale * g).half().double() / scale
+        print(
+            "FP16 std_mean",
+            scale,
+            "quantization floor",
+            ((g - rounded).norm() / g.norm()).item(),
+        )
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -173,3 +192,4 @@ if __name__ == "__main__":
     im2col_coverage()
     margin_at_zero(flag_gems)
     product_rounding()
+    std_mean_quantization()

@@ -32,7 +32,24 @@ HOPPER_MUL = (
     "hopper_mul_scalar",
     "hopper_mul_2d",
 )
-OPS = ("cartesian_prod", "cartesian_prod_generic", "flip", *CROSS, *MUL, *HOPPER_MUL)
+HADAMARD = {
+    "hadamard_1d": (7, 64),
+    "hadamard_2d": (5, 1024),
+    "hadamard_1d_native": (5, 64),
+    "hadamard_256_1d_native": (3, 256),
+    "hadamard_256_4row_native": (7, 256),
+    "hadamard_512_1d_native": (7, 512),
+    "hadamard_2d_native": (7, 1024),
+}
+OPS = (
+    *HADAMARD,
+    "cartesian_prod",
+    "cartesian_prod_generic",
+    "flip",
+    *CROSS,
+    *MUL,
+    *HOPPER_MUL,
+)
 
 
 def frozen_mul_backward():
@@ -66,6 +83,27 @@ def frozen_mul_backward():
 def make(op, config, rand, generated):
     import torch
     import flag_gems as fg
+
+    if op in HADAMARD:
+        from importlib import import_module
+
+        mod = import_module("flag_gems.ops.hadamard_transform")
+        rows, n = HADAMARD[op]
+        if config == "dense":
+            rows = 2 if op == "hadamard_256_1d_native" else 128
+        scale = 0.125
+
+        def gold(x):
+            # Independent Sylvester matrix, formed only on the FP64 CPU.
+            h = x.new_ones((1, 1))
+            while h.shape[0] < n:
+                h = torch.cat((torch.cat((h, h), 1), torch.cat((h, -h), 1)), 0)
+            return (x @ h) * scale
+
+        transform = mod.hadamard_transform_vtc if generated else mod.hadamard_transform
+        return autograd_case(
+            {"x": rand(rows, n)}, ("x",), lambda a: transform(a, scale), gold
+        )
 
     if op == "flip":
         x = rand(7, 13, 41) if config == "tail" else rand(16, 64, 256)
