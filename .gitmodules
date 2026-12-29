@@ -58,3 +58,9 @@
 [submodule "nemo-vtc"]
 	path = nemo-vtc
 	url = ../Speech.git
+[submodule "mamba-ref"]
+	path = mamba-ref
+	url = ../mamba.git
+[submodule "mamba-vtc"]
+	path = mamba-vtc
+	url = ../mamba.git

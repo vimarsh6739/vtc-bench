@@ -19,7 +19,7 @@ are included below.
 
 | ID | Source | Triton definition | Status | Scope and original derivative |
 | --- | --- | --- | --- | --- |
-| swiglu | k_activations.py | `_swiglu_fwd_kernel` | Pending | Split XY, optional recomputation and preallocated destinations |
+| swiglu | k_activations.py | `_swiglu_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1a8b1d8) | Split XY, optional recomputation and preallocated destinations |
 | gated-norm | layernorm_gated.py | `_layer_norm_fwd_1pass_kernel` | Pending | Grouped LN or RMS, gate either side, weight and bias reductions |
 | layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | Pending | Residual, dropout, parallel branch, affine reduction and optional recomputation |
 | bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | Pending | One invocation per active factor with optional accumulated residual |
