@@ -13,6 +13,8 @@ uninstalled. The runner imports one checkout per child process.
 git submodule update --init -- generative-recommenders-ref generative-recommenders-vtc
 # Required on the validation host with driver 575 and CUDA 12.9.
 export TRITON_PTXAS_PATH=/usr/local/cuda-12.9/bin/ptxas
+# Optional. Reuse Triton's selected configurations across processes.
+export TRITON_CACHE_AUTOTUNING=1
 python run-benchmark.py generative-recommenders --list
 python run-benchmark.py generative-recommenders --op jagged-reverse --check-only
 python run-benchmark.py generative-recommenders --op jagged-reverse
@@ -23,7 +25,9 @@ python run-benchmark.py generative-recommenders --op all --config all --check-on
 Repeat `--op` or select a variant with `--config`. The first listed variant
 is the default. Use `--seed`, `--dtype`, `--repetitions` and `--output PATH`
 for independent runs. JSON defaults to `results/generative-recommenders/`.
-Use an idle GPU for performance claims.
+Use an idle GPU for performance claims. A cold jagged BMM check can take
+tens of minutes. Upstream enumerates 48 primal tiles and 288 backward
+reduction tiles per new tuning key. The one-time searches are left enabled.
 
 ## Measurement
 

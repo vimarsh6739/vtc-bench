@@ -72,7 +72,13 @@ def worker(arm, request, result):
         device=str(device.uuid),
         capability=[device.major, device.minor],
         environment={
-            k: os.getenv(k) for k in ("TRITON_PTXAS_PATH", "CUDA_VISIBLE_DEVICES", "TRITON_F32_DEFAULT")
+            k: os.getenv(k)
+            for k in (
+                "TRITON_PTXAS_PATH",
+                "CUDA_VISIBLE_DEVICES",
+                "TRITON_F32_DEFAULT",
+                "TRITON_CACHE_AUTOTUNING",
+            )
         },
         allow_tf32=torch.backends.cuda.matmul.allow_tf32,
     )
