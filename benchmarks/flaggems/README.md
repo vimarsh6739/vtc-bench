@@ -36,6 +36,8 @@ Installing FlagGems would introduce a second copy of the operators.
   The three cuDNN-compatible cases ending in `_double` use FP64. Those
   are the only FP64 profiles. That family has no BF16 path.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
+  Use `python benchmarks/flaggems/precision_issues.py` to inspect low-precision
+  sinc separately. The reference misses the numerical bounds there.
   An explicit `--op all --dtype fp32` reports these exclusions in the
   JSON `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components
@@ -89,6 +91,8 @@ A replay must still produce correct results.
   Both arms use this scope for `diag_embed`, `diag_embed_view` and `as_strided_scatter`, where
   one backward copies shape metadata from pageable host memory
   and cannot be graphed. This includes GPU copies and excludes host gaps.
+  Masked selection also uses this scope because the original length check
+  reads a count on the host.
   Check `timing_mode` in the results before comparing across cases.
 * `forward_jvp` measures both value and tangent. FlagGems computes the value
   before its JVP consumes it. VTC computes both in one launch. These are

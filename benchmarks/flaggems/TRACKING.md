@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 342 FP32, 7 FP16, 1 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 278 one-to-one backward comparisons
-are the primary group. 73 comparisons include more than one backward
+The current checkpoint contains 355 FP32, 7 FP16, 1 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 283 one-to-one backward comparisons
+are the primary group. 81 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 345 distinct differentiated
+Counting shared primals once, the cases exercise 355 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,148 definitions
-in 371 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,152 definitions
+in 372 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 345 | Actual differentiated source exercised against FP64 |
-| comparator | 220 | Handwritten side of a validated comparison |
+| validated | 355 | Actual differentiated source exercised against FP64 |
+| comparator | 226 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 165 | Review queue of potential additional pairs |
-| separate | 22,521 | Other roles or blockers documented per definition |
+| candidate | 161 | Review queue of potential additional pairs |
+| separate | 22,509 | Other roles or blockers documented per definition |
 
-The provisional worklist of 522 includes 345 validated definitions and
+The provisional worklist of 528 includes 355 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-165 leads, 55 look like direct pairs, 75 need launch accounting, 35
+161 leads, 54 look like direct pairs, 72 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1366,4 +1366,52 @@ python benchmarks/flaggems/reference_issues.py
 python run-benchmark.py flaggems --op put_source --op put_add --op put_complex --op select_scatter --op slice_scatter --config dense --check-only
 python run-benchmark.py flaggems --op as_strided_scatter --op put --op put_bfloat --op max_unpool3d --op select_storage --op slice_storage --replays 7
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{select_scatter,select_scatter_backward,slice_scatter,slice_scatter_backward,max_unpool2d,max_unpool3d,as_strided_scatter,put}.py -k 'not index_out_of_range')
+```
+
+## Masked compaction, assignment and fill
+
+* Single-program select differentiates a masked store at the prefix
+  offsets. For larger inputs, recompute the original integer mask counts
+  and cross-program prefix. The row writer originally had a dynamic loop
+  and failed with `cannot prove a constant upper bound for Triton tape length`.
+  Bound the loop by the existing blocks-per-row count, guard the short
+  final row and retain the peeled last block. With several blocks per
+  row the output pointer survives into reverse, so pass an explicit
+  temporary destination and private seed. No user tape is retained.
+  The frozen VJP calls `.item()` to check the number of selected elements.
+  Compare eager GPU event sums and include any count transfer.
+* Sparse masked scatter differentiates the assignment alone when only
+  the source is active. When both inputs are active, reverse the
+  pointwise copy using the remaining seed. In the dense path both
+  gradients come from a single generated projection. Replay the count
+  and scan for a multi-tile mask. The manual input VJP uses masked fill
+  with zero. Its source VJP counts and compacts into a zeroed buffer.
+* Masked fill has four source definitions for real or complex input and
+  host or device scalar. Compare input activity to the existing zero-fill
+  transpose. The real device-value case also tests the value gradient
+  in the fork. Interleaved complex outputs need explicit `Duplicated`
+  bindings since VTC's no-need mode requires disjoint output storage.
+* Both FP32 shapes and all real FP16 tails passed. Tests had 44 passes
+  for select, 58 passes and 28 skips for scatter, and 91 passes and 14
+  skips for fill. The timing smoke covered single and multi-program
+  selection and both sparse scatter activity choices.
+
+### Sinc precision follow-up
+
+The separate low-precision sweep found FP16 tail relative L2 0.0021213
+and normalized peak 0.0070757 on the frozen sinc gradient. BF16 had
+0.01329 and 0.039845. Both dense cases also exceed the limits. The
+frozen code explicitly rounds the phase, products and trigonometric
+functions at every step before subtracting. The generated path with
+FP32 promotion passes all four low-precision checks. It launches two
+widening copies and a narrowing copy around the VJP. This is a potential
+cast fusion opportunity. Keep only FP32 for paired timings. The
+diagnostic reports both sides including the failing reference without
+changing inputs or error thresholds.
+
+```bash
+python benchmarks/flaggems/precision_issues.py
+python run-benchmark.py flaggems --op masked_select --op masked_select_scan --op masked_scatter_sparse --op masked_scatter_pair --replays 7
+python run-benchmark.py flaggems --op masked_fill_tensor --op masked_fill_complex_tensor --op masked_scatter_rows --config dense --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_masked_{select,select_backward,scatter,scatter_backward,fill}.py)
 ```

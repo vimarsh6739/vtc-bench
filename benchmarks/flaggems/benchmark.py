@@ -33,6 +33,8 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "masked_fill_complex",
+    "masked_fill_complex_tensor",
     "put_complex",
     "diagflat_complex",
     "instance_eval",
@@ -68,6 +70,11 @@ def select_dtypes(ops, requested):
     available = {}
     skipped = {}
     for op in ops:
+        if op == "sinc" and requested in ("fp16", "bf16"):
+            skipped[op] = (
+                "Frozen sinc backward exceeds FP64 limits. See precision_issues.py"
+            )
+            continue
         if op == "put_bfloat":
             if requested not in (None, "bf16"):
                 skipped[op] = "BF16 uses a separate accumulator and cast kernel"

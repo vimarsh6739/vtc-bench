@@ -258,3 +258,11 @@ def test_staged_put_requires_bfloat():
     assert select_dtypes(ops, None)[0] == {"put_add": "fp32", "put_bfloat": "bf16"}
     assert select_dtypes(ops, "bf16")[0] == {"put_bfloat": "bf16"}
     assert select_dtypes(ops, "fp16")[0] == {"put_add": "fp16"}
+
+
+def test_sinc_comparison_excludes_inaccurate_reference():
+    from .benchmark import select_dtypes
+
+    for precision in ("fp16", "bf16"):
+        active, skipped = select_dtypes(["sinc"], precision)
+        assert not active and "precision_issues" in skipped["sinc"]

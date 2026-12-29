@@ -68,6 +68,23 @@ def verify_dispatch(entry, row):
         if forward[: len(expected_prefix)] != expected_prefix:
             raise RuntimeError(f"Missing preparation of saved means {forward}")
         forward = forward[len(expected_prefix) :]
+    if row["op"].startswith(("masked_select", "masked_scatter")):
+        passive = []
+        initial = []
+        if row["op"].startswith("masked_select") and row["op"] != "masked_select":
+            passive = ["mask_part_sum_kernel"]
+        if row["op"] in ("masked_scatter_rows", "masked_scatter_sparse"):
+            passive = ["_masked_scatter_tile_counts", "scan_part_sum_kernel"]
+        if row["op"] in ("masked_scatter_small", "masked_scatter_sparse"):
+            initial = ["_copy_value"]
+        if forward != initial + passive + primals:
+            raise RuntimeError(f"Wrong mask dispatch {forward}")
+        if generated and [definition(k) for k in row["recomputation"]] != passive:
+            raise RuntimeError("Missing mask prefix replay")
+        if not generated and derivatives != [
+            k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")
+        ]:
+            raise RuntimeError(f"Wrong manual mask VJP {derivatives}")
     if row["op"] == "put_source" and forward != [
         "put_flat_copy_kernel",
         "put_scatter_kernel",

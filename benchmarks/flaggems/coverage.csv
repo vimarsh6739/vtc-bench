@@ -2430,24 +2430,24 @@ ops/make_per_tensor_quantized_tensor.py:56:_gather_1d_kernel,generic,entry,forwa
 ops/margin_ranking_loss.py:28:_round_bf16_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/margin_ranking_loss.py:43:_margin_ranking_loss_kernel,generic,entry,forward,single,validated,observed,ops/margin_ranking_loss.py:102:_margin_ranking_loss_backward_kernel,margin_ranking,
 ops/margin_ranking_loss.py:102:_margin_ranking_loss_backward_kernel,generic,entry,backward,derivative,comparator,none,,margin_ranking,
-ops/masked_fill.py:36:masked_fill_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/masked_fill.py:44:masked_fill_tensor_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/masked_fill.py:87:masked_fill_complex_tensor_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/masked_scatter.py:34:_small_masked_scatter,generic,entry,forward,multiple,candidate,family,ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,,Account for the complete launch chain
+ops/masked_fill.py:36:masked_fill_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:36:masked_fill_kernel,masked_fill|masked_fill_tensor|masked_scatter|masked_scatter_pair|masked_scatter_rows,
+ops/masked_fill.py:44:masked_fill_tensor_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:36:masked_fill_kernel,masked_fill_tensor,
+ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,masked_fill_complex|masked_fill_complex_tensor,
+ops/masked_fill.py:87:masked_fill_complex_tensor_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,masked_fill_complex_tensor,
+ops/masked_scatter.py:34:_small_masked_scatter,generic,entry,forward,multiple,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|masked_scatter_small,
 ops/masked_scatter.py:49:_masked_scatter_tile_counts,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/masked_scatter.py:65:_masked_scatter,generic,entry,forward,multiple,candidate,family,ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,,Account for the complete launch chain
-ops/masked_scatter.py:94:_masked_scatter_dense_out,generic,entry,forward,multiple,candidate,family,ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,,Account for the complete launch chain
-ops/masked_scatter_backward.py:52:_msb_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/masked_scatter_backward.py:92:_msb_write_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/masked_select.py:31:masked_select_single_pass_kernel,generic,entry,forward,single,candidate,explicit,ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel,,"Check launch, activities and independent math"
-ops/masked_select.py:61:mask_part_sum_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/masked_select.py:107:write_back_kernel,generic,entry,forward,stage,separate,family,ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel|ops/masked_select_backward.py:55:_masked_select_backward_redundant_prefix_kernel|ops/masked_select_backward.py:103:_masked_select_backward_count_kernel|ops/masked_select_backward.py:129:_masked_select_backward_prefix_kernel|ops/masked_select_backward.py:145:_masked_select_backward_scatter_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/masked_select_backward.py:55:_masked_select_backward_redundant_prefix_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/masked_select_backward.py:103:_masked_select_backward_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/masked_select_backward.py:129:_masked_select_backward_prefix_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/masked_select_backward.py:145:_masked_select_backward_scatter_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/masked_scatter.py:65:_masked_scatter,generic,entry,forward,multiple,validated,observed,ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_sparse,
+ops/masked_scatter.py:94:_masked_scatter_dense_out,generic,entry,forward,multiple,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter|masked_scatter_rows,
+ops/masked_scatter_backward.py:52:_msb_count_kernel,generic,entry,backward,derivative,comparator,none,,masked_scatter|masked_scatter_pair|masked_scatter_rows|masked_scatter_small|masked_scatter_sparse,
+ops/masked_scatter_backward.py:92:_msb_write_kernel,generic,entry,backward,derivative,comparator,none,,masked_scatter|masked_scatter_pair|masked_scatter_rows|masked_scatter_small|masked_scatter_sparse,
+ops/masked_select.py:31:masked_select_single_pass_kernel,generic,entry,forward,single,validated,observed,ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel,masked_select,
+ops/masked_select.py:61:mask_part_sum_kernel,generic,entry,forward,auxiliary,separate,none,,,Recompute integer prefix counts before differentiating the row writer.
+ops/masked_select.py:107:write_back_kernel,generic,entry,forward,multiple,validated,observed,ops/masked_select_backward.py:103:_masked_select_backward_count_kernel|ops/masked_select_backward.py:129:_masked_select_backward_prefix_kernel|ops/masked_select_backward.py:145:_masked_select_backward_scatter_kernel|ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel|ops/masked_select_backward.py:55:_masked_select_backward_redundant_prefix_kernel,masked_select_prefix|masked_select_rows|masked_select_scan,
+ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel,generic,entry,backward,derivative,comparator,none,,masked_select|masked_select_rows,
+ops/masked_select_backward.py:55:_masked_select_backward_redundant_prefix_kernel,generic,entry,backward,derivative,comparator,none,,masked_select_prefix,
+ops/masked_select_backward.py:103:_masked_select_backward_count_kernel,generic,entry,backward,derivative,comparator,none,,masked_select_scan,
+ops/masked_select_backward.py:129:_masked_select_backward_prefix_kernel,generic,entry,backward,derivative,comparator,none,,masked_select_scan,
+ops/masked_select_backward.py:145:_masked_select_backward_scatter_kernel,generic,entry,backward,derivative,comparator,none,,masked_select_scan,
 ops/matrix_exp_backward.py:31:_axpy_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/matrix_exp_backward.py:48:_scale_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/matrix_exp_backward.py:63:_assemble_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -23113,7 +23113,7 @@ utils/limits.py:38:get_dtype_min,generic,helper,device,helper,separate,none,,,De
 utils/pow_special.py:22:pow_special,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:29:uint_to_uniform_float,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:117:uniform,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,comparator,none,,rms_norm|rms_norm_loop,
+utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|rms_norm|rms_norm_loop,
 utils/reduction_helpers.py:32:_fill_value,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/scalar_promotion.py:142:cast_operand,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/shape_utils.py:341:add_on_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
