@@ -6,6 +6,15 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "scatter_reduce_prod_scan",
+    "scatter_reduce_sum_2d",
+    "scatter_reduce_sum_nd",
+    "scatter_reduce_mean_2d",
+    "scatter_reduce_mean_nd",
+    "scatter_reduce_scalar",
+    "scatter_reduce_gather",
+    "scatter_reduce_row",
+    "scatter_reduce_row_mean",
     "scatter_add",
     "scatter_set",
     "scatter_set_source",
@@ -47,6 +56,120 @@ def make(op, config, rand, generated):
     import torch
 
     tail = config == "tail"
+    if op.startswith("scatter_reduce_"):
+        mod = import_module("flag_gems.ops.scatter_reduce")
+        if op == "scatter_reduce_prod_scan":
+            rows, n, k, cols = (3, 67, 137, 7) if tail else (8, 64, 128, 16)
+            x = rand(rows, n, cols)
+            src = rand(rows, k, cols)
+            index = (
+                torch.arange(k)
+                .remainder(n - 7)
+                .view(1, -1, 1)
+                .expand_as(src)
+                .contiguous()
+            )
+            x[:, 0] = 0
+            src[:, 1:3] = 0
+            src[:, n - 5] = 0
+
+            def primal(a, i, b):
+                fn = (
+                    mod.scatter_reduce_prod_scan_vtc
+                    if generated
+                    else mod._scatter_reduce_prod_scan
+                )
+                return fn(a, 1, i, b, True)
+
+            def vjp(xs, ys, dy):
+                x, i, b = xs
+                if generated:
+                    return torch.autograd.grad(ys[0], (x, b), dy[0], retain_graph=True)
+                return mod.scatter_reduce_backward(
+                    dy[0], x, 1, i, b, "prod", True, ys[0]
+                )
+
+            base = autograd_case(
+                dict(x=x, index=index, src=src),
+                ("x", "src"),
+                primal,
+                lambda a, i, b: a.scatter_reduce(1, i, b, "prod", include_self=True),
+                handwritten_launches=2,
+                preprocess=("_copy_kernel",) * 2,
+                postprocess=(
+                    ("_copy_kernel",)
+                    if x.dtype in (torch.float16, torch.bfloat16)
+                    else ()
+                ),
+            )
+            base.backward = vjp
+            return base
+        fn = mod.scatter_reduce_vtc if generated else mod.scatter_reduce
+        if op.endswith(("_2d", "_nd")):
+            rows, n, k = (5, 29, 37) if tail else (16, 64, 64)
+            cols = 13 if tail else 128
+            leading = (rows,) if op.endswith("_nd") else ()
+            dim = len(leading)
+            reduce = op.split("_")[2]
+            mean = reduce == "mean"
+            x = rand(*leading, n, cols)
+            src = rand(*leading, k, cols)
+            index = (
+                torch.arange(k)
+                .remainder(n - 4)
+                .unsqueeze(-1)
+                .expand_as(src)
+                .contiguous()
+            )
+            return autograd_case(
+                dict(x=x, index=index, src=src),
+                ("x", "src"),
+                lambda x, i, y: fn(x, dim, i, y, reduce, include_self=True),
+                lambda x, i, y: x.scatter_reduce(dim, i, y, reduce, include_self=True),
+                handwritten_launches=1 + int(mean),
+                generated_launches=1 + int(mean),
+                replay_launches=int(mean),
+                preprocess=("_copy_kernel",),
+                postprocess=(
+                    ("_copy_kernel",)
+                    if x.dtype in (torch.float16, torch.bfloat16)
+                    else ()
+                ),
+            )
+        reduce = "prod"
+        include = True
+        dim = 1
+        if op == "scatter_reduce_scalar":
+            x = rand(1).reshape(())
+            index = torch.zeros((), dtype=torch.int64)
+            src = rand(1).reshape(())
+            dim = 0
+        else:
+            rows = 9 if tail else 128
+            n, k = (37, 29) if tail else (64, 64)
+            if op == "scatter_reduce_row":
+                reduce = "sum"
+                n, k = (193, 129) if tail else (512, 512)
+            if op == "scatter_reduce_row_mean":
+                reduce = "mean"
+                n, k = (99, 67) if tail else (256, 128)
+                include = False
+            x = rand(rows, n)
+            src = rand(rows, k)
+            # Repeated updates and untouched destinations. Include unary
+            # and multiple zero factors in the product comparison.
+            index = torch.arange(k).remainder(k // 2).repeat(rows, 1)
+            if reduce == "prod":
+                x[:, 0] = 0
+                src[:, 1:3] = 0
+                src[:, k // 2 + 2] = 0
+        return autograd_case(
+            dict(x=x, index=index, src=src),
+            ("x", "src"),
+            lambda x, i, y: fn(x, dim, i, y, reduce, include_self=include),
+            lambda x, i, y: x.scatter_reduce(dim, i, y, reduce, include_self=include),
+            handwritten_launches=2 if reduce == "prod" else 1,
+        )
     if op == "scatter_add":
         mod = import_module("flag_gems.ops.scatter_add")
         rows, n, k = (7, 129, 193) if tail else (64, 256, 512)

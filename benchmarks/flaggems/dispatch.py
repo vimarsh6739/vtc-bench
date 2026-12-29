@@ -37,6 +37,21 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if not generated and row["op"] in (
+        "scatter_reduce_mean_2d",
+        "scatter_reduce_mean_nd",
+    ):
+        # The frozen forward divides the sum by its count with ATen.
+        if forward != [primal] or derivatives != ["reduce_stats", "reduce_src"]:
+            raise RuntimeError(f"Wrong mean scatter sequence {forward}, {derivatives}")
+        return
+    if not generated and row["op"] in (
+        "scatter_reduce_scalar",
+        "scatter_reduce_gather",
+        "scatter_reduce_prod_scan",
+    ):
+        if derivatives != ["reduce_stats", "reduce_src"]:
+            raise RuntimeError(f"Wrong scatter reduction sequence {derivatives}")
     if row["op"] == "scatter_set" and not generated:
         if derivatives != ["_copy_kernel", "gather_kernel", "gather_kernel"]:
             raise RuntimeError(f"Wrong scatter overwrite sequence {derivatives}")

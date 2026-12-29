@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 462 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 356 one-to-one backward comparisons
-are the primary group. 117 comparisons include more than one backward
+The current checkpoint contains 471 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 360 one-to-one backward comparisons
+are the primary group. 122 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 448 distinct differentiated
-definitions. These include 446 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 456 distinct differentiated
+definitions. These include 454 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 448 | Actual differentiated source exercised against FP64 |
-| comparator | 293 | Handwritten side of a validated comparison |
-| blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 102 | Review queue of potential additional pairs |
-| separate | 22,407 | Other roles or blockers documented per definition |
+| validated | 456 | Actual differentiated source exercised against FP64 |
+| comparator | 297 | Handwritten side of a validated comparison |
+| blocked | 19 | Reproduced a limitation on the actual primal |
+| candidate | 89 | Review queue of potential additional pairs |
+| separate | 22,404 | Other roles or blockers documented per definition |
 
-The provisional worklist of 565 includes 448 validated definitions and
-15 [reproduced blockers](blockers.csv). Of the
-102 leads, 32 look like direct pairs, 57 need launch accounting, 13
+The provisional worklist of 564 includes 456 validated definitions and
+19 [reproduced blockers](blockers.csv). Of the
+89 leads, 32 look like direct pairs, 44 need launch accounting, 13
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1949,4 +1949,64 @@ transcendentals. Keep the failures visible when requesting these dtypes.
 ```sh
 python run-benchmark.py flaggems --op logsumexp_wide --dtype fp16 --check-only
 python run-benchmark.py flaggems --op logsumexp logsumexp_wide logsumexp_multi --dtype bf16 --check-only
+```
+
+## Scatter reductions
+
+Eight primal definitions, nine comparisons. These use the explicit
+`scatter_reduce_vtc` entry and the distinct `scatter_reduce_prod_scan_vtc`.
+Unsupported dispatches raise an exception. The original registration
+continues to expose the entire unmodified handwritten backward API.
+All nine cases passed FP32, FP16 and BF16 tail checks and dense FP32.
+
+* The scalar case measures product. Scalar sum and mean are also tested.
+  An included maximum or minimum tie is represented in the primal as
+  the midpoint of the two equal values. For **excluded** self in scalar
+  extrema, ATen and the frozen implementation count the excluded base
+  in ties. With x = src = 1.5, index 0, include_self=False and a unit
+  seed, double autograd returns (0, 0.5). The function is simply the
+  source. Differencing at ±1e-5 yields source slope 1.00000000000655.
+  Excluded scalar extrema are explicitly unsupported.
+* Short-row gather products, atomic row sums and atomic row means use
+  the original forward, with and without the base. Their tests include
+  omitted activities, untouched columns, retained backward, and zero
+  factors. For fused atomic rows the generated launch uses one warp.
+  The two primal barriers appear in TTIR. The reverse has **no barrier**
+  between accumulation into the shadow and the indirect read of that
+  shadow. Four warps in the standalone probe gave 12,608 wrong source
+  derivatives out of 32,768 on one run. The exact number varies. One
+  warp passed ten seeds. This is a synchronization correctness issue for
+  central compiler work. The forward retains its original configuration.
+* Generic 2D and higher-rank sum and mean entries cover include_self=True
+  on ranks 1 through 5. For mean the frozen host divides by the count and
+  selects the result wherever the count is positive. Every count is at
+  least one in this specialization. Use the existing FlagGems division,
+  replay the primal to reconstruct counts and run both generated VJPs.
+  The generic excluded-base host blend and higher-rank repacking remain
+  outside these comparisons. The mask, claim and lock variants need
+  separate work. 913 full backward tests passed before adding the scan.
+* The explicit inclusive product scan is the in-accumulator path, which
+  can be invoked separately on CUDA. It never replaces the product CAS
+  entry. Its six additional tests check active inputs independently,
+  zeros and a second partially populated tile. An FP32 accumulator holds
+  the true initial base. Its shadow starts with the cotangent.
+* The 2D and ND compare-and-swap products fail reverse compilation on
+  the active floating pointer cast to an integer pointer. Both generic
+  atomic extrema fail on the non-additive atomic update and bitcasts
+  (also relevant to fused atomic rows). Four separate definitions are
+  recorded in [blockers.csv](blockers.csv). The standalone probe uses
+  distinct destinations, so no tie or racing writer is needed.
+
+```sh
+python run-benchmark.py flaggems --op scatter_reduce_scalar scatter_reduce_gather scatter_reduce_prod_scan --check-only
+python run-benchmark.py flaggems --op scatter_reduce_row scatter_reduce_row_mean --check-only
+python run-benchmark.py flaggems --op scatter_reduce_sum_2d scatter_reduce_sum_nd --check-only
+python run-benchmark.py flaggems --op scatter_reduce_mean_2d scatter_reduce_mean_nd --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_scatter_reduce_backward.py)
+python benchmarks/flaggems/scatter_probe.py --warps 1
+# Expected failures on the pinned compiler
+python benchmarks/flaggems/scatter_probe.py --warps 4
+python benchmarks/flaggems/atomic_probe.py prod
+python benchmarks/flaggems/atomic_probe.py amax
+python benchmarks/flaggems/atomic_probe.py amin
 ```
