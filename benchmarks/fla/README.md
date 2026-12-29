@@ -50,6 +50,12 @@ sequential processes on the same GPU.
 The runner disables optional backend dispatch and checks for non-finite
 outputs and gradients during warmup. Use FLA's tests for numerical correctness.
 
+## Single backward kernels
+
+The [dev29 measurements](reverse-dev29.md) compare five launches across
+four FLA definitions with the pinned handwritten reference. They show how
+launch settings, guarded stores and saved outputs affect kernel time.
+
 ## Cross-entropy and GRPO backward kernels
 
 Run one case at a time on an idle NVIDIA GPU. CE uses 1,024 rows of
@@ -66,7 +72,7 @@ For CE, `--combined` withholds the existing log-sum-exp (LSE) from the
 VTC backward. The default declares `saved_output_args=("lse",)` and
 passes `vtc.Const(lse)` when the forward LSE is available. The FLA
 reference always receives its LSE. With the
-[pinned VTC dev28](https://github.com/EnzymeAD/vtc/commit/34470fd534e21662c43c092712b6fc451ecd4992),
+[pinned VTC dev29](https://github.com/EnzymeAD/vtc/commit/80a360a1c07281b327948e0cc6f8e86e6c14a621),
 combined reverse uses two row reductions. The saved LSE replaces the
 maximum and leaves one reduction. The CE forward and saved state
 stay unchanged.
