@@ -62,6 +62,27 @@ arms have one Triton kernel in that phase. Timings exclude Python and
 other host overhead. The runner checks the event order and the final
 replayed values.
 
+### Comparing repeated runs
+
+Give each timed invocation a fresh output directory. Group directories
+from the same revision and compiler under one name. For example, after
+two runs each in the baseline and candidate checkouts, use
+
+```sh
+python benchmarks/nemo/summarize.py --series baseline results/b1 results/b2 \
+    --series candidate results/c1 results/c2 > comparisons.csv
+```
+
+The CSV reports the median of paired VTC / NeMo ratios. The two time
+columns are separate medians in microseconds. Standard error output
+summarizes kernel and phase ratios separately. The script rejects
+failed comparisons, dirty checkouts, different case sets or inputs,
+different devices and changed measurement settings. Within a series,
+Triton binaries and launch parameters must also match. Across series,
+the compiler and the VTC caller can change. A change in source paths
+may also affect CUBIN debug information. Keep the raw JSON for the
+exact launch, environment, error and timing records.
+
 ### Larger RNN-T grids
 
 The log probability and KL comparisons each have `large-bf16` and
