@@ -49,4 +49,9 @@ def make_case(op, config, dtype, seed):
             lambda off, x, b: x + b.repeat_interleave(off.diff(), dim=0),
         )
 
+    if "concat" in op or "split" in op:
+        from packing import packing
+
+        return packing(op, config, rand, Case)
+
     raise KeyError(op)
