@@ -308,8 +308,27 @@ the FBGEMM environment and one process per test.
 )
 ```
 
-The [tracker](TRACKING.md#upstream-checks) lists the remaining large-input
-and hardware coverage gaps. The
+We also ran the exact position and BMM storage test sources at the
+reference pin against the fork. Copying only the two original test
+files outside both checkouts keeps the fork first on the import path.
+
+```sh
+(
+  cd generative-recommenders-vtc
+  export CUDA_HOME=/usr/local/cuda-12.9
+  helper=../benchmarks/generative-recommenders/repros/managed.py
+  tests=../generative-recommenders-ref/generative_recommenders/ops/tests
+  original=$(mktemp -d)
+  cp "$tests/position_test.py" "$tests/jagged_tensors_test.py" "$original/"
+  python "$helper" --pytest -x -v -s --import-mode=importlib \
+    "$original/position_test.py::PositionEmbeddingsTest::test_add_timestamp_positional_embeddings_triton_large_tensor"
+  python "$helper" --pytest -x -v -s --import-mode=importlib \
+    "$original/jagged_tensors_test.py::JaggedTensorsTest::test_jagged_dense_bmm_broadcast_add_triton_large_tensor"
+)
+```
+
+The [tracker](TRACKING.md#upstream-checks) lists the remaining
+hardware and numerical coverage gaps. The
 [HSTU projection investigation](TRACKING.md#fused-normalization-gating-and-dropout)
 includes the separately run, failing upstream assertion, all 96 input
 combinations and the independent gradient comparison.

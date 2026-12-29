@@ -92,7 +92,13 @@ done
 ### Upstream checks
 
 All commands and environment details are in the [runner guide](README.md#upstream-tests).
-Counts below are test methods unless a row names individual examples.
+Across the reported upstream groups, 92 distinct test cases passed,
+five skipped for explicit dependencies or hardware and one failed.
+Repeated runs of the same test count once. The 65 fork regressions are
+separate. Counts below are collected test cases unless a row names
+individual examples. For position and jagged BMM we also reran the
+unchanged large test files from the reference against the fork. Both
+passed with [managed memory](README.md#storage-tests-above-device-capacity).
 
 | Group | Outcome on dev33 |
 |---|---|
@@ -103,7 +109,7 @@ Counts below are test methods unless a row names individual examples.
 | AOT packaging | One passed, covering all AOT wrapper modules |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
 | [Dynamic STU, HSTU Ultra and DLRM-HSTU](README.md#complete-module-tests) | Two dynamic STU methods passed across 28 examples. Five HSTU Ultra methods passed, including the full-layer training comparison. Three DLRM-HSTU tests passed with TorchRec. |
-| Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory and are being checked with [managed memory](README.md#storage-tests-above-device-capacity). Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
+| Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. Two more 64-sequence storage tests passed with [managed memory](README.md#storage-tests-above-device-capacity), four examples per test. Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
 | Composed preprocessing and attention | 150 examples passed, including all four combinations of recomputing UVQK and the normalized input |
 | HSTU output projection | The 1.5-million-row storage test passed with 41.51 GiB peak allocation. [One failing method](#fused-normalization-gating-and-dropout). Eight of 96 flag combinations missed the BF16 forward assertion. All six gradients per failing case passed separate FP64 checks. |
 
@@ -526,7 +532,9 @@ shape, then applies the same `torch.testing.assert_close` to consecutive
 32,768-row slices in the original argument order with identical thresholds.
 The randomized and large tests both pass. The upstream storage test only
 compares two calls to the same Triton implementation and skips its second
-backward.
+backward. We also ran the original file byte-for-byte from the reference
+pin against the fork with [managed memory](README.md#storage-tests-above-device-capacity).
+It passed with 53.04 GiB peak allocation.
 
 A separate check used the full 2,181,038,080-element input with
 nonuniform BF16 seeds and FP32 tables. The reference used FP64 autograd
@@ -809,6 +817,9 @@ fit, but comparing the whole result at once exhausted memory in
 `torch.isclose`. The fork compares every output and jagged-gradient
 row in blocks of 32,768 at the original tolerances. It also releases
 each graph or output after its final use. The upstream method passed.
+The unchanged test file from the pin also passed against the fork with
+[managed memory](README.md#storage-tests-above-device-capacity) and
+49.65 GiB peak allocation.
 
 The independent check runs the full grid with 130 random lengths,
 2,153,430 rows, transposed weights, bias and a random cotangent scaled
@@ -922,8 +933,14 @@ and the wide key tile.
 sequences and four heads, with comparison disabled. At that size the
 BF16 Q, K, V, output and seed alone need more than 10 GiB. Widening
 Q/K/V and their three shadows in the current caller needs more than
-24 GiB in addition. We used one sequence and one head with the same
-32,768 history tokens, 32 targets, width 128 and BF16 inputs. An
+24 GiB in addition. Both full upstream methods passed using
+[managed memory](README.md#storage-tests-above-device-capacity), with
+peak allocations of 42.03 GiB. Each covered all four combinations of
+multiple targets and windowing. These exercise the full forward and
+backward without a numerical oracle.
+
+For numerical validation we used one sequence and one head with the
+same 32,768 history tokens, 32 targets, width 128 and BF16 inputs. An
 independent FP64 oracle processes 256 queries at a time against all
 32,800 keys and values, accumulating gradients with PyTorch autograd.
 Every output and gradient element was included. The largest relative L2
