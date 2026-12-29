@@ -35,8 +35,11 @@ and 21 FP16 pairs passed with deterministic configuration selection.
 We isolated a long CUDA 12.9 assembler stall in the narrow gated scan.
 Promoting the already rounded dot operands during replay allowed the
 standalone FP16 check to finish. All four small controls in the
-[standalone reproducer](scan_assembler.py) pass against FP64. Full
-autotuning checks on both gated precisions are underway.
+[standalone reproducer](scan_assembler.py) pass against FP64. Both
+scan configurations passed with normal autotuning in FP16 and BF16.
+On the gated path the worst relative L2 was 0.000223 for FP16 and
+0.00175 for BF16. The six wrapper tests also exercise the BMM VJP,
+packed sequences and deterministic reduction.
 
 Both arms passed the 35 upstream determinism tests and the three
 generation tests. The SISO and MIMO module tests passed on both
@@ -297,10 +300,10 @@ candidate still had 2,177 divisions in its PTX and spent eight minutes
 in ptxas before interruption.
 
 Keeping the pre-gate result in FP32 also left the code expansion
-intact. The candidate keeps the original saved tensor types and the entire
+intact. The fork keeps the original saved tensor types and the entire
 autotune search. No pruning hook or assembler override was added.
 
-The proposed caller workaround
+The [caller workaround](https://github.com/vimarsh6739/mamba/commit/1dbbfabd9)
 affects only the generated replay of gated FP16 and BF16 scans.
 It promotes the operands of both dot products to
 IEEE FP32 **after** all original casts, including the rounded scaled
