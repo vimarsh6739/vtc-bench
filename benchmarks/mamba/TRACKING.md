@@ -205,6 +205,13 @@ are counted once. These are mappings, not additional training targets.
   to 3.53e−5. Both gate placements and grouped normalization now
   check exact repeated derivatives. The upstream file passes 40
   tests and skips 24 on this device.
+- **Chunk-state mixed precision** uses [indexed loads](https://github.com/vimarsh6739/mamba/commit/f7e617ec4)
+  to keep FP32 accumulators for BF16 inputs. In deterministic mode B
+  is repeated across feature tiles and heads in a group, x across
+  state tiles, and the scalar sequences across all output tiles.
+  There is no extra history. The cost is temporary input and gradient
+  memory for the maximum tile count in the existing autotune space.
+  FP64 checks cover an 80×80 state, a partial chunk and exact repeats.
 
 ## Compiler observations
 
