@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 544 FP32, 12 FP16, 2 BF16 and 11 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 420 one-to-one backward comparisons
-are the primary group. 147 comparisons include more than one backward
+The current checkpoint contains 550 FP32, 12 FP16, 2 BF16 and 14 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 426 one-to-one backward comparisons
+are the primary group. 150 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 531 distinct differentiated
-definitions. These include 529 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 534 distinct differentiated
+definitions. These include 532 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 531 | Actual differentiated source exercised against FP64 |
-| comparator | 329 | Handwritten side of a validated comparison |
+| validated | 534 | Actual differentiated source exercised against FP64 |
+| comparator | 336 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 41 | Review queue of potential additional pairs |
-| separate | 22,340 | Other roles or blockers documented per definition |
+| candidate | 39 | Review queue of potential additional pairs |
+| separate | 22,332 | Other roles or blockers documented per definition |
 
-The provisional worklist of 596 includes 531 validated definitions and
+The provisional worklist of 597 includes 534 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-41 leads, 2 look like direct pairs, 39 need launch accounting, 0
+39 leads, 2 look like direct pairs, 37 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2558,4 +2558,50 @@ python benchmarks/flaggems/spmask_probe.py dynamic
 python benchmarks/flaggems/early_return_probe.py mask
 python benchmarks/flaggems/early_return_probe.py saved
 python benchmarks/flaggems/early_return_probe.py combined
+```
+
+## Sparse log-softmax
+
+Three differentiated kernels cover contiguous vectors, middle-axis
+payloads and pooled coordinates. Nine cases include both FP32 and FP64,
+short butterflies, longer ordered loops, sparse rank nine and segmented
+groups with unequal lengths. Six are direct single-launch comparisons.
+The pooled reference performs a sum and a separate write. The runner
+starts with aligned cotangents on both sides and checks the grouping
+permutation. Both profiles passed. The full forward and backward-data
+files reported 601 passes, including mismatched sparse supports.
+
+The autograd node retains only the original log probabilities. Within
+each group these equal the original logits minus one scalar. Since the
+function is invariant to a constant shift, its Jacobian at the saved
+point is the same. Use this buffer as the VTC input in combined reverse.
+Using it *also* as a saved output would violate the storage-disjointness
+requirement. The maximum is a passive stabilizer. The separate standalone
+backward-data function accepts arbitrary supplied output values and
+retains its own contract. The autograd path has no handwritten fallback.
+
+* The frozen support join covers only the first 1,024 values per COO
+  entry. On a `(3,513)` payload the error against dense autograd peaks
+  at 3.70. The tiled join gives 2.38e-7 on the same input. The frozen
+  128-lane butterfly attempts a 64-lane reshape for lengths 65 through
+  128. The fork adds the missing first pairwise stage. The probe tests
+  length 65 and the public tests also include both endpoints.
+* Dev32 lacks reverse rules for external `__nv_expf`, `__nv_exp` and
+  `tt.split`. Standalone probes exercise the failures. Use `tl.exp` in
+  reverse, keep libdevice in the public forward and express each butterfly
+  stage as a reduction of exactly two values in the original pairing.
+  Bound serial loops by the dense reduction length or the smaller of
+  the coalesced row count and the sparse extent. Large sparse bounds can
+  still inflate scratch allocation. Inspect the reverse loop schedule.
+
+```sh
+python run-benchmark.py flaggems --op sparse_log_wide sparse_log_wide_double sparse_log_wide_outer sparse_log_dense sparse_log_dense_double sparse_log_ordered sparse_log_pool sparse_log_pool_double sparse_log_pool_rank9 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test__sparse_log_softmax{,_backward_data}.py)
+python benchmarks/flaggems/sparse_log_probe.py ref
+python benchmarks/flaggems/sparse_log_probe.py vtc
+python benchmarks/flaggems/exp_probe.py intrinsic
+python benchmarks/flaggems/exp_probe.py intrinsic --double
+python benchmarks/flaggems/exp_probe.py external
+python benchmarks/flaggems/exp_probe.py external --double
+python benchmarks/flaggems/reduction_probes.py split
 ```

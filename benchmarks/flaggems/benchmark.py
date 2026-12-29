@@ -27,6 +27,9 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "sparse_log_pool_double",
+    "sparse_log_dense_double",
+    "sparse_log_wide_double",
     "sparse_softmax_payload_double",
     "sparse_softmax_dense_double",
     "psi_double",
@@ -50,6 +53,12 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "sparse_log_pool_rank9",
+    "sparse_log_pool",
+    "sparse_log_ordered",
+    "sparse_log_dense",
+    "sparse_log_wide_outer",
+    "sparse_log_wide",
     "sparse_softmax_payload",
     "sparse_softmax_scatter",
     "sparse_softmax_singletons",

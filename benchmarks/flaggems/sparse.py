@@ -7,6 +7,15 @@ else:
 
 
 OPS = (
+    "sparse_log_wide",
+    "sparse_log_wide_double",
+    "sparse_log_wide_outer",
+    "sparse_log_dense",
+    "sparse_log_dense_double",
+    "sparse_log_ordered",
+    "sparse_log_pool",
+    "sparse_log_pool_double",
+    "sparse_log_pool_rank9",
     "sparse_softmax_singletons",
     "sparse_softmax_scatter",
     "sparse_softmax_payload",
@@ -24,6 +33,9 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
     import triton
+
+    if op.startswith("sparse_log_"):
+        return _log_softmax_case(op, config, rand, generated)
 
     if op in ("sparse_softmax_dense", "sparse_softmax_dense_double"):
         m = import_module("flag_gems.ops._sparse_softmax")
@@ -241,3 +253,148 @@ def make(op, config, rand, generated):
     return Case(
         dict(values=values, idx=idx, keys=keys), ("values",), lookup, reference, reverse
     )
+
+
+def _log_softmax_case(op, config, rand, generated):
+    """Isolate values after the join. All seeds are already on the output support."""
+    from importlib import import_module
+    import torch
+    import triton
+
+    m = import_module("flag_gems.ops._sparse_log_softmax")
+    tail = config == "tail"
+    which = op.removeprefix("sparse_log_").removesuffix("_double")
+    if which.startswith("pool"):
+        rank = 9 if which == "pool_rank9" else 2
+        lengths = (3, 1, 13, 5, 11, 2, 17, 7) if tail else (16,) * 16
+        width = 69 if tail else 64
+        n = sum(lengths)
+        start = torch.tensor([0, *lengths]).cumsum(0)
+        # Sorting coalesced (row, column) pairs by the kept column
+        # gives this permutation into consecutive normalization groups.
+        coords = [
+            (i, j) for i in range(max(lengths)) for j, L in enumerate(lengths) if i < L
+        ]
+        order = torch.tensor(sorted(range(n), key=lambda i: coords[i][1]))
+        values = rand(n, width)
+        f64 = values.dtype == torch.float64
+        size = (max(lengths), len(lengths)) + (1,) * (rank - 2) + (width,)
+        block = m._BLOCK_D
+        grid = (len(lengths), triton.cdiv(width, block))
+
+        def grouped(values, start, order):
+            out = torch.empty_like(values)
+            m._group_lse[grid](
+                values, out, start, order, width, f64, False, BLOCK_D=block
+            )
+            return out
+
+        def reference(values, start, order):
+            rows = [x.log_softmax(0) for x in values[order].split(lengths)]
+            return torch.cat(rows)[order.argsort()]
+
+        def group_grad(xs, ys, dy):
+            values, start, order = xs
+            if generated:
+                return (
+                    m._value_vjp(ys[0], dy[0], 0, rank, size, (width,), (start, order)),
+                )
+            dx = torch.empty_like(values)
+            acc = values.new_empty(len(lengths) * width)
+            if rank == 9:
+                m._bwd_gseq[grid](dy[0], start, order, acc, width, f64, BLOCK_D=block)
+                m._bwd_gwrite[grid](
+                    dy[0], ys[0], start, order, acc, dx, width, f64, BLOCK_D=block
+                )
+            else:
+                m._bwd_fast_gseq[grid](
+                    dy[0],
+                    start,
+                    order,
+                    acc,
+                    width,
+                    ROWS=1,
+                    F64=f64,
+                    BLOCK_ROWS=1,
+                    BLOCK_D=block,
+                )
+                m._bwd_fast_gwrite[grid](
+                    dy[0], ys[0], start, order, acc, dx, width, F64=f64, BLOCK_D=block
+                )
+            return (dx,)
+
+        return Case(
+            dict(values=values, start=start, order=order),
+            ("values",),
+            grouped,
+            reference,
+            group_grad,
+            handwritten_launches=2,
+        )
+
+    outer = 1 if which == "wide" else (3 if tail else 4)
+    inner = 1 if which.startswith("wide") else (7 if tail else 8)
+    red = (53 if tail else 256) if inner == 1 else (31 if tail else 64)
+    if which == "ordered":
+        red = 137 if tail else 256
+    oi = outer * inner
+    n = 19 if tail else 32
+    rank = 9 if which == "ordered" else 1
+    dense = (outer, red, inner)
+    size = (n,) + (1,) * (rank - 1) + dense
+    values = rand(n, outer * red * inner)
+    f64 = values.dtype == torch.float64
+    n2 = triton.next_power_of_2(red)
+
+    def forward(values):
+        out = torch.empty_like(values)
+        if inner == 1:
+            m._lse_wide[(n, outer)](values, out, red, n2, outer, f64, False)
+        else:
+            block = 32 if red > 64 else 64 if red > 32 else m._BLOCK_CI
+            m._lse_dense[(n, triton.cdiv(oi, block))](
+                values,
+                out,
+                red,
+                inner,
+                oi,
+                f64,
+                False,
+                NP2R=n2,
+                SMALL=red <= 128,
+                BLOCK_CI=block,
+            )
+        return out
+
+    def ref(values):
+        return values.reshape(n, *dense).log_softmax(2).reshape_as(values)
+
+    def backward(xs, ys, dy):
+        if generated:
+            return (m._value_vjp(ys[0], dy[0], rank + 1, rank, size, dense, None),)
+        dx = torch.empty_like(ys[0])
+        if rank == 9:
+            m._bwd_dense[(n, triton.cdiv(oi, m._BLOCK_CI))](
+                dy[0], ys[0], dx, red, inner, oi, f64, BLOCK_CI=m._BLOCK_CI
+            )
+        elif oi == 1:
+            m._bwd_contiguous_long[(n,)](dy[0], ys[0], dx, red, BLOCK=n2)
+        else:
+            block = min(m._BLOCK_CI, triton.next_power_of_2(oi))
+            rows = triton.next_power_of_2(min(m._BLOCK_CI // block, n))
+            m._bwd_fast_dense[(triton.cdiv(n, rows), triton.cdiv(oi, block))](
+                dy[0],
+                ys[0],
+                dx,
+                red,
+                inner,
+                oi,
+                n,
+                F64=f64,
+                BLOCK_ROWS=rows,
+                BLOCK_CI=block,
+                CHUNK=8,
+            )
+        return (dx,)
+
+    return Case(dict(values=values), ("values",), forward, ref, backward)
