@@ -39,13 +39,42 @@ are identified under [gating and dropout](#fused-normalization-gating-and-dropou
 
 ## Validation progress
 
-The published runner has 34 definitions at this pin. The two attention
-definitions below are tested in the integration checkout while the
-upstream property tests run. Commands involving the attention port on the
-reference already work. VTC attention commands need the upcoming pin.
-All 121 paired FP32 configurations locally passed three replays of each
-backward and each step per arm. These checks include no timings. To
-repeat them after pinning, use `--op all --config all --check-replays`.
+The published runner has 34 definitions at this pin. Both attention
+definitions are tested in the integration checkout while their upstream
+property tests run. Commands with the reference port already work.
+VTC attention commands need the upcoming pin.
+
+The 128 configurations comprise 51 single-backward cases, two more
+on the dormant grid, 64 multi-launch cases, four surrogate cases and
+seven supplementary checks. The reference has 305 requested input
+gradient tensors. The supplementary checks add 12 on the VTC side.
+With seed 42 all 317 VTC gradients passed at all three precisions.
+The 121 paired cases also check three replays per backward and step
+in each checkout. All 128 FP32 cases passed again with seed 137.
+The fork regression suite had 64 passes. On the development checkout
+the largest VTC gradient relative L2 errors were 4.42e-7 in FP32,
+0.00244 in BF16 and 0.000305 in FP16.
+
+| Input dtype | Reference pass | VTC pass | VTC gradients passing | What failed |
+|---|---:|---:|---:|---|
+| FP32 | 128/128 | 128/128 | 317/317 | None |
+| BF16 | 120/128 | 124/128 | 317/317 | Four reference table reductions and four passive code checks on each side |
+| FP16 | 121/128 | 125/128 | 317/317 | Four reference table reductions and three passive code checks on each side |
+
+These are strict pass counts. Each [table reduction](#position-embeddings)
+case misses both FP32 table gradients in the reference. The other
+differences concern [E4M3FN bytes](#fp8-side-outputs-and-training-precision)
+after FP32 scaling. The lower-precision commands each return status 1.
+Every failure keeps the input layout, launch metadata, stage and error
+in the JSON. No failed configuration is timed.
+
+```sh
+python run-benchmark.py generative-recommenders --op all --config all --seed 137 --check-only
+for dtype in float32 bfloat16 float16; do
+  python run-benchmark.py generative-recommenders --op all --config all --check-replays \
+    --dtype "$dtype" --output "results/generative-recommenders/check-$dtype.json"
+done
+```
 
 ## Compiler follow-up
 
@@ -81,13 +110,13 @@ when interpreting correctness failures.
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs, 16 fixed upstream calls and 121 STU examples passed locally. Broader tests running before pin. | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs and partial wave passed locally. Awaiting 22. | Persistent grid with no host launch in this checkout. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs in 3 dtypes, 16 fixed upstream calls, 121 STU and 200 TMA training examples passed. Further tests running. | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs in 3 dtypes and partial-wave regression passed. Awaiting 22. | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
 | 37 | [`_helion_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2626) | `helion-dropout` | 38 + 39 | tested ([`fb7298f`](https://github.com/vimarsh6739/generative-recommenders/commit/fb7298f7471dcc9972cd006db01278cea41c127a), dev33 [`f8e2597`](https://github.com/vimarsh6739/generative-recommenders/commit/f8e25973e5ae772c3e63c6e9c906dbecdf7e8861)) | Checked-in Triton generated by Helion. |
-| 41 | [`jagged_dense_bmm_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L370) | `jagged-bmm` | 41 + 42 or 43 | tested ([`d99a089`](https://github.com/vimarsh6739/generative-recommenders/commit/d99a08981c6102e5774772a20f93940dfda42dcc)) | With or without bias. Some backward paths also reduce split-K partials. |
+| 41 | [`jagged_dense_bmm_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L370) | `jagged-bmm` | 41 + 42 or 43 | tested ([`d99a089`](https://github.com/vimarsh6739/generative-recommenders/commit/d99a08981c6102e5774772a20f93940dfda42dcc)) | With or without bias. The split-K variant reduces partials with FP32 atomics. |
 | 44 | [`jagged_dense_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L875) | `broadcast-add` | 45 + identity | tested ([`94d3e65`](https://github.com/vimarsh6739/generative-recommenders/commit/94d3e6504ee653cb45bfd4da50379e01c20b36be)) | Broadcast with per-segment reductions. |
 | 47 | [`concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1540) | `concat` | 50 | tested ([`5671cb8`](https://github.com/vimarsh6739/generative-recommenders/commit/5671cb8a13bc920a64125b1f3d33a85d8887d987)) | Single row, optional dense side or replace. |
 | 48 | [`concat_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1578) | `concat-prefix` | 51 | tested ([`feddf0a`](https://github.com/vimarsh6739/generative-recommenders/commit/feddf0a14b3a7311b74a8c900b7b66ca02149d6c)) | Move a prefix from B to the front. |
@@ -126,7 +155,7 @@ when interpreting correctness failures.
 | 39 | [`_helion_ln_mul_dropout_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2960) | 38 partial reduction | Measured with 38. |
 | 40 | [`_copy_u_grad_and_column_sum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_preprocess_bwd.py#L27) | CUDA preprocessing backward copies dU and partially reduces projection bias | CUDA forward outside the Triton comparison. |
 | 42 | [`_jagged_jagged_bmm_reduce_sum`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L493) | 41 dense + bias | Measured with the jagged gradient in 41. |
-| 43 | [`_jagged_jagged_bmm_reduce_sum_splitk`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L642) | 41 alternative split-K | Measured with the jagged gradient and final reduction in the split-K case. |
+| 43 | [`_jagged_jagged_bmm_reduce_sum_splitk`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L642) | 41 alternative split-K | Adds split-K partials atomically, measured with the jagged gradient and final copies. |
 | 45 | [`jagged_reduce_sum`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L928) | 44 dense gradient | Single reference launch in 44. The other gradient is an alias. |
 | 76 | [`_layer_norm_bwd_dx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L334) | 74 | Single reference launch in 74. |
 | 77 | [`_weighted_layer_norm_bwd_dx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L377) | 75 or 10 | Measured with 79 for 75 and 10. |
@@ -563,13 +592,15 @@ optional native forward dispatch remains. Direct low-level functions
 named for backward in the upstream performance tools remain available,
 but the training API always uses the generated VJP. The uniform no-bias
 and broadcast gradients share a 64 × 64 × 32 reverse schedule.
-The default BF16 and FP16 cases also passed. Their largest relative L2
+All five BF16 and FP16 cases passed. In the default configuration the largest relative L2
 errors were 0.00177 and 0.000223, respectively, in the bias gradient.
 The 20-example upstream method and four fork regressions passed, including
 transposed weights, strided seeds, an empty segment and zero K. The first
 paired broadcast case passed at maximum relative L2 1.44e-7 for VTC and
 1.87e-7 for the reference. All four remaining pairs passed. The largest error was in the split-K case,
-4.41e-7 for VTC and 2.33e-6 for the reference.
+about 4.42e-7 for VTC and 2.33e-6 for the reference. The split-K
+reference accumulates into FP32 buffers with atomics and copies the
+results to their destination dtypes. Both copies are included in timing.
 The default generated BMM uses 98,304 global scratch bytes per program
 at the current tile size. Removing temporary storage for input tiles is
 a potential compiler optimization. For the real kernel at a fixed tile
@@ -605,7 +636,9 @@ maximum relative L2 2.77e-7, including sorting, context, targets, full
 attention near the tail, TMA forward and value-only activity. The TMA case
 uses the original descriptor forward and replays with equivalent pointer
 loads for the derivative. All generated launches
-reported zero scratch. The upstream property tests are running.
+reported zero scratch. All ten paired cases for 22 and 23 also passed
+at both BF16 and FP16. The 200 upstream TMA training examples passed
+on dev33. Other upstream property tests are running.
 
 Twelve fixed upstream calls cover FP32 and BF16, both with and without
 TMA. At each combination they check forward and backward against PyTorch,
