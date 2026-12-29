@@ -24,7 +24,7 @@ are included below.
 | layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1c5cbc1) | Residual, dropout, parallel branch, affine reduction and optional recomputation |
 | bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/60dec38df) | One invocation per active factor with optional accumulated residual |
 | state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/5a42a0aa9) | Recurrent scan, two outputs, block reduction and optional state conversion |
-| chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | Pending | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
+| chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/2c1e86653) | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
 | chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | Pending | Separate x and B kernels and an alternative stable decay reduction |
 | chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | Pending | Multiple kernels for one scan. CB is a separate BMM primal |
 | angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | Pending | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
@@ -127,6 +127,16 @@ are counted once. These are mappings, not additional training targets.
   `state_passing` interface and forward arithmetic are unchanged.
   Both final and shifted outputs receive seeds. FP64 checks cover no
   initial state, nonzero initial state, and packed resets.
+- **Chunk cumsum** returns both FP32 outputs. The benchmark supplies
+  nonuniform cotangents to both. Only the handwritten worker runs a
+  separate reverse prefix sum, included in full GPU time. Compare
+  `gpu_step` here. The SSD helper also accepts pre-scanned seeds. For
+  that entry a constexpr switch stops the same primal just before
+  `tl.cumsum`. Deterministic mode expands the small per-head parameters
+  across chunks and reduces their independent gradients in fixed order.
+  `strong_zero=True` prevents a masked `0 * exp(100)` from producing
+  NaN in softplus reverse. Tests cover exact clamp endpoints, the linear
+  branch, both seed conventions and destination padding.
 
 ## Compiler observations
 

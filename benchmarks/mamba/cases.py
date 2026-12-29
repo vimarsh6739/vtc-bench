@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "chunk-cumsum": ("default", "no-bias"),
     "state-passing": ("default", "no-init"),
     "bmm": ("default", "both"),
     "swiglu": ("default", "tail"),
@@ -154,5 +155,40 @@ def make_case(op, config, dtype, generated):
             return torch.stack(history, 1), current
 
         return Case(data, oracle, state_passing, ("_state_passing_bwd_kernel",))
+
+    if op == "chunk-cumsum":
+        from mamba_ssm.ops.triton import ssd_chunk_state as mod
+
+        c = 64
+        softplus = config != "no-bias"
+        limit = (0.125, 1.75)
+        data = {"dt": rand(2, 103, 5), "A": -torch.rand(5)}
+        if softplus:
+            data["dt_bias"] = torch.randn(5)
+
+        def oracle(dt, A, dt_bias=None):
+            if dt_bias is not None:
+                dt = dt + dt_bias
+            if softplus:
+                dt = F.softplus(dt)
+            steps = F.pad(dt.clamp(*limit).transpose(1, 2), (0, 25)).reshape(2, 5, 2, c)
+            return (steps * A[None, :, None, None]).cumsum(-1), steps
+
+        def forward(dt, A, dt_bias=None):
+            return mod._chunk_cumsum_fwd(dt, A, c, dt_bias, softplus, limit), ()
+
+        def backward(inputs, outputs, state, seeds):
+            prefix, steps = seeds
+            if generated:
+                launch = mod._chunk_cumsum_vjp
+            else:
+                # SSD's handwritten kernel receives the increment cotangent.
+                # The caller's reverse prefix pass belongs in full GPU time.
+                prefix = prefix.flip(-1).cumsum(-1).flip(-1)
+                launch = mod._chunk_cumsum_bwd
+            grads = launch(prefix, steps, **inputs, dt_softplus=softplus, dt_limit=limit)
+            return grads[: len(inputs)]
+
+        return Case(data, oracle, forward, ("_chunk_cumsum_bwd_kernel",), backward)
 
     raise ValueError(op)
