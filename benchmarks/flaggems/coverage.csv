@@ -1709,9 +1709,9 @@ ops/fmax.py:29:fmax_kernel,generic,entry,forward,selection,validated,observed,op
 ops/fmax.py:99:fmax_backward_kernel,generic,entry,backward,derivative,comparator,none,,fmax,
 ops/fmin.py:30:fmin_kernel,generic,entry,forward,selection,validated,observed,ops/fmin.py:80:_fmin_backward_kernel,fmin,
 ops/fmin.py:80:_fmin_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,fmin,
-ops/fmod.py:59:fmod_func,generic,pointwise,forward,multiple,candidate,unique,ops/fmod.py:137:fmod_other_grad,,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
+ops/fmod.py:59:fmod_func,generic,pointwise,forward,multiple,validated,observed,ops/fmod.py:137:fmod_other_grad,fmod,
 ops/fmod.py:77:fmod_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/fmod.py:176:backward|@ops/fmod.py:196:backward,,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
-ops/fmod.py:137:fmod_other_grad,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/fmod.py:137:fmod_other_grad,generic,pointwise,backward,derivative,comparator,none,,fmod,
 ops/fmod_.py:28:_div_rz,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/fmod_.py:43:fmod_tt,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fmod_.py:60:fmod_ts,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2948,10 +2948,10 @@ ops/relu.py:36:_relu_backward_func,generic,pointwise,backward,derivative,compara
 ops/relu6.py:28:relu6_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/relu6_.py:28:relu6_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/remainder.py:29:_remainder,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/remainder.py:49:rem_tt,generic,pointwise,forward,single,candidate,unique,ops/remainder.py:70:remainder_backward_kernel,,"Check launch, activities and independent math"
-ops/remainder.py:55:rem_ts,generic,pointwise,forward,single,candidate,unique,ops/remainder.py:70:remainder_backward_kernel,,"Check launch, activities and independent math"
-ops/remainder.py:61:rem_st,generic,pointwise,forward,single,candidate,unique,ops/remainder.py:70:remainder_backward_kernel,,"Check launch, activities and independent math"
-ops/remainder.py:70:remainder_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/remainder.py:49:rem_tt,generic,pointwise,forward,single,validated,observed,ops/remainder.py:70:remainder_backward_kernel,remainder,
+ops/remainder.py:55:rem_ts,generic,pointwise,forward,single,validated,observed,ops/remainder.py:70:remainder_backward_kernel,remainder_ts,
+ops/remainder.py:61:rem_st,generic,pointwise,forward,single,validated,observed,ops/remainder.py:70:remainder_backward_kernel,remainder_st,
+ops/remainder.py:70:remainder_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,remainder|remainder_st|remainder_ts,
 ops/renorm.py:31:renorm_kernel_norms,generic,entry,forward,stage,separate,unique,ops/renorm.py:120:renorm_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/renorm.py:77:renorm_kernel_scale,generic,entry,forward,stage,separate,unique,ops/renorm.py:120:renorm_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/renorm.py:120:renorm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3040,15 +3040,15 @@ ops/row_indices_copy.py:26:_row_indices_copy_kernel,generic,entry,forward,unpair
 ops/row_stack.py:39:row_stack_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/row_topk.py:29:_select_from_order_kernel,generic,entry,forward,host,separate,host,@ops/row_topk.py:266:_backward|@ops/row_topk.py:257:_scatter_backward,,Indices select scatter destinations in the host derivative.
 ops/row_topk.py:64:_packed_topk_tile,generic,entry,forward,host,separate,host,@ops/row_topk.py:266:_backward|@ops/row_topk.py:257:_scatter_backward,,Indices select scatter destinations in the host derivative.
-ops/rrelu.py:30:rrelu_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/rrelu.py:37:rrelu_with_noise_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/rrelu.py:30:rrelu_forward,generic,pointwise,forward,single,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_plain,
+ops/rrelu.py:37:rrelu_with_noise_forward,generic,pointwise,forward,single,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_draws,
 ops/rrelu_.py:35:rrelu_eval_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rrelu_.py:56:rrelu_train_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rrelu_with_noise.py:54:_rrelu_with_noise_train,generic,pointwise,forward,random,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_sampled,
 ops/rrelu_with_noise.py:70:_rrelu_with_noise_eval,generic,pointwise,forward,single,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_eval,
 ops/rrelu_with_noise.py:75:_rrelu_with_noise_train_group,generic,entry,forward,random,separate,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,,Replay the exact random state and masks
 ops/rrelu_with_noise.py:89:_rrelu_with_noise_train_kernel,generic,entry,forward,random,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_fused,
-ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,generic,entry,backward,derivative,comparator,none,,rrelu_eval|rrelu_fused|rrelu_sampled,
+ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,generic,entry,backward,derivative,comparator,none,,rrelu_draws|rrelu_eval|rrelu_fused|rrelu_plain|rrelu_sampled,
 ops/rrelu_with_noise_functional.py:36:rrelu_with_noise_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rsqrt.py:30:rsqrt_func,generic,pointwise,forward,independent,validated,observed,ops/rsqrt.py:36:rsqrt_backward_func,rsqrt,
 ops/rsqrt.py:36:rsqrt_backward_func,generic,pointwise,backward,derivative,comparator,none,,rsqrt,
@@ -3414,7 +3414,7 @@ ops/special_xlog1py.py:29:_xlog1py_compute,generic,helper,device,helper,separate
 ops/special_xlog1py.py:41:xlog1py_func,generic,pointwise,forward,host,separate,host,@ops/special_xlog1py.py:81:backward,,Check for an equivalent handwritten Triton comparator
 ops/special_xlog1py.py:47:xlog1py_tensor_scalar_func,generic,pointwise,forward,host,separate,host,@ops/special_xlog1py.py:81:backward,,Check for an equivalent handwritten Triton comparator
 ops/special_xlog1py.py:53:xlog1py_scalar_tensor_func,generic,pointwise,forward,host,separate,host,@ops/special_xlog1py.py:81:backward,,Check for an equivalent handwritten Triton comparator
-ops/special_xlogy.py:28:special_xlogy_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/special_xlogy.py:28:special_xlogy_func,generic,pointwise,forward,multiple,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,special_xlogy,
 ops/special_zeta.py:35:_zeta_compute,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_zeta.py:242:special_zeta_flat_kernel,generic,entry,forward,host,separate,host,@ops/special_zeta.py:534:backward,,The manual input gradient invokes zeta with a shifted order.
 ops/special_zeta.py:275:special_zeta_strided_kernel,generic,entry,forward,host,separate,host,@ops/special_zeta.py:534:backward,,The manual input gradient invokes zeta with a shifted order.
@@ -3820,10 +3820,10 @@ ops/weightnorm.py:171:weight_norm_bwd_kernel_first,generic,entry,backward,deriva
 ops/where.py:32:where_inner,generic,pointwise,forward,single,validated,observed,ops/where_backward.py:62:_where_bwd_kernel,where|where_self,
 ops/where_backward.py:62:_where_bwd_kernel,generic,entry,backward,derivative,comparator,none,,where|where_self,
 ops/xlogy.py:27:_xlogy_compute,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/xlogy.py:40:xlogy_func,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"
-ops/xlogy.py:46:xlogy_func_tensor_scalar,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"
-ops/xlogy.py:52:xlogy_func_scalar_tensor,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"
-ops/xlogy_backward.py:59:_xlogy_bwd_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/xlogy.py:40:xlogy_func,generic,pointwise,forward,single,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,xlogy,
+ops/xlogy.py:46:xlogy_func_tensor_scalar,generic,pointwise,forward,single,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,xlogy_ts,
+ops/xlogy.py:52:xlogy_func_scalar_tensor,generic,pointwise,forward,single,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,xlogy_st,
+ops/xlogy_backward.py:59:_xlogy_bwd_kernel,generic,entry,backward,derivative,comparator,none,,special_xlogy|xlogy|xlogy_st|xlogy_ts,
 ops/zeros.py:47:zeros_kernel,generic,entry,forward,discrete,comparator,host,@ops/zeros.py:116:backward,topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
 runtime/backend/_aipu/ops/cumsum.py:32:scan_part_sum_kernel,aipu,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch
 runtime/backend/_aipu/ops/cumsum.py:68:add_base_sum_kernel,aipu,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch

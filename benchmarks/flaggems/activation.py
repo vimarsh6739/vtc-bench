@@ -6,6 +6,8 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "rrelu_plain",
+    "rrelu_draws",
     "ndtri",
     "ndtri_strided",
     "special_erfinv",
@@ -365,6 +367,47 @@ def _rrelu(op, config, rand, generated):
     x = rand(n)
     x[::79] = 0
     low, high = 0.125, 0.375
+    if op in ("rrelu_plain", "rrelu_draws"):
+        mod = import_module("flag_gems.ops.rrelu")
+        training = op == "rrelu_draws"
+        inputs = dict(x=x)
+        if training:
+            inputs["noise"] = rand(n).sigmoid() * (high - low) + low
+            inputs["effective"] = torch.where(x > 0, 1.0, inputs["noise"])
+
+        def reference(x, noise=0.25, effective=None):
+            return torch.where(x > 0, x, x * noise)
+
+        if generated:
+            return autograd_case(
+                inputs,
+                ("x",),
+                (
+                    (lambda x, noise, effective: mod._SampledRrelu.apply(x, noise))
+                    if training
+                    else lambda x: mod.rrelu(x, low, high)
+                ),
+                reference,
+            )
+
+        def primal(x, noise=None, effective=None):
+            return (
+                mod.rrelu_with_noise_forward(x, noise)
+                if training
+                else mod.rrelu(x, low, high)
+            )
+
+        # The standalone handwritten training backward consumes the
+        # effective slope on both branches. Prepare this API argument
+        # outside the timed region from the same supplied random draws.
+        def hand(xs, ys, dy):
+            return (
+                bwd.rrelu_with_noise_backward(
+                    dy[0], xs[0], xs[2] if training else xs[0], low, high, training
+                ),
+            )
+
+        return Case(inputs, ("x",), primal, reference, hand)
     if op == "rrelu_eval":
         return Case(
             dict(x=x),

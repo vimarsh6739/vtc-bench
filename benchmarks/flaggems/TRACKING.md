@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 526 FP32, 12 FP16, 2 BF16 and 9 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 411 one-to-one backward comparisons
-are the primary group. 136 comparisons include more than one backward
+The current checkpoint contains 536 FP32, 12 FP16, 2 BF16 and 9 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 417 one-to-one backward comparisons
+are the primary group. 140 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 512 distinct differentiated
-definitions. These include 510 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 522 distinct differentiated
+definitions. These include 520 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,165 definitions
-in 376 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,168 definitions
+in 378 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 512 | Actual differentiated source exercised against FP64 |
-| comparator | 321 | Handwritten side of a validated comparison |
+| validated | 522 | Actual differentiated source exercised against FP64 |
+| comparator | 324 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 52 | Review queue of potential additional pairs |
-| separate | 22,356 | Other roles or blockers documented per definition |
+| candidate | 45 | Review queue of potential additional pairs |
+| separate | 22,350 | Other roles or blockers documented per definition |
 
-The provisional worklist of 588 includes 512 validated definitions and
+The provisional worklist of 591 includes 522 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-52 leads, 10 look like direct pairs, 42 need launch accounting, 0
+45 leads, 4 look like direct pairs, 41 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2407,4 +2407,86 @@ python run-benchmark.py flaggems --op special_erfinv ndtri ndtri_strided --check
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{special_erfinv,erfinv_backward,special_ndtri,special_ndtri_backward}.py)
 python benchmarks/flaggems/special_probe.py all
 # Or pass grid, tile, ndtri, inv, tan, tan64, div, fast_div, pow or exp.
+```
+
+## Floating remainders and zero semantics
+
+* The FP32 pair of stored numbers 0.7 and 0.1 has a quotient just
+  under seven. The original CUDA % gives −2.2352e−8, whereas FP64
+  on those same operands rounds the remainder to about 0.1. The
+  handwritten and generated divisor partials both give −6. Keep
+  the discrepancy visible in the separate boundary probe. Pair
+  the timeable cases on exactly representable boundaries. The fork
+  uses FlagGems fmod for floating inputs and preserves the input
+  when its magnitude is smaller than the divisor. The latter also
+  avoids losing subnormal dividends. Integer remainder is unchanged.
+* The VTC specialization uses the equivalent floor reduction form
+  with the **existing** corrected FlagGems floor divider. This avoids
+  the illegal math.copysign operation generated from differentiating
+  floating %. Check both inputs, each alone, stride and broadcast
+  cases, signed zeros, 0.7 / 0.1 and the FP64 floor boundary. The
+  profiler test requires one generated derivative. The two scalar
+  rows compare a selected output of the frozen fused tensor VJP with
+  a passive scalar. They are diagnostic full backwards. The original
+  scalar-divisor API simply returns its cotangent on the host and
+  ATen lacks the scalar-dividend autograd overload.
+* Tensor fmod has a different quotient convention. Its original VJP
+  computes one partial and passes the dividend cotangent through.
+  The portable reverse primal truncates the quotient toward zero,
+  retaining the opmath and storage conversion. The ordinary forward
+  keeps libdevice, whose fmodf has no reverse rule. The separate
+  scalar-divisor identity has no handwritten Triton derivative.
+  Across both remainder files, fmod and fmod backward, the full
+  rerun passed 1,755 tests with 573 skips.
+* The standalone probe below isolates a lowering gap for % and a
+  missing external rule for fmodf. The two portable reductions pass.
+
+```sh
+python benchmarks/flaggems/remainder_probe.py ref
+python benchmarks/flaggems/remainder_probe.py vtc
+python benchmarks/flaggems/mod_probe.py all
+python run-benchmark.py flaggems --op remainder remainder_ts remainder_st fmod --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{remainder,remainder_nonfinite,fmod,fmod_backward}.py)
+```
+
+## Logarithmic products and standalone randomized ReLU
+
+* Xlogy and the independent special overload each replace **two**
+  handwritten operand launches. The scalar variants instead isolate
+  just the matching handwritten partial with a passive rank-zero
+  tensor. The product remains active at zero x and positive y.
+  Outside that regular domain, zero weight suppresses the x partial
+  except where y is NaN. A zero over zero in the y partial must still
+  propagate NaN. A global strong-zero option cannot do both. The
+  generated specialization selects a passive alias of x on inactive
+  lanes, using the existing seed read-only. No additional allocation
+  or saved value is needed for these aliases. A mask handles zero x
+  and nonpositive y. At zero x and infinite y the ordinary forward
+  returns zero while the pullback retains the product's infinite
+  slope. Mixed dtypes keep separate original gradient types.
+* An antisymmetric broadcast exposed a 3.815e−6 residual in a sum
+  expected to be zero. For FP32 operands use a double partial
+  accumulator on devices with FP64 before casting back. This is
+  outside the equal-shape timing cases. The upstream xlogy, backward
+  and special files passed 1,826 cases with 72 skips. After adding
+  the special entry the rerun of its tests with xlogy backward and
+  the in-place alias passed all 185 checks.
+* The standalone RReLU operator has two definitions distinct from
+  the noise-returning family. Both use the sloped branch at zero to
+  match the explicit backward. The public training node keeps only
+  the primal operands including its input draws. For a single-kernel
+  comparison supply identical raw draws. Prepare the frozen API's
+  effective slopes before timing and include both in the input
+  fingerprint. The full standalone file passed 38 tests.
+* A six-case seven-replay smoke on the shared device verified the
+  timing path, including strided double psi without graph capture.
+  Treat the timings as diagnostics only. Double strided psi used
+  255 registers and reported 194 spills. The zeta pullback used 224
+  registers and showed high latency. Inspect register pressure,
+  loop scheduling and repeated wide powers in a dedicated run.
+
+```sh
+python run-benchmark.py flaggems --op xlogy xlogy_ts xlogy_st special_xlogy rrelu_plain rrelu_draws --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{xlogy,xlogy_,xlogy_backward,special_xlogy,rrelu}.py)
+python run-benchmark.py flaggems --op poly_digamma poly_zeta psi_strided_double ndtri_strided digamma special_erfinv --replays 7
 ```

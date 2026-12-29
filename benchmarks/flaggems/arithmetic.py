@@ -6,6 +6,14 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "special_xlogy",
+    "xlogy",
+    "xlogy_ts",
+    "xlogy_st",
+    "fmod",
+    "remainder",
+    "remainder_ts",
+    "remainder_st",
     "ldexp",
     "ldexp_double",
     "ldexp_complex",
@@ -41,6 +49,86 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op.startswith("xlogy") or op == "special_xlogy":
+        n = 2057 if config == "tail" else 16384
+        x = rand(n)
+        y = rand(n).abs() + 0.5
+        x[:3] = x.new_tensor([0.0, -1.0, 2.0])
+        if op in ("xlogy", "special_xlogy"):
+            if op == "special_xlogy" and not generated:
+                return Case(
+                    dict(x=x, y=y),
+                    ("x", "y"),
+                    fg.special_xlogy,
+                    torch.xlogy,
+                    lambda xs, ys, dy: fg.xlogy_backward(dy[0], *xs),
+                    handwritten_launches=2,
+                )
+            return autograd_case(
+                dict(x=x, y=y),
+                ("x", "y"),
+                getattr(fg, op),
+                torch.xlogy,
+                handwritten_launches=2,
+            )
+        left = op.endswith("_st")
+        if left:
+            x = x.new_tensor(-0.75)
+        else:
+            y = y.new_tensor(1.75)
+        inputs = dict(x=x, y=y)
+
+        def primal(x, y):
+            return (
+                fg.xlogy_scalar_tensor(-0.75, y)
+                if left
+                else fg.xlogy_tensor_scalar(x, 1.75)
+            )
+
+        active = ("y",) if left else ("x",)
+        if generated:
+            return autograd_case(inputs, active, primal, torch.xlogy)
+        from flag_gems.ops.xlogy_backward import _operand_grad
+
+        def hand(xs, ys, dy):
+            return (_operand_grad(dy[0], *xs, dy[0].shape, not left),)
+
+        return Case(inputs, active, primal, torch.xlogy, hand)
+    if op == "fmod" or op.startswith("remainder"):
+        n = 2057 if config == "tail" else 16384
+        x = rand(n)
+        y = rand(n)
+        y = torch.where(y < 0, y - 0.5, y + 0.5)
+        x[:6] = x.new_tensor([0.625, 0.0, -1.0, -2.0, 1.0, 3.0])
+        y[:6] = y.new_tensor([0.125, -1.0, -1.0, 1.0, 0.25, -0.75])
+        if op == "fmod":
+            return autograd_case(dict(x=x, y=y), ("x", "y"), fg.fmod_tensor, torch.fmod)
+        if op == "remainder":
+            return autograd_case(
+                dict(x=x, y=y), ("x", "y"), fg.remainder, torch.remainder
+            )
+        left = op.endswith("_st")
+        if left:
+            x = x.new_tensor(1.75)
+        else:
+            y = y.new_tensor(-0.75)
+
+        def primal(x, y):
+            return fg.remainder(1.75, y) if left else fg.remainder(x, -0.75)
+
+        inputs = dict(x=x, y=y)
+        active = ("y",) if left else ("x",)
+        if generated:
+            return autograd_case(
+                inputs, active, primal, torch.remainder, kernel_scope=False
+            )
+
+        def fused(xs, ys, dy):
+            return (fg.remainder_backward(dy[0], *xs)[int(left)],)
+
+        # The frozen fused entry computes both partials. The public
+        # scalar-divisor bridge passes its cotangent through on the host.
+        return Case(inputs, active, primal, torch.remainder, fused, kernel_scope=False)
     if op.startswith("ldexp"):
         n = 137 if config == "tail" else 4096
         y = rand(n)

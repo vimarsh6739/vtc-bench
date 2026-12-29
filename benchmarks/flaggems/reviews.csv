@@ -846,6 +846,8 @@ ops/rot90.py:38:rot90_kernel,single,reuse,ops/rot90.py:38:rot90_kernel,
 ops/round.py:48:round_kernel,discrete,host,@ops/round.py:179:round_backward|@ops/round.py:208:backward,
 ops/row_topk.py:29:_select_from_order_kernel,host,host,@ops/row_topk.py:266:_backward|@ops/row_topk.py:257:_scatter_backward,Indices select scatter destinations in the host derivative.
 ops/row_topk.py:64:_packed_topk_tile,host,host,@ops/row_topk.py:266:_backward|@ops/row_topk.py:257:_scatter_backward,Indices select scatter destinations in the host derivative.
+ops/rrelu.py:30:rrelu_forward,single,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,Both pointwise paths have an independent backward with effective slopes. Training takes original raw samples.
+ops/rrelu.py:37:rrelu_with_noise_forward,single,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,Both pointwise paths have an independent backward with effective slopes. Training takes original raw samples.
 ops/rrelu_with_noise.py:54:_rrelu_with_noise_train,random,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,
 ops/rrelu_with_noise.py:70:_rrelu_with_noise_eval,single,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,
 ops/rrelu_with_noise.py:75:_rrelu_with_noise_train_group,random,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,
@@ -977,6 +979,7 @@ ops/special_psi.py:380:_trig_strided64,derivative,none,,
 ops/special_xlog1py.py:41:xlog1py_func,host,host,@ops/special_xlog1py.py:81:backward,
 ops/special_xlog1py.py:47:xlog1py_tensor_scalar_func,host,host,@ops/special_xlog1py.py:81:backward,
 ops/special_xlog1py.py:53:xlog1py_scalar_tensor_func,host,host,@ops/special_xlog1py.py:81:backward,
+ops/special_xlogy.py:28:special_xlogy_func,multiple,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,Same mathematical function with an independent primal. Pair with the two explicit xlogy partials.
 ops/special_zeta.py:242:special_zeta_flat_kernel,host,host,@ops/special_zeta.py:534:backward,The manual input gradient invokes zeta with a shifted order.
 ops/special_zeta.py:275:special_zeta_strided_kernel,host,host,@ops/special_zeta.py:534:backward,The manual input gradient invokes zeta with a shifted order.
 ops/sqrt.py:29:sqrt_func,independent,unique,ops/sqrt.py:37:_sqrt_backward_kernel,
