@@ -17,7 +17,7 @@ def packing(op, config, rand, case):
     left = [33, 7, 0, 79, 16, 118]
     right = [9, 7, 0, 12, 5, 68] if replace else [9, 13, 4, 16, 5, 68]
     if config == "tile-search":
-        left, right = [697, 900, 1050], [747, 1064, 928]
+        left, right = [1017, 1300, 1450], [1147, 1464, 1128]
     dense = config == "dense"
     if dense:
         left = [17] * len(right)

@@ -32,4 +32,22 @@ OPS = {
         ("_concat_2D_jagged_jagged_lb_bwd",),
         ("default", "replace", "tile-search"),
     ),
+    "split": Op("split_2D_jagged", ("concat_2D_jagged",), ("default", "dense", "skip-left")),
+    "split-prefix": Op(
+        "split_2D_jagged_jagged_w_prefix", ("concat_2D_jagged_jagged_w_prefix",), ("default", "skip-left")
+    ),
+    "split-multi": Op(
+        "split_2D_jagged_multirow", ("concat_2D_jagged_multirow",), ("default", "dense", "skip-left")
+    ),
+    "split-prefix-multi": Op(
+        "split_2D_jagged_jagged_w_prefix_multirow",
+        ("concat_2D_jagged_jagged_w_prefix_multirow",),
+        ("default", "skip-left"),
+    ),
+    "split-lb": Op(
+        "_concat_2D_jagged_jagged_lb_bwd",
+        ("_concat_2D_jagged_jagged_lb_fwd",),
+        ("default", "skip-left", "tile-search"),
+    ),
+    "helion-split": Op("_helion_split_2d_jagged_kernel", ("concat_2D_jagged",), ("default", "skip-left")),
 }

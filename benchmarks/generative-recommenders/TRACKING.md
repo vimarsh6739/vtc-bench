@@ -27,15 +27,15 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 44 | [`jagged_dense_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L875) | `broadcast-add` | 45 + identity | tested (94d3e65) | Broadcast with per-segment reductions. |
 | 47 | [`concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1540) | `concat` | 50 | tested (5671cb8) | Single row, optional dense side or replace. |
 | 48 | [`concat_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1578) | `concat-prefix` | 51 | tested (feddf0a) | Move a prefix from B to the front. |
-| 50 | [`split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1689) | `split` | 47 | pending | Two output seeds. |
-| 51 | [`split_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1725) | `split-prefix` | 48 | pending | Two seeds, prefix to B. |
+| 50 | [`split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1689) | `split` | 47 | tested (98bd833) | Two output seeds. |
+| 51 | [`split_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1725) | `split-prefix` | 48 | tested (16b86c1) | Two seeds, prefix to B. |
 | 53 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2568) | `concat-multi` | 56 | tested (debf97c) | Multirow schedule and replace. |
 | 54 | [`concat_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2614) | `concat-prefix-multi` | 57 | tested (76dc24c) | Multirow schedule, prefix. |
-| 56 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2747) | `split-multi` | 53 | pending | Multirow schedule, optional skip-left. |
-| 57 | [`split_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2791) | `split-prefix-multi` | 54 | pending | Multirow schedule, prefix and optional skip-left. |
-| 58 | [`_helion_split_2d_jagged_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2839) | `helion-split` | 47 or 53 | pending | Also used for Helion concat backward. |
+| 56 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2747) | `split-multi` | 53 | tested (8a6a14b) | Multirow schedule, optional skip-left. |
+| 57 | [`split_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2791) | `split-prefix-multi` | 54 | tested (c76163b) | Multirow schedule, prefix and optional skip-left. |
+| 58 | [`_helion_split_2d_jagged_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2839) | `helion-split` | 47 or 53 | tested (35bce4c) | Also used for Helion concat backward. |
 | 62 | [`_concat_2D_jagged_jagged_lb_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L111) | `concat-lb` | 64 | tested (4af606f) | Load balanced, optional replace. |
-| 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | pending | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
+| 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | tested (c940473) | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
 | 67 | [`_jagged_reverse_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L106) | `jagged-reverse` | 67 | tested (2c6170b) | Self inverse on mapped rows. Padding rows have zero derivative. |
 | 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | pending | Separate jagged_tensors implementation and launcher. |
 | 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | pending | Two outputs, optional skip-left. |
@@ -44,7 +44,7 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | pending | No affine parameters. |
 | 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | pending | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | pending | SiLU and per-head striding are configurations. |
-| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 + identity | pending | Two sorted index streams, two shared tables. |
+| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | pending | Two sorted index streams, two shared tables. |
 | 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | pending | Separate Triton source in triton_aot. |
 
 ## Backward-only kernels
@@ -190,3 +190,29 @@ long tile-search configuration. The alternative Helion concat API uses
 the same 47 or 53 as the primal and originally launched 58 for backward.
 Commit `38f2098` routes it to the corresponding generated reverse and
 tests both forward choices. This wrapper is not a new Triton definition.
+
+* **50, 51, 56, 57** retain the input and two offset arrays. Helpers 49 and
+  55 use the same structured guard as 46 and 52. VTC receives both upstream
+  seeds. A single-row forward still writes the discarded side when
+  `skip_left` is true, so it gets an all-zero seed covering that side.
+  Multirow launches use the actual skip flag and selected tile. The
+  original no-host-sync and compiled-caller regressions passed.
+* **64** is the split primal behind the load-balanced wrapper. Despite the
+  name ending in `_bwd`, this is a gather with two output arrays. The
+  generated reverse writes a single zero-initialized input gradient. The
+  tile-search case makes each side longer than four candidate tiles per
+  batch in both directions.
+* **Empty tensors, caller contract**. A null storage pointer in *any*
+  argument can prevent VTC from proving that a no-need output is disjoint.
+  In the fork a masked-out empty side has a private non-null placeholder
+  with a correctly shaped empty gradient. Dense offsets that are unused
+  are passed as `None`. A fully empty result skips the reverse launch.
+  Commit `7ce32d8` checks all three concat schedules. From the fork run
+  `python -m pytest generative_recommenders/ops/tests/vtc_jagged_test.py`.
+
+* **58** differentiates the checked-in Helion-generated Triton kernel.
+  The same dtype-specific launch parameters are shared by the two
+  directions. All five upstream Helion regressions (16 subtests) and the
+  extra fork test passed. The paired runner forces single-row concat for
+  the reference backward. The public forward synchronizes on the last two
+  offsets. This is outside backward timing.
