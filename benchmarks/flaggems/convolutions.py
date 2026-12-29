@@ -6,6 +6,27 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "cudnn_transpose_input",
+    "cudnn_transpose_weight",
+    "cudnn_transpose_joint",
+    "im2col3d_input",
+    "im2col3d_weight",
+    "im2col3d_bias",
+    "im2col3d_joint",
+    "convolution_direct_input",
+    "convolution_direct_weight",
+    "convolution_direct_bias",
+    "convolution_direct_joint",
+    "convolution_transpose_input",
+    "convolution_transpose_weight",
+    "convolution_transpose_bias",
+    "convolution_transpose_joint",
+    "convolution_wide_input",
+    "convolution_wide_weight",
+    "convolution_wide_joint",
+    "convolution_linear_joint",
+    "convolution_volume_joint",
+    "convolution_devolume_joint",
     "override_1d_input",
     "override_2d_input",
     "override_mask_input",
@@ -58,6 +79,15 @@ OPS = (
 def make(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv2d
+
+    if op.startswith("cudnn_transpose_"):
+        return _cudnn_transpose(op, config, rand, generated)
+
+    if op.startswith("im2col3d_"):
+        return _im2col3d(op, config, rand, generated)
+
+    if op.startswith("convolution_"):
+        return _generic(op, config, rand)
 
     if op.startswith("override_"):
         return _override(op, config, rand)
@@ -480,4 +510,111 @@ def _override(op, config, rand):
         reference,
         backward,
         handwritten_launches=4 if activity == "joint" else 1,
+    )
+
+
+def _generic(op, config, rand):
+    import flag_gems as fg
+    from torch.nn import functional as F
+
+    _, kind, activity = op.split("_")
+    dim = {"linear": 1, "volume": 3, "devolume": 3}.get(kind, 2)
+    transposed = kind in ("transpose", "devolume")
+    n, groups = 2, 2
+    ci, co = (8, 8) if kind == "wide" else (6, 10)
+    shape = ((7, 9, 5) if config == "tail" else (8, 8, 6))[:dim]
+    k, st, pad, dl = (3, 2, 2)[:dim], (2, 1, 2)[:dim], (1, 1, 1)[:dim], (1, 2, 1)[:dim]
+    extra = tuple(s - 1 if transposed else 0 for s in st)
+    params = (st, pad, dl, transposed, extra, groups)
+    wc = (ci, co // groups) if transposed else (co, ci // groups)
+    inputs = dict(input=rand(n, ci, *shape), weight=rand(*wc, *k), bias=rand(co))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+    mask = tuple(key in active for key in inputs)
+
+    def forward(x, w, b):
+        return fg.convolution(x, w, b, *params)
+
+    def reference(x, w, b):
+        if transposed:
+            return (F.conv_transpose1d, F.conv_transpose2d, F.conv_transpose3d)[
+                dim - 1
+            ](x, w, b, st, pad, extra, groups, dl)
+        return (F.conv1d, F.conv2d, F.conv3d)[dim - 1](x, w, b, st, pad, dl, groups)
+
+    def backward(xs, ys, dy):
+        grads = fg.convolution_backward(dy[0], xs[0], xs[1], [co], *params, mask)
+        return tuple(g for g in grads if g is not None)
+
+    launches = 2 if kind == "wide" and activity in ("joint", "weight") else 1
+    return Case(
+        inputs, active, forward, reference, backward, handwritten_launches=launches
+    )
+
+
+def _im2col3d(op, config, rand, generated):
+    import flag_gems as fg
+    from torch.nn.functional import conv3d
+
+    activity = op.split("_")[1]
+    shape = (7, 9, 5) if config == "tail" else (8, 8, 6)
+    k, st, pad, dl = (3, 2, 2), (2, 1, 2), (1, 1, 1), (1, 2, 1)
+    params = (st, pad, dl, False, (0, 0, 0), 2)
+    inputs = dict(input=rand(2, 6, *shape), weight=rand(10, 3, *k), bias=rand(10))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return fg.conv3d(x, w, b, st, pad, dl, 2)
+
+    def reference(x, w, b):
+        return conv3d(x, w, b, st, pad, dl, 2)
+
+    if generated and activity != "input":
+        return autograd_case(inputs, active, forward, reference)
+
+    def backward(xs, ys, dy):
+        args = (dy[0], xs[0], xs[1])
+        if activity == "input":
+            return fg.convolution_overrideable_backward(*args, *params)
+        mask = tuple(key in active for key in inputs)
+        grads = fg.convolution_backward(*args, [10], *params, mask)
+        return tuple(g for g in grads if g is not None)
+
+    return Case(inputs, active, forward, reference, backward)
+
+
+def _cudnn_transpose(op, config, rand, generated):
+    import flag_gems as fg
+    from torch.nn.functional import conv_transpose2d
+
+    activity = op.split("_")[-1]
+    h, w = (7, 9) if config == "tail" else (8, 8)
+    st, pad, extra, dl, groups = (2, 1), (1, 1), (1, 0), (1, 2), 2
+    inputs = dict(input=rand(2, 6, h, w), weight=rand(6, 5, 3, 2))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w):
+        return fg.cudnn_convolution_transpose(
+            x, w, pad, extra, st, dl, groups, False, False, False
+        )
+
+    def reference(x, w):
+        return conv_transpose2d(x, w, None, st, pad, extra, groups, dl)
+
+    count = len(active)
+    if generated or activity == "weight":
+        return autograd_case(
+            inputs, active, forward, reference, handwritten_launches=count
+        )
+
+    def backward(xs, ys, dy):
+        # _k_main in the frozen input path indexes a Triton scalar
+        # with a slice. Use the same library's general transpose VJP.
+        mask = ("input" in active, "weight" in active, False)
+        grads = fg.convolution_backward(
+            dy[0], *xs, None, st, pad, dl, True, extra, groups, mask
+        )
+        return tuple(g for g in grads if g is not None)
+
+    return Case(
+        inputs, active, forward, reference, backward, handwritten_launches=count
     )

@@ -49,6 +49,9 @@ def verify_dispatch(entry, row):
     if (
         row["op"].startswith(
             (
+                "cudnn_transpose_",
+                "im2col3d_",
+                "convolution_",
                 "override_",
                 "depthwise3d_",
                 "nnpack_",

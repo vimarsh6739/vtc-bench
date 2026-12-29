@@ -110,6 +110,20 @@ def nnpack(fg, arm):
         )
 
 
+def generic_double(fg, arm):
+    x = torch.ones((1, 1, 2), device="cuda", dtype=torch.float64)
+    w = x.new_ones((1, 1, 1))
+    try:
+        y = fg.convolution(x, w, None, [1], [0], [1], False, [0], 1)
+    except Exception as error:
+        if arm != "ref" or "expected accumulator dtype fp64" not in str(error):
+            raise
+        print("Frozen generic FP64 dot", str(error).splitlines()[-1])
+        return
+    torch.testing.assert_close(y, x, rtol=0, atol=0)
+    print("Generic double", arm, "passes")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=["ref", "vtc"])
@@ -124,3 +138,4 @@ if __name__ == "__main__":
     batched(flag_gems, arm)
     batched_transpose(flag_gems, arm)
     nnpack(flag_gems, arm)
+    generic_double(flag_gems, arm)

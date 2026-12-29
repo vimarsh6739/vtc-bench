@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 623 FP32, 12 FP16, 2 BF16 and 35 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 484 one-to-one backward comparisons
-are the primary group. 186 comparisons include more than one backward
+The current checkpoint contains 644 FP32, 12 FP16, 2 BF16 and 35 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 502 one-to-one backward comparisons
+are the primary group. 189 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 564 distinct differentiated
-definitions. These include 562 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 567 distinct differentiated
+definitions. These include 565 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,182 definitions
-in 386 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,199 definitions
+in 393 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 564 | Actual differentiated source exercised against FP64 |
-| comparator | 387 | Handwritten side of a validated comparison |
+| validated | 567 | Actual differentiated source exercised against FP64 |
+| comparator | 393 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 20 | Review queue of potential additional pairs |
-| separate | 22,267 | Other roles or blockers documented per definition |
+| candidate | 31 | Review queue of potential additional pairs |
+| separate | 22,247 | Other roles or blockers documented per definition |
 
-The provisional worklist of 611 includes 564 validated definitions and
+The provisional worklist of 625 includes 567 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-20 leads, 0 look like direct pairs, 20 need launch accounting, 0
+31 leads, 7 look like direct pairs, 24 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2974,4 +2974,52 @@ python run-benchmark.py flaggems --op depthwise3d_{input,weight,bias,joint} over
 for dt in fp16 bf16; do python run-benchmark.py flaggems --op depthwise3d_{input,weight,bias,joint} --dtype "$dt" --check-only; done
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_conv_depthwise3d{,_backward}.py tests/test_convolution_{overrideable,overrideable_backward,backward_overrideable}.py)
 python benchmarks/flaggems/atomic_precision.py
+```
+
+### Generic convolution, volumetric im2col and transposed cuDNN wrapper
+
+* All 14 generic profiles use one grouped implicit GEMM definition for
+  normal and transposed 1D, 2D and 3D configurations. For small channel
+  counts FlagGems can fuse three gradients into `_combined_gradients`.
+  This gives a genuine one-to-one joint comparison. A wider filter can
+  add a partial-sum merge, which is charged in full. The fork specializes
+  filter volume and reduction length for reverse loops. Double inputs now
+  use a double dot accumulator. The frozen forward rejects this dtype with
+  `expected accumulator dtype fp64 for fp64 operands, got fp32`, so the
+  paired cases use FP32. Reproduce the difference with
+  `convolution_issues.py`.
+* Generic deterministic execution uses the primal's tile-start argument,
+  one ordered program at a time. One tap per reduction tile avoids
+  overlapping address updates within that iteration. Only this route
+  reuses shadows over multiple reverse calls and omits the zero-initialized
+  promise. Benchmarks use normal execution. Check the cost of deterministic
+  scatter scheduling and redundant primal output allocations centrally.
+  Upstream passed 980 backward tests and 36 forward tests with three
+  Ascend-specific skips. Four added strided FP32/FP64 tests passed too.
+* The independent Conv3d kernel had no direct autograd node. The frozen
+  overrideable input-gradient API and generic convolution masks supply
+  equivalent handwritten derivatives. The fork attaches the node, reuses
+  its autotuner choice, and retains the output slice for same-padding
+  geometry. The input-only schema uses the same im2col kernel. The 17
+  quick tests include five added strided and repeated-seed cases.
+* Frozen `cudnn_convolution_transpose_backward` indexes the scalar row
+  offset `(a * w_sh)[None, :]` inside `_conv_transpose2d_input_grad_kernel`.
+  Triton rejects this with `too many indices for tensor of rank 0`.
+  This is a reference implementation defect. The input and joint
+  comparisons call the frozen generic transposed convolution backward
+  with the same mask. The weight-only comparison uses the original
+  autograd node. The fork specializes the tap and group-channel extents
+  and keeps the requested IEEE or TF32x3 precision for the VJP. Two
+  tests of implementation details now check the actual generated kernel
+  and precision argument. The accuracy requirements are unchanged. All
+  77 tests passed in the fork.
+* All 21 comparisons passed on both shape profiles on both checkouts.
+
+```bash
+python run-benchmark.py flaggems --op convolution_{direct,transpose}_{input,weight,bias,joint} convolution_wide_{input,weight,joint} convolution_{linear,volume,devolume}_joint im2col3d_{input,weight,bias,joint} cudnn_transpose_{input,weight,joint} --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_convolution{,_backward}.py tests/test_cudnn_convolution_transpose{,_backward}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_conv3d.py tests/test_convolution_overrideable_backward.py)
+# Expected failure on the frozen checkout
+(cd flaggems-ref && PYTHONPATH=src python -m pytest -q tests/test_cudnn_convolution_transpose_backward.py -k reaches_autograd)
+for arm in ref vtc; do python benchmarks/flaggems/convolution_issues.py "$arm"; done
 ```
