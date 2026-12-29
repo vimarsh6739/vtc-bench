@@ -189,8 +189,28 @@ are counted once. These are mappings, not additional training targets.
   unaligned and aligned boundaries. Both embedded upstream validation
   functions returned true. This path uses eager replay because both
   original mapping functions read device offsets on the host.
+- **SISO in progress** passed the three BF16 comparison cases with a
+  token-by-token FP64 oracle and four fork tests with a separate
+  quadratic FP64 oracle. Large upstream shapes are under test before
+  moving the pin. The largest configuration exercises 128-wide query
+  and key inputs, 64-wide values and 64-token chunks.
 
 ## Compiler observations
+
+**Loop-carried pointers in chunk state and chunk scan.** With BF16
+inputs and FP32 gradient accumulators, VTC dev35 reports
+`unexpected use of an FP32 gradient pointer` at an `scf.for`
+with a tensor of pointers in its iteration arguments. This also
+happens in an isolated BF16 matrix product with one active input.
+Addressing the tiles with `base + k * stride` keeps the pointers out
+of the loop arguments. The indexed version passes the same independent
+FP64 check. This is a limitation of the gradient-widening rewrite.
+The model reproducer uses the 256-step chunk in Mamba2.
+
+```sh
+python benchmarks/mamba/loop_pointer.py            # expected compilation error
+python benchmarks/mamba/loop_pointer.py --indexed  # passes
+```
 
 **Active inline PTX, Mamba-3 angle and SISO.** VTC dev35 on sm_120
 reports `could not compute the adjoint` for `tt.elementwise_inline_asm`
