@@ -85,17 +85,22 @@ def observe(fn):
     return outputs, launches
 
 
-def verify_launches(launches, expected, generated):
+def verify_launches(launches, expected, generated, prefix="revdiffe"):
     if len(launches) != expected or any(
-        k["kernel"].startswith("revdiffe") != generated for k in launches
+        (
+            not k["kernel"].startswith(prefix)
+            if generated
+            else k["kernel"].startswith(("revdiffe", "fwddiffe"))
+        )
+        for k in launches
     ):
         raise RuntimeError(
             f"Expected {expected} {'VTC' if generated else 'handwritten'} launches, got {launches}"
         )
 
 
-def time_backward(step, launches, *, repeats):
-    """Capture the complete backward. Attribute named Triton work separately."""
+def time_step(step, launches, *, repeats, phase="backward"):
+    """Capture the complete step. Attribute named Triton work separately."""
     import torch
     from torch.profiler import profile, ProfilerActivity
 
@@ -106,7 +111,7 @@ def time_backward(step, launches, *, repeats):
         graph.replay()
     torch.cuda.synchronize()
     target = launches[0]["kernel"] if len(launches) == 1 else None
-    runs = {"backward": []}
+    runs = {phase: []}
     if target:
         runs["kernel"] = []
     pattern = None
@@ -136,7 +141,7 @@ def time_backward(step, launches, *, repeats):
             raise RuntimeError(f"Expected one {target} in {pattern}")
         trim = repeats // 4
         steps = [events[i * n : (i + 1) * n] for i in range(trim, repeats - trim)]
-        runs["backward"].append(
+        runs[phase].append(
             median(
                 max(e.time_range.end for e in s) - s[0].time_range.start for s in steps
             )
@@ -150,6 +155,9 @@ def time_backward(step, launches, *, repeats):
 
 def evaluate(case, dtype, generated, seed, repeats):
     import torch
+
+    if case.phase == "forward_jvp":
+        return evaluate_jvp(case, dtype, generated, seed, repeats)
 
     names = tuple(case.inputs)
     indices = [names.index(k) for k in case.active]
@@ -224,11 +232,59 @@ def evaluate(case, dtype, generated, seed, repeats):
         errors=errors,
     )
     if repeats:
-        timing, replayed = time_backward(step, launches, repeats=repeats)
+        timing, replayed = time_step(step, launches, repeats=repeats)
         check(named(g_keys, replayed), expected, dtype)
         row.update(timing)
     if fingerprint((*args, *ys, *seeds)) != saved:
         raise AssertionError(
             "Backward modified an input, saved output or upstream gradient"
         )
+    return row
+
+
+def evaluate_jvp(case, dtype, generated, seed, repeats):
+    """Compare equal joint value + tangent work with no saved-value inputs."""
+    import torch
+
+    cpu = tuple(case.inputs.values())
+    rng = torch.Generator().manual_seed(seed + 1)
+    directions = tuple(torch.randn(x.shape, generator=rng).to(x.dtype) for x in cpu)
+    ref = torch.func.jvp(
+        case.reference,
+        tuple(x.double() for x in cpu),
+        tuple(x.double() for x in directions),
+    )
+    args = tuple(x.cuda() for x in cpu)
+    tangents = tuple(x.cuda() for x in directions)
+    original = fingerprint((*args, *tangents))
+
+    def step():
+        return case.forward(*args, *tangents)
+
+    def validate(pair):
+        value, tangent = pair
+        return check(dict(y=value, dy=tangent), dict(y=ref[0], dy=ref[1]), dtype)
+
+    validate(step())
+    zeros = tuple(torch.zeros_like(x) for x in tangents)
+    value, tangent = case.forward(*args, *zeros)
+    check(dict(y=value), dict(y=ref[0]), dtype)
+    if any(torch.count_nonzero(t) for t in (tangent, *zeros)):
+        raise AssertionError("Nonzero tangent for the zero direction")
+    outputs, launches = observe(step)
+    verify_launches(launches, 1 if generated else 2, generated, "fwddiffe")
+    row = dict(
+        inputs=original,
+        shapes={k: list(x.shape) for k, x in case.inputs.items()},
+        types=dict(y=str(outputs[0].dtype), dy=str(outputs[1].dtype)),
+        active=tuple(case.inputs),
+        joint=launches,
+        errors=validate(outputs),
+    )
+    if repeats:
+        timing, replayed = time_step(step, launches, repeats=repeats, phase=case.phase)
+        validate(replayed)
+        row.update(timing)
+    if fingerprint((*args, *tangents)) != original:
+        raise AssertionError("JVP modified an input or direction")
     return row

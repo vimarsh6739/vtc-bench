@@ -7,6 +7,15 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 ## Review in progress
 
+[Validated integrations](integrations.csv) gives each operator's exact source
+path, line, hand-written counterpart, full fork commit and any primal changes.
+The first 24 workloads cover 22 reverse kernels and two joint JVPs. GLU is
+also a forward-mode primal. Its backward kernel is the second JVP primal.
+That gives 23 distinct differentiated definitions in this checkpoint.
+The CUDA tail comparison passed against FP64 on both checkouts for all 24.
+The CLI and timing scopes are described in the [runner guide](README.md).
+
+
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
 activity combinations and grid specializations are configurations. For
 `@pointwise_dynamic` the scalar JIT definition identifies the operation.
@@ -30,7 +39,7 @@ checks before it counts as validated.
 | ops/_prelu_kernel.py · _prelu_kernel_func | _prelu_kernel_backward_kernel | Unreduced weight contributions | [Pass](https://github.com/vimarsh6739/FlagGems/commit/e1945ae9a) |
 | ops/glu.py · glu_kernel | glu_backward_kernel | Two views of a packed input | [Pass](https://github.com/vimarsh6739/FlagGems/commit/e874bebd7) |
 | ops/glu.py · glu_kernel | ops/glu_jvp.py · _glu_jvp_kernel | Forward AD. Handwritten ATen helper consumes the saved output and returns only its tangent | [Joint test passed](https://github.com/vimarsh6739/FlagGems/commit/558c37396) |
-| ops/glu.py · glu_backward_kernel | ops/glu_backward_jvp.py · _glu_bwd_jvp_kernel | Higher order rule. Upstream tests supply independent saved gradient values | Separate contract |
+| ops/glu.py · glu_backward_kernel | ops/glu_backward_jvp.py · _glu_bwd_jvp_kernel | Higher order rule. Upstream tests supply independent saved gradient values | [Joint test passed](https://github.com/vimarsh6739/FlagGems/commit/ba70c8981) |
 | fused/outer.py · _outer_dense | Two calls to mv | Multi-launch handwritten VJP | Separate comparison |
 
 The host has RTX 5090 GPUs. The upstream import reports no device-specific
@@ -100,3 +109,20 @@ against the joint generated launch and keep that out of single-kernel ratios.
   passes the unchanged upstream tolerances. To reproduce the original issue,
   change the outer factor back to `0.5 * x` in either JIT function and run
   `python -m pytest --quick tests/test_gelu.py -k backward` in the fork.
+
+* The BF16 device-to-device `test_log1p_backward_matches_aten_rounding`
+  found 29,266 differing elements out of 131,072 with a maximum relative
+  difference of 0.00776. ATen rounds the sum `1 + x` to BF16 before
+  division. VTC differentiates the FP32 sum in the actual primal.
+  The upstream bitwise test remains in place. The new
+  `test_log1p_backward_fp64` passes on FP16, BF16 and FP32. Run both with
+  `python -m pytest --quick tests/test_log1p.py -k 'rounding or fp64'`.
+  This is a numerical contract difference, not evidence of a bad AD rule.
+* For shape-only linear ATen callbacks, the Jacobian is independent of the
+  missing input. Degrees and radians evaluate at the existing cotangent,
+  with a fresh disjoint shadow. VTC protects aliased seeds by copying them.
+  The rad2deg profile test now checks one gradient fill, one device copy
+  and the single generated kernel. The original handwritten callback had
+  only one device event. A future optimization could elide the alias copy
+  for dead primal reads or provide a write-only shadow contract where the
+  compiler can prove complete overwrite.

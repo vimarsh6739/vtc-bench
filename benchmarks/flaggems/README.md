@@ -1,0 +1,74 @@
+# FlagGems
+
+[Inventory and open issues](TRACKING.md) · [Operator to source and fork commit](integrations.csv)
+
+Use the [VTC CUDA environment](../../README.md#artifact-evaluation).
+The runner imports each pinned source tree directly and uses separate
+FlagGems code and tuning caches. Run these commands from the repository root.
+
+```bash
+git submodule update --init -- flaggems-ref flaggems-vtc
+python -m pip install -r benchmarks/flaggems/requirements.txt
+python run-benchmark.py flaggems --list
+python run-benchmark.py flaggems --op swiglu --check-only
+python run-benchmark.py flaggems --op all --check-only --seed 42 --output /tmp/fg-check.json
+python run-benchmark.py flaggems --op swiglu --config dense --dtype fp16 --replays 7
+python run-benchmark.py flaggems --op glu_jvp --op glu_backward_jvp --replays 7
+```
+
+Validation used CPython 3.13.13, PyTorch 2.12.0a0+git0d62256, CUDA 12.9,
+Triton 3.9.0+git5155a9a3, [VTC 0.1.0.dev32](https://github.com/EnzymeAD/vtc/tree/4285e412ddd5d7c96813331fc5f243e957b9c423)
+and enzyme-ad 0.0.10+vtc.0ad2f3d54.716ea82b7 on an RTX 5090.
+Set both `TRITON_PTXAS_PATH` and `TRITON_PTXAS_BLACKWELL_PATH` to
+your CUDA 12.9 ptxas if the system default cannot assemble for Blackwell.
+Keep PyTorch, Triton and VTC fixed for both workers. The extra packages
+in requirements.txt are the versions used for in-place imports and tests.
+Installing FlagGems would introduce a second copy of the operators.
+
+### Workloads and checks
+
+* Repeat `--op` to choose a subset. The default is `swiglu`. Use
+  `--config tail` (default, based on 67 × 73) or `--config dense`
+  (based on 512 × 1024), `--dtype fp32` (default), `fp16` or `bf16`.
+  Actual dimensions and active arguments are recorded for each case.
+* Separate processes reset the seed per case and fingerprint the inputs
+  and nonuniform cotangents or directions, including strides and dtypes.
+  Check each primal and every derivative against CPU FP64 PyTorch autograd
+  or torch.func.jvp. Repeat with zero and original seeds and check for
+  mutation. Require matching inputs, outputs' shapes and types, software and GPU.
+* The relative L2 and maximum absolute error divided by the peak absolute
+  reference are bounded by (3e-6, 1e-5) for FP32, (2e-3, 5e-3) for FP16
+  and (8e-3, 1.6e-2) for BF16. A failure on either checkout is reported
+  independently and causes a nonzero exit. No ratio is produced for that case.
+* The default report is JSON in `results/flaggems`. Pass `--output` to
+  retain independent runs. Reports include checkout revisions, dirty flags,
+  hardware and software versions, input hashes, errors, kernel names, grids,
+  scalar arguments, registers, spills, scratch, shared memory and cubin hashes.
+
+### Timing scopes
+
+The runner compiles and autotunes before observing steady-state launches.
+It checks the observed Triton launch count and generated derivative name.
+It captures a CUDA graph, warms it, profiles three trials (31 replays each
+by default), trims the outer quarters and records trial medians in microseconds.
+The ratio is median VTC time divided by median handwritten time.
+A replay must still produce correct results.
+
+* `kernel` isolates a single Triton computation on each side by name.
+  `backward` spans all device work in the backward graph, including gradient
+  initialization, copies and reductions. Forward execution is outside the graph.
+* `forward_jvp` measures both value and tangent. FlagGems computes the value
+  before its JVP consumes it. VTC computes both in one launch. These are
+  multi-launch comparisons without a single-kernel ratio. The higher-order
+  case uses the upstream GLU backward kernel as its primal.
+* The profiler requires CUDA activity tracing. Run timing on an otherwise
+  idle GPU. Smoke tests during integration verify the protocol only.
+
+To run upstream tests directly from the fork, use its `src` as PYTHONPATH
+and isolate the code cache from the reference checkout.
+
+```bash
+(cd flaggems-vtc && PYTHONPATH="$PWD/src" FLAGGEMS_CACHE_DIR="$(mktemp -d)" \
+  python -m pytest -q --quick tests/test_{swiglu,geglu,reglu,glu,glu_jvp,glu_backward_jvp}.py)
+python benchmarks/flaggems/inventory.py --jobs 4
+```

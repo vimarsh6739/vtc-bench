@@ -58,7 +58,7 @@ def run(op, arm, args):
         row.update(
             op=op,
             arm=arm,
-            phase="backward",
+            phase=case.phase,
             config=args.config,
             dtype=args.dtype,
             seed=args.seed,

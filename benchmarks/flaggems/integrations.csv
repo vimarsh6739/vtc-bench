@@ -1,0 +1,25 @@
+op,phase,primal,handwritten,commit,notes
+abs,backward,ops/abs.py:30:abs_func,ops/abs.py:36:_abs_backward_kernel,4f0869ed48ec76baca3de34875824da82a2f7581,Return constants for zero and unordered inputs to match the ATen subgradient.
+deg2rad,backward,ops/deg2rad.py:30:deg2rad_kernel,ops/deg2rad_backward.py:50:_deg2rad_backward_kernel,4e3534809f1a06eb78aa5c04a9f43dc4c9e4d699,Constant Jacobian. Evaluate at the seed with a disjoint input shadow.
+geglu,backward,fused/geglu.py:33:geglu_kernel,fused/geglu.py:73:dgeglu_kernel,a026457e696e422c0a6da907c31e57510b15cefb,Packed input. Tanh GELU approximation.
+gelu,backward,ops/gelu.py:33:gelu_none,ops/gelu.py:51:gelu_backward_none,151c7979cecb8fd8894ca7a933b59f930ffdbca5,Native erf. One shared FP32 promotion.
+gelu_mul,backward,fused/gelu_and_mul.py:31:gelu_none_and_mul_kernel,fused/gelu_and_mul.py:42:gelu_none_and_mul_grad_kernel,11e3d15fc1f80117e9d935b62ef4db1587b34fe2,Native erf. Both arguments active.
+gelu_tanh,backward,ops/gelu.py:41:gelu_tanh,ops/gelu.py:66:gelu_backward_tanh,1bd795181f1060d3ba99ecf350d3b95953e72f6d,Replace pow by a product. Share the widened input.
+gelu_tanh_mul,backward,fused/gelu_and_mul.py:67:gelu_tanh_and_mul_kernel,fused/gelu_and_mul.py:84:gelu_tanh_and_mul_grad_kernel,87831cc5d22f38fadff3cbf95dccd57b140bf731,"Replace external pow(x,2) with x*x."
+glu,backward,ops/glu.py:56:glu_kernel,ops/glu.py:370:glu_backward_kernel,e874bebd7c10cb511034780b206f9f4954ecf7ab,Native exp and strided views into one packed shadow.
+glu_backward_jvp,forward_jvp,ops/glu.py:370:glu_backward_kernel,ops/glu_backward_jvp.py:96:_glu_bwd_jvp_kernel,ba70c89814d6a1c41656e99214a912d7fb663679,Native exp. Joint VJP and JVP-of-VJP with consistent saved values.
+glu_jvp,forward_jvp,ops/glu.py:56:glu_kernel,ops/glu_jvp.py:81:_glu_jvp_kernel,558c373967582a334bf45765059b1565ddf7ee97,Joint value and tangent. The standalone ATen helper has an independent saved operand.
+hardsigmoid,backward,ops/hardsigmoid.py:28:hardsigmoid_kernel,ops/hardsigmoid_backward.py:39:_hsb_flat|ops/hardsigmoid_backward.py:102:_hsb_strided,604a7ed50bb0d171ac71c3ee02b52f13e5113ff2,Explicit saturated branches at both clamp limits.
+hardswish,backward,ops/hardswish.py:28:hardswish_kernel,ops/hardswish_backward.py:28:hardswish_backward_func,b28a2a090f749cfa64b3b58f7b4de1be9f241fd5,Explicit saturated branches at both clamp limits.
+hardtanh,backward,ops/hardtanh.py:28:hardtanh_kernel,ops/hardtanh_backward.py:28:hardtanh_backward_kernel,f21bcfd4092beea31bcbcdfc590e9ec489f5b5da,Explicit saturated branches for ties. Propagate NaN in forward.
+log,backward,ops/log.py:50:log_func,ops/log.py:55:log_backward_kernel|ops/log.py:93:log_backward_strided,57f9a0b6cfefd12430a25561157be1d5dd7c925a,Use the original real pointwise primal on dense and strided inputs.
+log10,backward,ops/log10.py:29:log10_func,ops/log10.py:47:_log10_backward_kernel|ops/log10.py:34:_log10_grad,b841745dfd7c65f51a15d0b364e35d16a7a09a74,Retain FP32 opmath from the original primal.
+log1p,backward,ops/log1p.py:29:log1p_func,ops/log1p.py:93:_log1p_backward_kernel|ops/log1p.py:71:_log1p_backward_grad,bb715c477290120365409199ec433a0934bc235a,Passes independent FP64 checks. Device ATen bitwise BF16 rounding test differs.
+log2,backward,ops/log2.py:54:log2_func,ops/log2.py:80:log2_backward_kernel|ops/log2.py:116:log2_backward_strided,08a12fe6704b0f8d93906f2fd587f26f0ca6d606,Complex forward path unchanged.
+prelu,backward,ops/_prelu_kernel.py:28:_prelu_kernel_func,ops/_prelu_kernel_backward.py:28:_prelu_kernel_backward_kernel,e1945ae9aecf9e9ca0a3159c774f5aa79e6f897f,Unreduced weight contributions. The surrounding autograd operation reduces broadcast axes.
+rad2deg,backward,ops/rad2deg.py:38:rad2deg_func,ops/rad2deg.py:49:rad2deg_backward_kernel,fb2af30e4c0b54d9bc3083797614f808aa5323a9,Constant Jacobian. One extra gradient fill and one protected seed copy.
+reglu,backward,fused/reglu.py:90:reglu_kernel,fused/reglu.py:34:dreglu_kernel,501d28e00b1fc87d72d7ff81788975e6480b8bc1,Preserve gated-activation tuning and zero the shadow before every trial.
+silu_mul,backward,deprecated/silu_and_mul.py:28:silu_and_mul_kernel,deprecated/silu_and_mul.py:38:silu_and_mul_grad_kernel,d62db1efa24c2f1dc0509310ec89c84b25f5126f,Both arguments active.
+silu_mul_clamp,backward,deprecated/silu_and_mul_with_clamp.py:28:silu_and_mul_with_clamp_kernel,deprecated/silu_and_mul_with_clamp.py:48:silu_and_mul_with_clamp_grad_kernel,72240b223379a1be0168a81189e48bea33dd7f08,Assign equality to the input branch of the clamp. Both inputs active.
+swiglu,backward,fused/swiglu.py:32:swiglu_kernel,fused/swiglu.py:72:dswiglu_kernel,5e5e4b7e01af6dfcf325b786af04ef98b33c814d,Packed input. Original forward.
+threshold,backward,ops/threshold.py:27:threshold_kernel,ops/threshold.py:33:threshold_backward_kernel,643312b2df8ff69e231dc50b79a99eb531963c10,Constant threshold and replacement. Materialize original pointwise JIT.

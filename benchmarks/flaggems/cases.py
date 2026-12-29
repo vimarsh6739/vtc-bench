@@ -15,11 +15,43 @@ class Case:
     differentiable: tuple[int, ...] = (0,)
     handwritten_launches: int = 1
     generated_launches: int = 1
+    phase = "backward"
+
+
+@dataclass
+class JointJVP:
+    inputs: dict
+    forward: Callable
+    reference: Callable
+    phase = "forward_jvp"
 
 
 PACKED = ("swiglu", "geglu", "reglu")
 FUSED = ("gelu_mul", "gelu_tanh_mul", "silu_mul", "silu_mul_clamp")
-OPS = (*PACKED, "threshold", "gelu", "gelu_tanh", *FUSED, "prelu", "glu")
+UNARY = (
+    "abs",
+    "deg2rad",
+    "rad2deg",
+    "log",
+    "log1p",
+    "log2",
+    "log10",
+    "hardsigmoid",
+    "hardswish",
+    "hardtanh",
+)
+OPS = (
+    *PACKED,
+    *UNARY,
+    "threshold",
+    "gelu",
+    "gelu_tanh",
+    *FUSED,
+    "prelu",
+    "glu",
+    "glu_jvp",
+    "glu_backward_jvp",
+)
 
 
 def autograd_case(inputs, active, forward, oracle, **kwargs):
@@ -48,6 +80,25 @@ def make_case(op, config, dtype, generated):
 
     def rand(*shape):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
+
+    if op in UNARY:
+        x = rand(rows, cols)
+        if op.startswith("log"):
+            x = x.abs() + 0.125
+        else:
+            # Include ties and both saturated branches of the hard activations.
+            x[0, :7] = torch.tensor([-4, -3, -1, 0, 1, 3, 4], dtype=dtype)
+        forward = getattr(fg, op)
+        oracle = getattr(F if op.startswith("hard") else torch, op)
+        backward = getattr(fg, op + "_backward")
+        extra = (-1.0, 1.0) if op == "hardtanh" else ()
+        return Case(
+            {"x": x},
+            ("x",),
+            forward,
+            oracle,
+            lambda xs, ys, dy: backward(dy[0], xs[0], *extra),
+        )
 
     if op in PACKED:
         x = rand(rows, 2 * cols)
@@ -127,6 +178,35 @@ def make_case(op, config, dtype, generated):
             fg.glu,
             F.glu,
             lambda xs, ys, dy: fg.glu_backward(dy[0], xs[0]),
+        )
+
+    if op == "glu_jvp":
+        if generated:
+            from flag_gems.ops.glu import glu_with_jvp as joint
+        else:
+
+            def joint(x, dx):
+                value = fg.glu(x)
+                return value, fg.glu_jvp(value, x, dx, -1)
+
+        return JointJVP({"x": rand(rows, 2 * cols)}, joint, F.glu)
+
+    if op == "glu_backward_jvp":
+
+        def glu_vjp(grad, x):
+            _, pullback = torch.func.vjp(F.glu, x)
+            return pullback(grad)[0]
+
+        if generated:
+            from flag_gems.ops.glu import glu_backward_with_jvp as joint
+        else:
+
+            def joint(grad, x, dgrad, dx):
+                value = fg.glu_backward(grad, x)
+                return value, fg.glu_backward_jvp(value, grad, x, dgrad, dx, -1)
+
+        return JointJVP(
+            {"grad": rand(rows, cols), "x": rand(rows, 2 * cols)}, joint, glu_vjp
         )
 
     raise KeyError(op)
