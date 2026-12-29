@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 313 FP32, 7 FP16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 259 one-to-one backward comparisons
-are the primary group. 62 comparisons include more than one backward
+The current checkpoint contains 328 FP32, 7 FP16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 271 one-to-one backward comparisons
+are the primary group. 65 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 318 distinct differentiated
+Counting shared primals once, the cases exercise 332 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 318 | Actual differentiated source exercised against FP64 |
-| comparator | 204 | Handwritten side of a validated comparison |
+| validated | 332 | Actual differentiated source exercised against FP64 |
+| comparator | 213 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 176 | Review queue of potential additional pairs |
-| separate | 22,553 | Other roles or blockers documented per definition |
+| candidate | 170 | Review queue of potential additional pairs |
+| separate | 22,536 | Other roles or blockers documented per definition |
 
-The provisional worklist of 506 includes 318 validated definitions and
+The provisional worklist of 514 includes 332 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-176 leads, 63 look like direct pairs, 78 need launch accounting, 35
+170 leads, 58 look like direct pairs, 77 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1278,4 +1278,46 @@ python benchmarks/flaggems/reference_issues.py
 python run-benchmark.py flaggems --op batch_update_split --op cudnn_bn_nvidia_loop --op te_rmsnorm_tall --config dense --check-only
 python run-benchmark.py flaggems --op cudnn_bn_eval_double --op cudnn_bn_train_double --op cudnn_bn_large_double --dtype fp64 --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{te_rmsnorm,batch_norm_no_update,batch_norm_no_update_backward,_native_batch_norm_legit_no_training,batch_norm,batch_norm_impl_index,batch_norm_impl_index_backward,native_batch_norm_legit_functional,batch_norm_with_update,native_batch_norm_backward,native_batch_norm_backward_masks,vtc_batch_norm,batch_norm_with_update_functional,cudnn_batch_norm,cudnn_batch_norm_backward}.py)
+```
+
+## Statistics, diagonal and copy kernels
+
+* The elemental batch-normalization VJP accepts all five activities.
+  For the benchmark the supplied statistics are fixed. Compare to the
+  evaluation backward with saved mean and inverse scale. In training,
+  compose the separate statistics and element functions through autograd.
+  The single-channel and multi-channel statistical reductions each have
+  two differentiable outputs and a bounded grid-stride loop. Keep their
+  chosen autotune parameters and include the external sum of the two
+  paths to the input gradient in the backward timing.
+* `diag_vector` and `diag_matrix` use the reciprocal FlagGems kernels
+  as manual transpose maps on square output and input matrices. The
+  generated matrix VJP also handles rectangular inputs. `diagonal_copy`
+  reads from a strided view, while large `diag_embed` writes through one.
+  The VJPs use views of the original base geometry. A contiguous seed
+  in place of the strided diagonal would read the wrong cells.
+* The final `diagflat` tile in the reference clamps its starting point,
+  repeating identical stores in the overlap. Add an ownership mask so
+  the cotangent is consumed exactly once. The combined fill and scatter
+  path uses distinct passive integer fill storage during replay.
+  The separate zero-fill path only needs a reverse of the scatter.
+  Check both interleaved components in the complex case.
+* `diagonal_scatter` starts with a private copy of its first argument.
+  Reverse of an ordinary store consumes the overwritten lanes of a
+  private seed. Its residual is the gradient of the initial buffer.
+  One generated launch produces both gradients. The manual reference
+  uses two. `reshape_as` exercises a tiled copy of a transposed source.
+  `to_copy` exercises a same-device widening cast.
+* Tests passed for the normalization components (80 passed, two
+  skipped), diagonal operations (1,401 passed, 260 skipped), diagflat
+  (143), diagonal scatter (60), reshape (23) and casts (45). Both FP32
+  shapes and the real FP16 tail cases passed. A six-case timing smoke
+  also verified the extra `backward_gpu` scope for both embedding paths.
+  The frozen diagonal gather constructs three host-side metadata tensors,
+  so these two cases use eager GPU event sums on both sides.
+
+```bash
+python run-benchmark.py flaggems --op diag_embed --op diag_embed_view --op diagonal_copy --op diagonal_scatter --op diagflat_tile --op batch_stats --replays 7
+python run-benchmark.py flaggems --op batch_elemt --op batch_stats_multi --op reshape_as --op to_copy --op diagflat_scatter --op diagflat_fill --dtype fp16 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{batch_norm_stats,batch_norm_elemt,batch_norm_backward_reduce,batch_norm_backward_elemt,diag,diag_embed,diag_embed_backward,diagonal_copy,diagonal_scatter_backward,diagflat,reshape_as,to_copy}.py)
 ```

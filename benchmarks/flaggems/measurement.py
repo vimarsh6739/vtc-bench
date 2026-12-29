@@ -124,16 +124,36 @@ def separate_postprocess(launches, expected):
     return launches[: -len(expected)], tail
 
 
-def time_step(step, launches, *, repeats, phase="backward", kernel_scope=True):
-    """Capture the complete step. Attribute named Triton work separately."""
+def time_step(
+    step, launches, *, repeats, phase="backward", kernel_scope=True, capture_graph=True
+):
+    """Profile the complete step. Attribute named Triton work separately."""
     import torch
     from torch.profiler import profile, ProfilerActivity
 
-    graph = torch.cuda.CUDAGraph()
-    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
-        output = step()
+    if capture_graph:
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+            output = step()
+
+        def replay():
+            graph.replay()
+            return output
+
+        def duration(events):
+            return max(e.time_range.end for e in events) - events[0].time_range.start
+
+    else:
+        # e.g. diag_embed_backward constructs device metadata on the host.
+        # Keep this work in the measurement on both sides, without host gaps.
+        phase += "_gpu"
+        replay = step
+
+        def duration(events):
+            return sum(e.time_range.elapsed_us() for e in events)
+
     for _ in range(5):
-        graph.replay()
+        replay()
     torch.cuda.synchronize()
     target = launches[0]["kernel"] if kernel_scope and len(launches) == 1 else None
     runs = {phase: []}
@@ -143,7 +163,7 @@ def time_step(step, launches, *, repeats, phase="backward", kernel_scope=True):
     for _ in range(3):
         with profile(activities=[ProfilerActivity.CUDA]) as capture:
             for _ in range(repeats):
-                graph.replay()
+                result = replay()
             torch.cuda.synchronize()
         events = sorted(
             (
@@ -161,21 +181,22 @@ def time_step(step, launches, *, repeats, phase="backward", kernel_scope=True):
         if pattern is None:
             pattern = [e.name for e in events[:n]]
         if [e.name for e in events] != pattern * repeats:
-            raise RuntimeError("CUDA graph launches differ between replays")
+            raise RuntimeError("CUDA launches differ between replays")
         if target and pattern.count(target) != 1:
             raise RuntimeError(f"Expected one {target} in {pattern}")
         trim = repeats // 4
         steps = [events[i * n : (i + 1) * n] for i in range(trim, repeats - trim)]
-        runs[phase].append(
-            median(
-                max(e.time_range.end for e in s) - s[0].time_range.start for s in steps
-            )
-        )
+        runs[phase].append(median(duration(s) for s in steps))
         if target:
             runs["kernel"].append(
                 median(s[pattern.index(target)].time_range.elapsed_us() for s in steps)
             )
-    return {"runs_us": runs, "events": pattern, "replays": repeats}, output
+    return {
+        "runs_us": runs,
+        "events": pattern,
+        "replays": repeats,
+        "timing_mode": "cuda_graph" if capture_graph else "eager_gpu_sum",
+    }, result
 
 
 def evaluate(case, dtype, generated, seed, repeats):
@@ -269,7 +290,11 @@ def evaluate(case, dtype, generated, seed, repeats):
     )
     if repeats:
         timing, replayed = time_step(
-            step, launches, repeats=repeats, kernel_scope=case.kernel_scope
+            step,
+            launches,
+            repeats=repeats,
+            kernel_scope=case.kernel_scope,
+            capture_graph=case.capture_graph,
         )
         check(named(g_keys, replayed), expected, dtype)
         row.update(timing)

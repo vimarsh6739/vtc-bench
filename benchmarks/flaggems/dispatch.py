@@ -68,12 +68,18 @@ def verify_dispatch(entry, row):
         if forward[: len(expected_prefix)] != expected_prefix:
             raise RuntimeError(f"Missing preparation of saved means {forward}")
         forward = forward[len(expected_prefix) :]
+    if row["op"] in ("diagflat_complex", "diagflat_scatter"):
+        if forward != ["_diagflat_zero_kernel", "_diagflat_scatter_kernel"]:
+            raise RuntimeError(f"Wrong diagonal initialization {forward}")
     if row["op"] == "nanmean_staged" and not generated:
         prep = ["_masked_parts", "sum_kernel_1", "sum_kernel_2"]
         if forward[: len(prep)] != prep:
             raise RuntimeError(f"Missing saved mask and count preparation {forward}")
         forward = forward[len(prep) :]
     if not generated and row["op"] in (
+        "diagonal_scatter",
+        "batch_stats",
+        "batch_stats_multi",
         "cudnn_bn_large_double",
         "batch_no_update_split",
         "te_rmsnorm",
@@ -91,6 +97,7 @@ def verify_dispatch(entry, row):
         if derivatives != expected:
             raise RuntimeError(f"Wrong normalization stages {derivatives}")
     if not generated and row["op"] in {
+        "batch_elemt",
         "batch_eval",
         "batch_norm",
         "batch_update",

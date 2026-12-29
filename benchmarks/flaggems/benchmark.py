@@ -33,6 +33,7 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "diagflat_complex",
     "instance_eval",
     "std_mean_full",
     *(k for k in OPS if k.startswith("std_mean_") and k.endswith("_complex")),
@@ -165,6 +166,8 @@ def compare(ref, vtc):
             raise RuntimeError(f"Mismatched {key} across checkouts")
     if ref.get("cotangent_scale") != vtc.get("cotangent_scale"):
         raise RuntimeError("Mismatched cotangent_scale across checkouts")
+    if ref.get("timing_mode") != vtc.get("timing_mode"):
+        raise RuntimeError("Mismatched timing_mode across checkouts")
     ratios = {}
     if "runs_us" in ref:
         for scope, values in ref["runs_us"].items():
@@ -198,7 +201,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument(
-        "--replays", type=int, default=31, help="CUDA graph replays per trial"
+        "--replays", type=int, default=31, help="steady-state repetitions per trial"
     )
     parser.add_argument(
         "--output", type=Path, help="one JSON file with all selected results"

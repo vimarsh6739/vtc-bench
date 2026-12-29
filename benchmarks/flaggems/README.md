@@ -73,7 +73,7 @@ Installing FlagGems would introduce a second copy of the operators.
 
 The runner compiles and autotunes before observing steady-state launches.
 It checks the observed Triton launch count and generated derivative name.
-It captures a CUDA graph, warms it, profiles three trials (31 replays each
+By default it captures a CUDA graph, warms it, profiles three trials (31 replays each
 by default), trims the outer quarters and records trial medians in microseconds.
 The ratio is median VTC time divided by median handwritten time.
 A replay must still produce correct results.
@@ -84,6 +84,11 @@ A replay must still produce correct results.
   For mm_syrk the transpose view also contributes to the gradient.
   For half-precision baddbmm autograd reduces the expanded bias. Both
   cases suppress the isolated kernel timing because it omits required work.
+* `backward_gpu` is the sum of GPU event durations in an eager backward.
+  Both arms use this scope for `diag_embed` and `diag_embed_view`, where
+  the original backward copies shape metadata from pageable host memory
+  and cannot be graphed. This includes GPU copies and excludes host gaps.
+  Check `timing_mode` in the results before comparing across cases.
 * `forward_jvp` measures both value and tangent. FlagGems computes the value
   before its JVP consumes it. VTC computes both in one launch. These are
   multi-launch comparisons without a single-kernel ratio. The higher-order

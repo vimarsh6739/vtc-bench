@@ -1049,22 +1049,22 @@ ops/baddbmm.py:478:_zero_fill_kernel,generic,entry,forward,auxiliary,separate,no
 ops/baddbmm.py:511:baddbmm_kernel,generic,entry,forward,multiple,validated,observed,ops/baddbmm.py:84:_matrix_gradients_kernel,baddbmm,
 ops/bartlett_window.py:28:bartlett_window_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/batch_norm.py:36:linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/batch_norm.py:50:_fused,generic,entry,backward,derivative,comparator,none,,batch_eval|batch_functional|batch_norm|batch_update|batch_update_fused|batch_update_split,
-ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel,generic,entry,backward,derivative,comparator,none,,batch_functional|batch_norm|batch_update|batch_update_fused|batch_update_split|instance_eval,
+ops/batch_norm.py:50:_fused,generic,entry,backward,derivative,comparator,none,,batch_elemt|batch_eval|batch_functional|batch_norm|batch_update|batch_update_fused|batch_update_split,
+ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel,generic,entry,backward,derivative,comparator,none,,batch_elemt|batch_functional|batch_norm|batch_update|batch_update_fused|batch_update_split|instance_eval,
 ops/batch_norm.py:494:batch_norm_forward_kernel,generic,entry,forward,multiple,validated,observed,ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel|ops/batch_norm.py:50:_fused|ops/batch_norm.py:839:_bn_bwd_tile_kernel,batch_eval|batch_norm,
 ops/batch_norm.py:626:_bn_bwd_contig_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/batch_norm.py:737:_bn_bwd_strided_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/batch_norm.py:839:_bn_bwd_tile_kernel,generic,entry,backward,derivative,comparator,none,,batch_eval|batch_legit_eval,
 ops/batch_norm.py:933:_bn_bwd_finalize_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/batch_norm_elemt.py:42:batch_norm_elemt_kernel,generic,entry,forward,single,candidate,family,ops/batch_norm.py:50:_fused|ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel|ops/batch_norm.py:626:_bn_bwd_contig_kernel|ops/batch_norm.py:737:_bn_bwd_strided_kernel|ops/batch_norm.py:839:_bn_bwd_tile_kernel|ops/batch_norm.py:933:_bn_bwd_finalize_kernel|ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,,"Fixed mean and inverse scale, or chained after batch_norm_stats."
+ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel,generic,entry,backward,derivative,comparator,none,,batch_stats|batch_stats_multi,
+ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,generic,entry,backward,derivative,comparator,none,,batch_stats|batch_stats_multi,
+ops/batch_norm_elemt.py:42:batch_norm_elemt_kernel,generic,entry,forward,single,validated,observed,ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel|ops/batch_norm.py:50:_fused|ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,batch_elemt|batch_stats|batch_stats_multi,
 ops/batch_norm_gather_stats.py:32:batch_norm_gather_stats_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/batch_norm_gather_stats_with_counts.py:32:batch_norm_gather_stats_with_counts_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/batch_norm_no_update_backward.py:64:batch_norm_no_update_backward_kernel,generic,entry,backward,derivative,comparator,none,,batch_no_update|batch_no_update_split,
 ops/batch_norm_no_update_backward.py:243:batch_norm_no_update_finalize_kernel,generic,entry,backward,derivative,comparator,none,,batch_no_update_split,
-ops/batch_norm_stats.py:31:batch_norm_stats_kernel_multi_channel,generic,entry,forward,stage,separate,family,ops/batch_norm.py:50:_fused|ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel|ops/batch_norm.py:626:_bn_bwd_contig_kernel|ops/batch_norm.py:737:_bn_bwd_strided_kernel|ops/batch_norm.py:839:_bn_bwd_tile_kernel|ops/batch_norm.py:933:_bn_bwd_finalize_kernel|ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,,Differentiate through batch_norm_elemt for training. The manual chain also includes batch_norm_backward_elemt.
-ops/batch_norm_stats.py:104:batch_norm_stats_kernel,generic,entry,forward,stage,separate,family,ops/batch_norm.py:50:_fused|ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel|ops/batch_norm.py:626:_bn_bwd_contig_kernel|ops/batch_norm.py:737:_bn_bwd_strided_kernel|ops/batch_norm.py:839:_bn_bwd_tile_kernel|ops/batch_norm.py:933:_bn_bwd_finalize_kernel|ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,,Differentiate through batch_norm_elemt for training. The manual chain also includes batch_norm_backward_elemt.
+ops/batch_norm_stats.py:31:batch_norm_stats_kernel_multi_channel,generic,entry,forward,stage,validated,observed,ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,batch_stats_multi,
+ops/batch_norm_stats.py:104:batch_norm_stats_kernel,generic,entry,forward,stage,validated,observed,ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,batch_stats,
 ops/batch_norm_update_stats.py:32:batch_norm_update_stats_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/bernoulli.py:34:bernoulli_kernel,generic,entry,forward,random,separate,unique,ops/bernoulli.py:78:_bernoulli_zero_kernel,,Replay the exact random state and masks
 ops/bernoulli.py:78:_bernoulli_zero_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -1332,7 +1332,7 @@ ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,generic,entry
 ops/copy.py:49:_copy_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy.py:55:_copy_to_bool_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy.py:61:_copy_to_narrow_int_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/copy.py:68:_flat_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/copy.py:68:_flat_copy_kernel,generic,entry,forward,unpaired,comparator,none,,reshape_as,
 ops/copy.py:160:_ppu_row_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy_sparse_to_sparse_.py:29:_copy_fused,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy_sparse_to_sparse_.py:46:_copy_fused_nomask,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1481,21 +1481,21 @@ ops/deg2rad_backward.py:50:_deg2rad_backward_kernel,generic,entry,backward,deriv
 ops/dequantize.py:26:dequantize_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/detach_copy.py:29:_detach_copy_flat,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/detach_copy.py:38:_detach_copy_strided,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/diag.py:28:diag_1d_to_2d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/diag.py:49:diag_2d_to_1d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/diag_embed.py:31:copy_func,generic,pointwise,forward,stage,separate,unique,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/diag_embed.py:36:_diag_embed_dense,generic,entry,forward,single,candidate,unique,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,,"Check launch, activities and independent math"
-ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/diag.py:28:diag_1d_to_2d_kernel,generic,entry,forward,unpaired,validated,observed,ops/diag.py:49:diag_2d_to_1d_kernel,diag_matrix|diag_vector,
+ops/diag.py:49:diag_2d_to_1d_kernel,generic,entry,forward,unpaired,validated,observed,ops/diag.py:28:diag_1d_to_2d_kernel,diag_matrix|diag_vector,
+ops/diag_embed.py:31:copy_func,generic,pointwise,forward,stage,validated,observed,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,diag_embed_view,
+ops/diag_embed.py:36:_diag_embed_dense,generic,entry,forward,single,validated,observed,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,diag_embed,
+ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,generic,entry,backward,derivative,comparator,none,,diag_embed|diag_embed_view,
 ops/diagflat.py:87:_diagflat_zero_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/diagflat.py:110:_diagflat_fill_diag_kernel,generic,entry,forward,stage,separate,unique,ops/diagflat.py:224:_diagflat_gather_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/diagflat.py:170:_diagflat_tile_kernel,generic,entry,forward,single,candidate,unique,ops/diagflat.py:224:_diagflat_gather_kernel,,"Check launch, activities and independent math"
-ops/diagflat.py:208:_diagflat_scatter_kernel,generic,entry,forward,stage,separate,unique,ops/diagflat.py:224:_diagflat_gather_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/diagflat.py:224:_diagflat_gather_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/diagonal.py:27:copy_func,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/diagonal_copy.py:28:copy_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/diagonal_scatter.py:12:scatter_diag_kernel,generic,entry,forward,multiple,candidate,family,ops/diagonal_scatter_backward.py:76:_copy_zero_diagonal_kernel|ops/diagonal_scatter_backward.py:107:_gather_diagonal_kernel,,Account for the complete launch chain
-ops/diagonal_scatter_backward.py:76:_copy_zero_diagonal_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/diagonal_scatter_backward.py:107:_gather_diagonal_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/diagflat.py:110:_diagflat_fill_diag_kernel,generic,entry,forward,stage,validated,observed,ops/diagflat.py:224:_diagflat_gather_kernel,diagflat_fill,
+ops/diagflat.py:170:_diagflat_tile_kernel,generic,entry,forward,single,validated,observed,ops/diagflat.py:224:_diagflat_gather_kernel,diagflat_tile,
+ops/diagflat.py:208:_diagflat_scatter_kernel,generic,entry,forward,stage,validated,observed,ops/diagflat.py:224:_diagflat_gather_kernel,diagflat_complex|diagflat_scatter,
+ops/diagflat.py:224:_diagflat_gather_kernel,generic,entry,backward,derivative,comparator,none,,diagflat_complex|diagflat_fill|diagflat_scatter|diagflat_tile,
+ops/diagonal.py:27:copy_func,generic,pointwise,backward,derivative,comparator,none,,diagonal_copy,
+ops/diagonal_copy.py:28:copy_func,generic,pointwise,forward,unpaired,validated,observed,ops/diagonal.py:27:copy_func,diagonal_copy,
+ops/diagonal_scatter.py:12:scatter_diag_kernel,generic,entry,forward,multiple,validated,observed,ops/diagonal_scatter_backward.py:107:_gather_diagonal_kernel|ops/diagonal_scatter_backward.py:76:_copy_zero_diagonal_kernel,diagonal_scatter,
+ops/diagonal_scatter_backward.py:76:_copy_zero_diagonal_kernel,generic,entry,backward,derivative,comparator,none,,diagonal_scatter,
+ops/diagonal_scatter_backward.py:107:_gather_diagonal_kernel,generic,entry,backward,derivative,comparator,none,,diagonal_scatter,
 ops/diff.py:35:diff_kernel_1d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/diff.py:51:diff_kernel_2d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/digamma_.py:28:digamma_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2977,7 +2977,7 @@ ops/replication_pad2d_backward.py:85:_edges_atomic_kernel,generic,entry,backward
 ops/replication_pad3d.py:33:replicationpad3d_kernel,generic,entry,forward,single,validated,observed,ops/replication_pad3d_backward.py:104:_copy_rows_kernel|ops/replication_pad3d_backward.py:52:_replication_pad3d_backward_kernel,replication_pad3d,
 ops/replication_pad3d_backward.py:52:_replication_pad3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad3d,
 ops/replication_pad3d_backward.py:104:_copy_rows_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad3d,
-ops/reshape_as.py:66:_tile_copy_kernel,generic,entry,forward,single,candidate,reuse,ops/reshape_as.py:66:_tile_copy_kernel,,"Check launch, activities and independent math"
+ops/reshape_as.py:66:_tile_copy_kernel,generic,entry,forward,single,validated,observed,ops/copy.py:68:_flat_copy_kernel,reshape_as,
 ops/resize.py:28:_resize_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/resize_as.py:29:_resize_as_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/resolve_conj.py:27:resolve_conj_kernel_1d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3558,8 +3558,8 @@ ops/thnn_fused_gru_cell_backward.py:267:_gru_bias_backward_stage2_kernel,generic
 ops/threshold.py:27:threshold_kernel,generic,pointwise,forward,single,validated,observed,ops/threshold.py:33:threshold_backward_kernel,threshold,
 ops/threshold.py:33:threshold_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,threshold,
 ops/threshold_.py:28:threshold_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/to.py:43:_to_copy_func,generic,pointwise,forward,single,candidate,unique,ops/to.py:79:_to_copy_backward_kernel,,"Check launch, activities and independent math"
-ops/to.py:79:_to_copy_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/to.py:43:_to_copy_func,generic,pointwise,forward,single,validated,observed,ops/to.py:79:_to_copy_backward_kernel,to_copy,
+ops/to.py:79:_to_copy_backward_kernel,generic,entry,backward,derivative,comparator,none,,to_copy,
 ops/to_dense_backward.py:54:_cast_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/to_sparse_semi_structured.py:64:_to_sss_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/to_sparse_semi_structured.py:206:_row_counts,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

@@ -33,7 +33,8 @@ CUDNN = (
     "cudnn_bn_large",
     "cudnn_bn_large_double",
 )
-OPS = (*ENTRIES, *CUDNN)
+CHANNEL = ("batch_elemt", "batch_stats", "batch_stats_multi")
+OPS = (*CHANNEL, *ENTRIES, *CUDNN)
 
 
 def make(op, config, rand, generated):
@@ -43,6 +44,66 @@ def make(op, config, rand, generated):
     eps = 1e-4
     momentum = 0.13
     tail = config == "tail"
+    if op in CHANNEL:
+        stats = import_module("flag_gems.ops.batch_norm_stats")
+        elems = import_module("flag_gems.ops.batch_norm_elemt")
+        if op == "batch_stats_multi":
+            shape = (3, 257, 31) if tail else (4, 1024, 64)
+        else:
+            shape = (3, 7, 73) if tail else (8, 16, 1024)
+        n, c, spatial = shape
+        inputs = {"x": rand(*shape), "w": rand(c), "b": rand(c)}
+        train = op != "batch_elemt"
+        active = tuple(inputs)
+        if not train:
+            inputs.update(mu=rand(c), r=rand(c).abs() + 0.5)
+
+        def forward(x, w, b, mu=None, r=None):
+            if train:
+                stat = (
+                    stats.batch_norm_stats_vtc if generated else stats.batch_norm_stats
+                )
+                mu, r = stat(x, eps)
+            element = (
+                elems.batch_norm_elemt_vtc if generated else elems.batch_norm_elemt
+            )
+            y = element(x, w, b, mu, r)
+            return (y, mu, r) if train else y
+
+        def gold(x, w, b, mu=None, r=None):
+            if train:
+                return torch.native_batch_norm(x, w, b, None, None, True, 0.1, eps)
+            return (x - mu[None, :, None]) * r[None, :, None] * w[None, :, None] + b[
+                None, :, None
+            ]
+
+        kwargs = (
+            dict(handwritten_launches=2, generated_launches=2, kernel_scope=False)
+            if train
+            else {}
+        )
+        if generated:
+            return autograd_case(inputs, active, forward, gold, **kwargs)
+        count = torch.tensor([n * spatial], device="cuda", dtype=torch.int32)
+
+        def backward(xs, ys, dy):
+            x, w, _ = xs[:3]
+            if not train:
+                bn = import_module("flag_gems.ops.batch_norm")
+                return bn.native_batch_norm_backward(
+                    dy[0], x, w, save_mean=xs[3], save_invstd=xs[4], train=False
+                )
+            reduce = import_module(
+                "flag_gems.ops.batch_norm_backward_reduce"
+            ).batch_norm_backward_reduce
+            apply = import_module(
+                "flag_gems.ops.batch_norm_backward_elemt"
+            ).batch_norm_backward_elemt
+            a, b, dw, db = reduce(dy[0], x, ys[1], ys[2], w, True, True, True)
+            dx = apply(dy[0], x, ys[1], ys[2], w, a, b, count)
+            return dx, dw, db
+
+        return Case(inputs, active, forward, gold, backward, **kwargs)
     if op in CUDNN:
         if op == "cudnn_bn_nvidia":
             shape = (3, 5, 1027) if tail else (4, 8, 1024)

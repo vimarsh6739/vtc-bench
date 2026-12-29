@@ -89,6 +89,8 @@ def test_ratios_use_only_matching_scopes_and_inputs():
     reference = dict(base, runs_us={"backward": [1, 2, 4]})
     generated = dict(base, runs_us={"backward": [8, 4, 2], "kernel": [1]})
     assert compare(reference, generated) == {"backward": 2.0}
+    with pytest.raises(RuntimeError, match="timing_mode"):
+        compare(reference, dict(generated, timing_mode="eager_gpu_sum"))
     for key in base:
         with pytest.raises(RuntimeError, match=key):
             compare(reference, dict(generated, **{key: "other"}))
