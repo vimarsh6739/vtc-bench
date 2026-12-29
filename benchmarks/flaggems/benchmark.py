@@ -26,14 +26,27 @@ ROOT = Path(__file__).resolve().parents[2]
 DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
-FP64_ONLY = {"cudnn_bn_eval_double", "cudnn_bn_train_double", "cudnn_bn_large_double"}
+FP64_ONLY = {
+    "median_global_double",
+    "median_rows_double",
+    "cudnn_bn_eval_double",
+    "cudnn_bn_train_double",
+    "cudnn_bn_large_double",
+}
 LOW_PRECISION_ONLY = {
+    "median_global_half",
+    "median_sort",
+    "median_rows_half",
+    "median_strided_half",
     "vdot_staged",
     "scaled_softmax",
     "std_mean_full_half",
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "median_global",
+    "median_rows",
+    "median_strided",
     "vdot",
     "vdot_complex",
     *(k for k in OPS if k.startswith(("aten_pdist", "pdist")) or k == "cdist"),

@@ -19,6 +19,8 @@ def reduce_row(x, y, mode: tl.constexpr):
         selected = ok & (a == top)
         if mode == "integer":
             n = tl.sum(selected.to(tl.int32), 0).to(tl.float32)
+        elif mode == "uitofp":
+            n = tl.sum(selected.to(tl.float64), 0)
         else:
             n = tl.sum(tl.where(selected, 1.0, 0.0), 0)
         r = tl.sum(tl.where(selected, a, 0.0), 0) / n
@@ -45,5 +47,5 @@ def run(mode):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=("integer", "float", "flat"))
+    p.add_argument("mode", choices=("integer", "float", "flat", "uitofp"))
     run(p.parse_args().mode)

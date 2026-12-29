@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 471 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 360 one-to-one backward comparisons
+The current checkpoint contains 476 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 371 one-to-one backward comparisons
 are the primary group. 122 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 456 distinct differentiated
-definitions. These include 454 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 464 distinct differentiated
+definitions. These include 462 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 456 | Actual differentiated source exercised against FP64 |
-| comparator | 297 | Handwritten side of a validated comparison |
+| validated | 464 | Actual differentiated source exercised against FP64 |
+| comparator | 299 | Handwritten side of a validated comparison |
 | blocked | 19 | Reproduced a limitation on the actual primal |
-| candidate | 89 | Review queue of potential additional pairs |
-| separate | 22,404 | Other roles or blockers documented per definition |
+| candidate | 81 | Review queue of potential additional pairs |
+| separate | 22,402 | Other roles or blockers documented per definition |
 
-The provisional worklist of 564 includes 456 validated definitions and
+The provisional worklist of 564 includes 464 validated definitions and
 19 [reproduced blockers](blockers.csv). Of the
-89 leads, 32 look like direct pairs, 44 need launch accounting, 13
+81 leads, 32 look like direct pairs, 44 need launch accounting, 5
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2009,4 +2009,45 @@ python benchmarks/flaggems/scatter_probe.py --warps 4
 python benchmarks/flaggems/atomic_probe.py prod
 python benchmarks/flaggems/atomic_probe.py amax
 python benchmarks/flaggems/atomic_probe.py amin
+```
+
+## Median selection and ties
+
+Eight definitions cover eleven single-kernel comparisons. The indexed
+API retains its indices. Each primal now chooses a position, then reads
+the value at that position. A constexpr flag reuses the saved positions
+for reverse mode. The short dimension and sorting comparisons explicitly
+invoke floating kernels that are usually bypassed by key selection. FP16
+and BF16 share two definitions. The two FP32 entries and the FP64 row
+entry use their own key comparators. The non-contiguous axis route moves
+the packed gradient back into input order.
+
+Global reduction has a different tie convention. The VTC entry
+`median_vtc` covers single-program floating key selection. It uses
+the original stored scalar as a passive selector and takes the centered
+mean of all samples equal to that scalar. This preserves the selected
+finite value and splits the cotangent equally. The explicit flat sorting
+entry uses the same formulation. Tests include several NaNs, infinities
+and repeated finite values. Global multi-launch radix, which reconstructs
+the median from integer key bytes without an active floating input at
+finalization, is outside that entry. Its original API remains available.
+
+A direct conversion of the selected boolean vector to FP64 makes
+`arith.uitofp` active and fails TTIR reverse mode on the pinned compiler.
+The equivalent floating selection of ones and zeros gives a passive
+count. This is a candidate for an activity analysis improvement. The
+standalone extrema probe reproduces the distinction.
+
+The four quick median suites gave 1,194 passes and one skip during
+indexed integration. The final non-quick backward and VTC selection
+gave 157 passes and 12 skips. Default and dense profiles passed on
+both checkouts. The BF16 direct, sorting, low-precision row and strided,
+small flat and global row variants passed separately.
+
+```sh
+python run-benchmark.py flaggems --op median_direct median_sort median_rows median_strided median_rows_half median_strided_half median_rows_double --check-only
+python run-benchmark.py flaggems --op median_flat median_global median_global_half median_global_double --config dense --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_median.py tests/test_median_dim.py -k 'backward or vtc')
+python benchmarks/flaggems/extrema_probe.py uitofp
+python benchmarks/flaggems/extrema_probe.py float
 ```
