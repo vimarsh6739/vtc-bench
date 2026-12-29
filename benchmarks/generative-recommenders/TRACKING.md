@@ -27,6 +27,16 @@ is assigned to a missing derivative. Each linked commit below belongs to
 the [fork branch](https://github.com/vimarsh6739/generative-recommenders/tree/vtc).
 See the [runner guide](README.md) for the validation protocol.
 
+The 61 entry points include two definitions with no host launch at
+the pin, 23 and 81. ID 67 is launched through `torch.library.wrap_triton`. The
+helper table lists direct callers in the upstream JIT source. IDs
+8 and 40 are integrations with CuTeDSL RO-norm and CUDA preprocessing
+respectively. Neither has a standalone Triton primal. In the Triton
+preprocessing wrapper, the pointwise SiLU is an ATen operation. The
+separate LayerNorm, addmm and attention launches have their own entries.
+The fused backward kernels that also reconstruct a forward activation
+are identified under [gating and dropout](#fused-normalization-gating-and-dropout).
+
 ## Primal candidates
 
 | ID | Source | Case | Handwritten backward | Status | Scope |
@@ -38,8 +48,8 @@ See the [runner guide](README.md) for the validation protocol.
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 paired cases passed, upstream property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | paired direct launch passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs and 12 upstream cases passed, property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs and partial-wave test passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
@@ -72,7 +82,7 @@ See the [runner guide](README.md) for the validation protocol.
 
 | ID | Source | Role or callers |
 |---:|---|---|
-| 8 | [`_colsum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_colsum_finalize.py#L38) | Finalize column sums for preprocessing |
+| 8 | [`_colsum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_colsum_finalize.py#L38) | CuTeDSL RO-norm backward postpass for dW and dG |
 | 26 | [`_hstu_attn_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L2503) | 22, also used as reference for 23 |
 | 31 | [`_ln_mul_dropout_bwd_dx_du_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L533) | 29 |
 | 32 | [`_ln_mul_dropout_bwd_dx_du`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L769) | 30 or 11 |
@@ -81,7 +91,7 @@ See the [runner guide](README.md) for the validation protocol.
 | 36 | [`_group_norm_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2223) | 35 partial reduction |
 | 38 | [`_helion_ln_mul_dropout_bwd_dx_du`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2799) | 37 |
 | 39 | [`_helion_ln_mul_dropout_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2960) | 38 partial reduction |
-| 40 | [`_copy_u_grad_and_column_sum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_preprocess_bwd.py#L27) | Copy dU and reduce projection bias |
+| 40 | [`_copy_u_grad_and_column_sum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_preprocess_bwd.py#L27) | CUDA preprocessing backward copies dU and partially reduces projection bias |
 | 42 | [`_jagged_jagged_bmm_reduce_sum`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L493) | 41 dense + bias |
 | 43 | [`_jagged_jagged_bmm_reduce_sum_splitk`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L642) | 41 alternative split-K |
 | 45 | [`jagged_reduce_sum`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L928) | 44 dense gradient |
@@ -105,23 +115,23 @@ See the [runner guide](README.md) for the validation protocol.
 
 ## Inline JIT helpers
 
-| ID | Source | Role or callers |
+| ID | Source | Direct caller IDs |
 |---:|---|---|
-| 2 | [`_compute_pid`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L622) | 4–6 |
+| 2 | [`_compute_pid`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L622) | 3, 6 |
 | 3 | [`_addmm_persistent_tile_body`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L632) | 4 |
-| 7 | [`acc_dq`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_attention_utils.py#L28) | 26 |
+| 7 | [`acc_dq`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_attention_utils.py#L28) | 24 |
 | 13 | [`_hstu_attn_fwd_one_block`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L379) | 14 |
 | 14 | [`_hstu_attn_fwd_compute`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L476) | 22, 23 |
 | 15 | [`_hstu_attn_fwd_compute_main_loop_tlx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L728) | 21 |
 | 16 | [`_hstu_attn_fwd_compute_main_loop_tlx_pipelined`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L855) | 21 |
-| 17 | [`_hstu_attn_fwd_load_K_or_V`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1085) | 15, 16, 20 |
+| 17 | [`_hstu_attn_fwd_load_K_or_V`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1085) | 20 |
 | 18 | [`_hstu_attn_fwd_load_Q`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1120) | 20 |
-| 19 | [`_hstu_attn_fwd_caculate_range`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1167) | 14, 21 |
+| 19 | [`_hstu_attn_fwd_caculate_range`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1167) | 20, 21 |
 | 20 | [`_hstu_attn_fwd_load_Q_K_V`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1209) | 21 |
 | 21 | [`_hstu_attn_fwd_compute_tlx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1422) | 22 |
 | 24 | [`_hstu_attn_bwd_one_block`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1933) | 25 |
 | 25 | [`_hstu_attn_bwd_one_col_block`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L2059) | 26 |
-| 27 | [`rand3x`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L100) | 29–32 |
+| 27 | [`rand3x`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L100) | 30, 32, 37, 38 |
 | 46 | [`concat_2D_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1442) | 47, 48 |
 | 49 | [`split_2D_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1612) | 50, 51 |
 | 52 | [`concat_2D_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2447) | 53, 54 |
@@ -314,8 +324,10 @@ The derivative still uses the original descriptor base when the output
 is omitted and raises `RequiredPrimal`. Eliminating those uses could save
 a private buffer and a seed copy. **5 and 6** require TLX local memory,
 asynchronous tasks and barriers on datacenter Blackwell. Without the
-extension the unmodified forward cannot execute. A generic generated
-matrix VJP does not count as coverage of the two TLX definitions.
+extension the unmodified forward cannot execute. On a TLX-enabled target, the
+training wrapper for 6 would still use the VTC pullback for 1 on this
+mathematically identical GEMM. We do not count this as differentiation
+of the TLX launch. The explicit API for 5 is forward-only.
 
 ```sh
 python benchmarks/generative-recommenders/repros/descriptor.py          # primal passes, reverse rejects src
@@ -514,6 +526,15 @@ uses the original descriptor forward and replays with equivalent pointer
 loads for the derivative. All generated launches
 reported zero scratch. The upstream property tests are running.
 
+Twelve fixed upstream calls cover FP32 and BF16, both with and without
+TMA. At each combination they check forward and backward against PyTorch,
+delta inference against PyTorch and the cache against the full result.
+All passed. To run these in the FBGEMM environment use
+
+```sh
+python benchmarks/generative-recommenders/repros/upstream_cases.py attention
+```
+
 **Caller interactions.** The original backward returned inference
 tensors. When Q, K and V are one leaf, PyTorch may accumulate the three
 gradients in place, which inference tensors forbid. The fork uses
@@ -548,8 +569,9 @@ scratch bytes per program for the plain and context-window cases.
 The host harness limits the grid to the smaller of the SM count and
 half the number of tiles rounded up. The fork specializes the number
 of waves for reverse, retains the original descending traversal and
-guards inactive programs in the last wave. Reducing storage across
-this outer loop remains an optimization opportunity. Its reference is the original
+guards inactive programs in the last wave. The regression covers
+350 tiles on 170 programs with a 10-program final wave in both
+directions. Reducing storage across this outer loop remains an optimization opportunity. Its reference is the original
 nonpersistent attention backward. This case measures the same derivative
 but does not represent a current upstream training dispatch.
 
@@ -610,8 +632,8 @@ projection, moving across one rounding midpoint changed the gradient
 of weight [241, 67] by 1.1563e-5 on the frozen side. Its gradient
 was actually closer to FP64 for that element. After the change, 33 of
 512,000 BF16 activations differed from PyTorch instead of 48 and the
-weight gradient passed the original check. All eight direct calls of
-the upstream GroupNorm test body and five paired cases passed. The
+weight gradient passed the original check. All 48 GroupNorm flag combinations in
+the upstream test body and all five paired cases passed. The
 generated gradients reached 3.50e-7 maximum relative L2 in these pairs.
 
 **Remaining upstream BF16 assertion for 30.** The high-level
@@ -632,8 +654,21 @@ before projection misses the PyTorch comparison. We retain the upstream
 primal arithmetic and the failing assertion. This is a numerical
 difference outside the direct kernel comparison.
 
+To check what the failing forward assertion hides, the independent
+sigmoid probe evaluates all six gradients for all eight configurations.
+Both PyTorch and the fork passed the FP64 checks, at most 0.00265
+relative L2 and 0.00558 relative infinity norm. In a direct elementwise
+comparison of the two weight gradients, three entries per case were
+outside the upstream threshold. The other five gradients passed.
+When given the same BF16 gated activation, PyTorch addmm with autograd
+and the fork passed the original elementwise comparisons for both the
+forward and the weight gradient. The tests below retain the original
+assertion and check the gradients independently.
+
 ```sh
 p=benchmarks/generative-recommenders/repros
+python "$p/sigmoid_gradients.py"
+python "$p/upstream_cases.py" projection  # expected 88 passes and 8 failures
 for arm in ref vtc; do
   python "$p/projection_precision.py" "$arm"
   python "$p/sigmoid_projection.py" "$arm"
@@ -774,7 +809,7 @@ The tested GPU selects the ordinary Triton forward.
   tensor-core replay of the widened values changed another entry in a
   SiLU projection. The fork uses an IEEE FP32 128-column reduction
   for these wider BF16 projections. Both cases then had zero different
-  cotangent codes from PyTorch on SM120. All eight GroupNorm calls
+  cotangent codes from PyTorch on SM120. All 48 GroupNorm calls
   and 40 non-group calls passed. The remaining eight non-group calls
   stop in the sigmoid forward described above. The original test
   tolerances are unchanged.

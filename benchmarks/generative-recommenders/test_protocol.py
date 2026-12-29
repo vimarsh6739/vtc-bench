@@ -193,6 +193,7 @@ class ProtocolTest(unittest.TestCase):
         root = ROOT / f"{NAME}-ref" / "generative_recommenders"
         self.assertTrue(root.exists(), "Initialize the reference submodule")
         found = []
+        bodies = {}
         # Search every tracked Python file, including tests and scripts.
         files = git(root.parent, "ls-files", "--", "*.py").splitlines()
         for rel in files:
@@ -204,11 +205,37 @@ class ProtocolTest(unittest.TestCase):
                         ast.unparse(d).split("(")[0] == "triton.jit" for d in node.decorator_list
                     ):
                         found.append((node.name, f"{path.relative_to(root)}#L{node.lineno}"))
+                        bodies[found[-1]] = node
         doc = Path(__file__).with_name("TRACKING.md").read_text()
         listed = re.findall(
             r"\[`(\w+)`\]\(https://github.com/[^)]+/generative_recommenders/(ops/[^)]+)\)", doc
         )
         self.assertCountEqual(listed, found)
+        ids = {
+            int(i): (name, source)
+            for i, name, source in re.findall(
+                r"^\| (\d+) \| \[`(\w+)`\]\(https://github.com/[^)]+/generative_recommenders/(ops/[^)]+)\)",
+                doc,
+                re.M,
+            )
+        }
+        self.assertCountEqual(ids.values(), found)
+        # Resolve duplicate JIT names locally before looking across modules.
+        calls = {}
+        for caller, (name, source) in ids.items():
+            for call in ast.walk(bodies[name, source]):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+                    continue
+                candidates = [i for i, (callee, _) in ids.items() if callee == call.func.id]
+                for i in candidates:
+                    if len(candidates) == 1 or ids[i][1].split("#")[0] == source.split("#")[0]:
+                        calls.setdefault(i, set()).add(caller)
+        inline = doc.split("## Inline JIT helpers")[1].split("## ")[0]
+        targets = {
+            int(i): set(map(int, callers.split(", ")))
+            for i, callers in re.findall(r"^\| (\d+) \| [^|]+ \| ([\d, ]+) \|$", inline, re.M)
+        }
+        self.assertEqual(targets, calls)
         sources = {(n, url.split("#")[0]) for n, url in found}
         cases = {(s.primal, f"ops/{s.source}") for s in OPS.values()}
         self.assertEqual(len(cases), len(OPS))
