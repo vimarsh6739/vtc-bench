@@ -58,14 +58,14 @@ See the [runner guide](README.md) for the validation protocol.
 | 62 | [`_concat_2D_jagged_jagged_lb_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L111) | `concat-lb` | 64 | tested ([`4af606f`](https://github.com/vimarsh6739/generative-recommenders/commit/4af606fd8f136b4d487181d9dac483534e9a0f34)) | Load balanced, optional replace. |
 | 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | tested ([`c940473`](https://github.com/vimarsh6739/generative-recommenders/commit/c940473fd40463c75169d2ed7240c114bda7c9a8)) | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
 | 67 | [`_jagged_reverse_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L106) | `jagged-reverse` | 67 | tested ([`2c6170b`](https://github.com/vimarsh6739/generative-recommenders/commit/2c6170bbc2cbe317125849d29ec9da43e08a3c6f)) | Self inverse on mapped rows. Padding rows have zero derivative. |
-| 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | tested ([`62f62b4`](https://github.com/vimarsh6739/generative-recommenders/commit/62f62b42d19c5b0b97f044f8b305152030da8853)) | Separate jagged_tensors implementation and launcher. |
-| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | tested ([`d55c1df`](https://github.com/vimarsh6739/generative-recommenders/commit/d55c1dfcfac7f85bd5c7daf5375facd8c86d3290)) | Two outputs, optional skip-left. |
-| 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | tested ([`0d2b2a5`](https://github.com/vimarsh6739/generative-recommenders/commit/0d2b2a53e1f6323460b663456460c6b9f063ff60)) | Separate jagged_tensors single-row implementation. |
-| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested ([`93bc51f`](https://github.com/vimarsh6739/generative-recommenders/commit/93bc51f2574c51ebc4b97efa14e3cd3e0617116b)) | Two outputs, explicit totals. |
+| 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | tested ([`62f62b4`](https://github.com/vimarsh6739/generative-recommenders/commit/62f62b42d19c5b0b97f044f8b305152030da8853), tracing [`a5f53e4`](https://github.com/vimarsh6739/generative-recommenders/commit/a5f53e40b9476307cd68a96d8ee9b7bbae441eb8)) | Separate jagged_tensors implementation and launcher. |
+| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | tested ([`d55c1df`](https://github.com/vimarsh6739/generative-recommenders/commit/d55c1dfcfac7f85bd5c7daf5375facd8c86d3290), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067)) | Two outputs, optional skip-left. |
+| 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | tested ([`0d2b2a5`](https://github.com/vimarsh6739/generative-recommenders/commit/0d2b2a53e1f6323460b663456460c6b9f063ff60), tracing [`a5f53e4`](https://github.com/vimarsh6739/generative-recommenders/commit/a5f53e40b9476307cd68a96d8ee9b7bbae441eb8)) | Separate jagged_tensors single-row implementation. |
+| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested ([`93bc51f`](https://github.com/vimarsh6739/generative-recommenders/commit/93bc51f2574c51ebc4b97efa14e3cd3e0617116b), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067)) | Two outputs, explicit totals. |
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | tested ([`225052b`](https://github.com/vimarsh6739/generative-recommenders/commit/225052b05ad84c7a82dc3dc7a244e9be5b38635e)) | No affine parameters. |
-| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested ([`3229218`](https://github.com/vimarsh6739/generative-recommenders/commit/32292187ba4a61559b44e67cf5bef4cb50d7810c)) | Swish is a specialization. Reductions and saved statistics. |
+| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested ([`3229218`](https://github.com/vimarsh6739/generative-recommenders/commit/32292187ba4a61559b44e67cf5bef4cb50d7810c), accumulation [`532885f`](https://github.com/vimarsh6739/generative-recommenders/commit/532885f8a1823011ed2f673668f3739eeca13bd8)) | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | tested ([`41609cd`](https://github.com/vimarsh6739/generative-recommenders/commit/41609cdf4e4febdda524aaa06e597a392042035c)) | SiLU and per-head striding are configurations. |
-| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested ([`bc2f622`](https://github.com/vimarsh6739/generative-recommenders/commit/bc2f6221d1ebea86d50f0707940d0c7590c6536b)) | Two sorted index streams, two shared tables. |
+| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested ([`bc2f622`](https://github.com/vimarsh6739/generative-recommenders/commit/bc2f6221d1ebea86d50f0707940d0c7590c6536b), tracing [`ddaf6af`](https://github.com/vimarsh6739/generative-recommenders/commit/ddaf6af0dc1cdab2aa3c9345763712edd5fe6585)) | Two sorted index streams, two shared tables. |
 | 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | tested ([`c798bab`](https://github.com/vimarsh6739/generative-recommenders/commit/c798bababbaf555207bd0c05915c954c9d2f73b3)) | Separate Triton source in triton_aot. |
 
 ## Backward-only kernels
@@ -242,9 +242,11 @@ tests both forward choices. This wrapper is not a new Triton definition.
 
 * **69, 71, 72, 73** use the unmodified primal definitions. Both explicit
   multirow APIs and architecture-selected launches use the generated
-  reverse. The fork captures the selected configuration on the call,
-  avoiding changes if another forward tunes a different shape before
-  backward. All four upstream 20-example randomized methods and 11
+  reverse. Both VJPs use the same custom-op boundary as the original
+  forward so fake tracing never binds fictitious addresses. The wrapper
+  saves the dispatch choice. Multirow reverse looks up the tile by the
+  forward tuning key at execution, including after a cold trace.
+  All four upstream 20-example randomized methods and 11
   paired FP64 comparisons passed. The runner pins single-row dispatch
   for 72 and 73 and checks both source and name. 69 and 71 have the same
   names as 53 and 56 in a different file.
@@ -275,6 +277,29 @@ FP32 run with seed 42). The 20-example upstream test passed too. The
 handwritten API returns the sequence gradient by identity, but launches
 85 once **per table**. Only whole backward and whole step comparisons
 make sense here.
+
+**Mixed precision in 85.** The handwritten kernel uses the dtype of the
+incoming cotangent for its running sum and only widens at the final
+atomic add. This loses small terms before they reach FP32. With 256, 1,
+−256 and 29 zeros, a single 32-row BF16 partial gives 0. With 2048, 1,
+−2048 and 29 zeros the FP16 partial gives 0. The same kernel with the
+same values widened to FP32 and FP64 PyTorch autograd both give 1.
+The FP32 table-gradient threshold is unchanged. In the default BF16
+case the reference dP and dT relative L2 errors were 0.00456 and 0.00672
+with a 32-row tile. The generated table gradients passed all four BF16
+cases and all four FP16 cases. Exact errors vary with tuning and atomics.
+
+The position VJP also has a fake implementation that describes only
+the three gradient shapes and dtypes. The upstream fake-trace test and
+the cold mixed-precision trace passed. The 130 × 32768 × 512 storage
+stress case exhausted the shared GPU on a 4.06 GiB allocation for the
+reference cotangent, before reaching the generated backward.
+
+```sh
+python benchmarks/generative-recommenders/repros/position_reduction.py
+# Nonzero exit expected from the handwritten reduction.
+python run-benchmark.py generative-recommenders --op position --config all --dtype bfloat16 --check-only
+```
 
 ### Persistent GEMM investigation
 
@@ -415,11 +440,19 @@ python "$p" native-exp
   In eight independent trials for the latter shape, maximum discrepancies
   against double-precision autograd were 1.7e-5 with FP32 additions and
   1.2e-6 with FP64 additions. The fork uses at least FP32 for shared
-  parameters and FP64 starting at 256 rows. The primal already converts
+  parameters and FP64 starting at 256 rows, or at any size for the
+  weighted LayerNorm Swish specialization. The primal already converts
   the parameters to FP32 at their loads. Changed specializations use
   combined reverse. A stable reduction across programs could avoid
   double atomics. The threshold is a caller choice for accuracy. Both
   regressions run with unchanged upstream tolerances.
+* **75, short Swish reductions**. The increasing cotangent from the
+  upstream 37 × 48 fake-trace test exposed cancellation in FP32.
+  Nine repeated eager calls with each of five data seeds reproduced
+  ten failures in 135 comparisons between launches. Widening the two
+  shared shadows reduced the count to zero, with at most 1.21e-7
+  relative L2 vs FP64. All three upstream fake traces passed. See
+  `vtc_norm_test.py::NormTest::test_swish_short_reduction`.
 * Across the normalization tests there were 19 passes and 28 passing
   subtests. Four tests required the internal Hammer tools or SM100.
   Only the Hammer-specific tests are newly guarded against unavailable
@@ -480,6 +513,16 @@ attention near the tail, TMA forward and value-only activity. The TMA case
 uses the original descriptor forward and replays with equivalent pointer
 loads for the derivative. All generated launches
 reported zero scratch. The upstream property tests are running.
+
+**Caller interactions.** The original backward returned inference
+tensors. When Q, K and V are one leaf, PyTorch may accumulate the three
+gradients in place, which inference tensors forbid. The fork uses
+`torch.no_grad` and keeps aliased active arguments disjoint on replay.
+It also permits the installed TMA allocator to serve Triton requests
+aligned to 16 bytes, including persistent reverse scratch, alongside
+its original 128-byte descriptor allocations. Five fork tests passed.
+These include two backward calls with a seed sharing Q/K/V storage,
+an empty batch, strided inputs and packed gradient destinations.
 
 **Control flow and temporary memory.** On the real primal an unbounded
 ragged loop failed with `'memref.alloc' op Triton tape exceeds the scratch
