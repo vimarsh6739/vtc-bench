@@ -15,6 +15,17 @@ sites do not add definitions. Mamba-1's CUDA selective scan, CuTe step
 and TileLang MIMO are separate languages. The Triton stages they use
 are included below.
 
+## Checks in progress
+
+The first eleven training primals are pinned. The candidate SISO
+integration passed the plain, default and packed BF16 comparisons and
+the independent quadratic oracle. Checks at the upstream 128×64 head
+dimensions are in progress. With Mamba's deterministic configuration
+selection, the initial 24 BF16 and 21 FP16 pairs passed on both arms.
+The composed SSD pullback passed the three upstream Mamba2 model tests
+with normal autotuning. Its six token-recurrence tests include BF16
+activations, FP32 inter-chunk states and exact repeat checks.
+
 ## Training primals
 
 | ID | Source | Triton definition | Status | Scope and original derivative |
@@ -153,9 +164,9 @@ are counted once. These are mappings, not additional training targets.
   and tail masks. For an FP32 gate it consumes the existing pre-gate
   output. Narrower saved values cannot replace the FP32 accumulator
   and use recomputation. Tests cover both wrapper paths and a packed
-  partial chunk with a per-head skip. The upstream determinism file's
-  32 kernel tests pass. Most call individual legacy SSD helpers, so
-  these do not verify determinism of the generated composite.
+  partial chunk with a per-head skip. Most of the 32 upstream kernel
+  determinism tests call individual legacy SSD helpers. The three
+  Mamba2 model tests exercise the full generated path.
 - **Rotary angle × dt** keeps the original PTX tanh for forward. Only
   reverse uses libdevice tanh. A constexpr upper bound on chunk count
   avoids the same scratch-offset failure as the scaled contraction.
