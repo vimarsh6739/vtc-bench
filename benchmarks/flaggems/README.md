@@ -32,7 +32,7 @@ Installing FlagGems would introduce a second copy of the operators.
   `--config tail` (default, based on 67 × 73) or `--config dense`
   (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
   The default is FP32. The native Hadamard kernels, scaled_softmax,
-  sdpa_wide, vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
+  flash_* cases, sdpa_wide, vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
   Names ending in `_double` use FP64, including cuDNN-compatible
   and sparse matrix cases. The CLI lists the available names.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
@@ -148,3 +148,14 @@ The report includes `software.triton_fp32_default`. See the tracking
 document for the original TF32 accuracy and the smaller host-selectable
 tiles used for paired dot and split comparisons. Both sequence and final
 state are differentiated, including for the single packed step.
+
+### FlashAttention
+
+For an isolated backward use `--op flash_dense`, `--op flash_packed`
+or `--op flash_split_stage`. For a two-stage primal use
+`--op flash_split`. Its full VJP includes one recomputation of the
+split buffers. All four default to FP16. Packed comparisons use the
+frozen per-sequence primal to construct the saved state before the
+timed handwritten packed kernels because this Triton release removed
+block pointers. [The inventory](TRACKING.md#flashattention) gives the
+layouts, launch ordering, causal alignment and original primal defects.

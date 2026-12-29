@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 719 FP32, 14 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 546 one-to-one backward comparisons
-are the primary group. 232 comparisons include more than one backward
+The current checkpoint contains 719 FP32, 27 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 551 one-to-one backward comparisons
+are the primary group. 240 comparisons include more than one backward
 launch on at least one side. 3 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 612 distinct differentiated
-definitions. These include 610 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 616 distinct differentiated
+definitions. These include 614 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 612 | Actual differentiated source exercised against FP64 |
-| comparator | 420 | Handwritten side of a validated comparison |
+| validated | 616 | Actual differentiated source exercised against FP64 |
+| comparator | 427 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 2 | Review queue of potential additional pairs |
-| separate | 22,204 | Other roles or blockers documented per definition |
+| candidate | 4 | Review queue of potential additional pairs |
+| separate | 22,191 | Other roles or blockers documented per definition |
 
-The provisional worklist of 641 includes 612 validated definitions and
+The provisional worklist of 647 includes 616 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-2 leads, 0 look like direct pairs, 2 need launch accounting, 0
+4 leads, 2 look like direct pairs, 2 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3449,4 +3449,89 @@ for arm in ref vtc; do
 done
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_scaled_dot_product_attention.py -k 'legacy or vtc')
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_attention_mask_broadcast.py -k 'sdpa or broadcast_gqa')
+```
+
+### FlashAttention
+
+Four primal definitions cover 13 FP16 comparisons. The VTC endpoints
+differentiate Q, K and V. Lengths, masks, ALiBi slopes, page metadata
+and Philox state are passive. Existing standalone ATen callbacks can
+accept unrelated saved statistics, bias gradients, dropout formats
+and a different causal alignment. They remain independent. The runner
+requires generated launches in every VTC case. It checks log-sum-exp
+as an auxiliary output against FP64 in addition to checking attention
+and all three input gradients.
+
+* Dense `flash_fwd_kernel` has three direct comparisons with the
+  small ATen backward. Grouped heads and the alternative backward have
+  separate dQ and dK/dV kernels. Compare causal inputs of equal length
+  because the two interfaces align unequal lengths at opposite corners.
+  The dense kernel uses bottom-right alignment. Rounding the query
+  length to the tile size dropped legal keys for a 65 by 65 problem
+  with 32 by 16 tiles. Relative output error against FP64 was 0.2630
+  in the frozen primal and 0.000232 using the true length. This is
+  a primal indexing defect whose visibility depends on the selected
+  tile. The fork also uses the real V strides, explicitly zeros padded
+  head lanes and indexes debug dropout by query and key coordinates.
+  Keep the original autotuner. The original configurations exhausted
+  shared memory at D=256 on this GPU. A 16 by 16 option with one stage
+  covers heads rounding to 256. The tests also exercise ALiBi, softcap,
+  sliding windows, shared storage, grouped single-token queries and
+  dropout using the returned Philox state.
+* Packed THD `flash_varlen_fwd_kernel` uses explicit addresses in
+  place of `tl.make_block_ptr`, removed in this Triton build. The
+  unmodified frozen packed forward fails before AD. On that arm,
+  compute output and log-sum-exp per sequence with two frozen dense
+  launches outside the measurement. Then run the actual packed
+  handwritten backward. The ATen ABI consumes head-major statistics.
+  The separate pair of kernels reads token-major statistics. Both
+  arms prepare the specified layout before timing. The caller's
+  segment origin is also needed when truncating a non-paged key
+  sequence. Cache masks now compare against a scalar sequence length,
+  since indexing that scalar raised a rank error. Border dropout
+  used swapped row and column starts and omitted reciprocal keep
+  scaling. The corrected indexing and scale let the VJP replay the
+  same mask at a different tile size. The fork tests include
+  repeated pages, truncated segments and sign-encoded dropout.
+* `flash_split_stage` isolates `flash_fwd_splitkv_kernel` with one
+  complete KV partition, one head and a low-precision output. The
+  full `flash_split` family uses the original partition heuristic
+  and FP32 split buffers. Replay the partition kernel once inside
+  backward, generate the VJP of `flash_fwd_splitkv_combine_kernel`
+  on both values and log-normalizers, then seed both partial outputs.
+  The two-stage chain gets only a full backward ratio. No extra
+  user-managed state survives the forward call. Fork tests also
+  seed the per-split normalizers independently and verify partial
+  activity, single-token head swapping and empty causal partitions.
+* The combined reverse needs finite traversal bounds. Dynamic
+  sequence loops exceeded the internal tape offset range. Pass
+  sequence bounds only to reverse and index the same traversal
+  from zero. Selecting different loops at runtime for full and
+  boundary splits produced unsupported uses of the Triton tape
+  through `memref.cast` and, after bounding the loops, `scf.yield`.
+  The differentiated launch uses the existing masked branch for
+  all partitions. The normal primal keeps both paths. Supporting
+  bounded scratch across conditionals could preserve the interior
+  path. See the standalone probes below. The original reduced
+  variants fail before execution on dev32.
+* The selected quick tests including fork regressions passed 32
+  dense checks with four platform skips, nine packed checks, 27
+  partition checks and 38 merge or chain checks. Regular dense
+  and packed cases passed FP16 tail and dense plus BF16 tail.
+  The CLI records the actual launch order and timing scopes.
+
+```bash
+python run-benchmark.py flaggems --op flash_dense flash_gqa flash_causal flash_wide flash_separate --check-only
+python run-benchmark.py flaggems --op flash_packed flash_packed_gqa flash_packed_causal flash_packed_separate --check-only
+python run-benchmark.py flaggems --op flash_split_stage flash_split flash_split_gqa flash_split_causal --check-only
+python run-benchmark.py flaggems --op flash_dense flash_gqa flash_split --replays 7
+python benchmarks/flaggems/flash_reference.py ref
+python benchmarks/flaggems/flash_reference.py vtc
+python benchmarks/flaggems/flash_reference.py ref --packed  # removed block pointers
+python benchmarks/flaggems/flash_reference.py vtc --packed
+python benchmarks/flaggems/conditional_probe.py branch
+python benchmarks/flaggems/conditional_probe.py loop
+python benchmarks/flaggems/margin_probe.py bounded
+python benchmarks/flaggems/margin_probe.py mask
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_flash_attn_varlen_func.py tests/test_flash_attention.py -k 'flash_attn_varlen_func or vtc or test__flash_attention_forward or splitkv or gqa_alibi_softcap or flash_fwd_dropout or nonsquare_qk or foward_swa')
 ```

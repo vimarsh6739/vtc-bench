@@ -484,3 +484,34 @@ def test_joint_vjp_requires_primal_and_generated_launch_order():
             verify_dispatch(entry, dict(row, joint=row["joint"][1:]))
         with pytest.raises(RuntimeError):
             verify_dispatch(entry, dict(row, joint=row["joint"][::-1]))
+
+
+def test_flash_packed_setup_and_split_provenance():
+    entry = manifest()["flash_packed_separate"]
+    dense = launch("flash_fwd_kernel")
+    manual = [launch(s.rsplit(":", 1)[-1]) for s in entry["handwritten"].split("|")]
+    row = dict(
+        op=entry["op"],
+        phase="backward",
+        arm="ref",
+        forward=[dense, dense],
+        derivative=manual,
+    )
+    verify_dispatch(entry, row)
+    for change in [dict(forward=[dense]), dict(derivative=manual[::-1])]:
+        with pytest.raises(RuntimeError):
+            verify_dispatch(entry, dict(row, **change))
+    entry = manifest()["flash_split"]
+    stages = [k.rsplit(":", 1)[-1] for k in entry["primal"].split("|")]
+    row = dict(
+        op=entry["op"],
+        phase="backward",
+        arm="vtc",
+        forward=[launch(n) for n in stages],
+        recomputation=[launch(stages[0])],
+        derivative=[launch("revdiffe" + n) for n in stages[::-1]],
+    )
+    verify_dispatch(entry, row)
+    for change in [dict(recomputation=[]), dict(derivative=row["derivative"][::-1])]:
+        with pytest.raises(RuntimeError):
+            verify_dispatch(entry, dict(row, **change))

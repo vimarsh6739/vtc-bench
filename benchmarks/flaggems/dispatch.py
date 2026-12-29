@@ -57,6 +57,7 @@ def verify_dispatch(entry, row):
             (
                 "ctc_",
                 "sdpa",
+                "flash_",
                 "matrix_exp_",
                 "csr_",
                 "sparse_addmm_",
@@ -353,6 +354,16 @@ def verify_dispatch(entry, row):
         ):
             raise RuntimeError("Missing T18 replay or wrong matrix stage order")
         return
+    if row["op"].startswith("flash_"):
+        if (
+            generated
+            and len(primals) == 2
+            and [definition(k) for k in row["recomputation"]] != primals[:1]
+        ):
+            raise RuntimeError("Missing split-KV replay")
+        if not row["op"].startswith("flash_packed") or generated:
+            if forward != primals:
+                raise RuntimeError(f"Wrong FlashAttention forward {forward}")
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")
@@ -365,6 +376,10 @@ def verify_dispatch(entry, row):
                     f"Wrong replay or pullback order {replayed}, {derivatives}"
                 )
             return
+    if row["op"].startswith("flash_packed") and not generated:
+        if forward != ["flash_fwd_kernel"] * 2:
+            raise RuntimeError(f"Wrong packed saved-state preparation {forward}")
+        return  # The exact handwritten derivative order was checked above.
     if forward and primal not in forward:
         raise RuntimeError(f"Expected primal {primal}, observed {forward}")
     expected = {prefix + primal} if generated else handwritten

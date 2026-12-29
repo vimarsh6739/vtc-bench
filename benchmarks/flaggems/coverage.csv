@@ -1281,8 +1281,8 @@ ops/conv_depthwise3d_backward.py:350:_sum_splits,generic,helper,device,helper,se
 ops/conv_depthwise3d_backward.py:361:_dw3d_gw_reduce_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_joint|depthwise3d_weight,
 ops/conv_depthwise3d_backward.py:393:_dw3d_gb_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_bias|depthwise3d_joint,
 ops/conv_depthwise3d_backward.py:433:_dw3d_gb_reduce_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_bias|depthwise3d_joint,
-ops/conv_tbc.py:53:_conv_tbc_interior,generic,entry,forward,stage,separate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
-ops/conv_tbc.py:145:_conv_tbc_boundary,generic,entry,forward,stage,separate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
+ops/conv_tbc.py:53:_conv_tbc_interior,generic,entry,forward,multiple,candidate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
+ops/conv_tbc.py:145:_conv_tbc_boundary,generic,entry,forward,multiple,candidate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
 ops/conv_tbc_backward.py:45:_mm_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/conv_tbc_backward.py:98:_mm_at_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/conv_transpose1d.py:80:conv_transpose1d_forward_kernel,generic,entry,forward,single,validated,observed,ops/convolution_backward.py:1722:_weight_gradient_compact|ops/convolution_backward.py:1783:_bias_gradient_compact|ops/convolution_backward.py:1878:_combined_gradients|ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,transpose1d_bias|transpose1d_input|transpose1d_joint|transpose1d_weight,
@@ -1657,17 +1657,17 @@ ops/fill_diagonal_.py:28:fill_diagonal_kernel,generic,entry,forward,unpaired,sep
 ops/fix.py:29:_fix_trunc_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fix.py:48:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fix_.py:29:_fix_inplace_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused,generic,entry,backward,derivative,comparator,none,,flash_separate,
+ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv,generic,entry,backward,derivative,comparator,none,,flash_separate,
+ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused,generic,entry,backward,derivative,comparator,none,,flash_packed_causal|flash_packed_separate,
+ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv,generic,entry,backward,derivative,comparator,none,,flash_packed_causal|flash_packed_separate,
 ops/flash_attention_backward.py:1464:_aten_flash_dropout,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_attention_backward.py:1498:_aten_flash_probability,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_attention_backward.py:1537:_aten_flash_delta,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_attention_backward.py:1569:_aten_flash_delta,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq,generic,entry,backward,derivative,comparator,none,,flash_gqa|flash_packed_gqa|flash_split_gqa,
+ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv,generic,entry,backward,derivative,comparator,none,,flash_gqa|flash_packed_gqa|flash_split_gqa,
+ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,generic,entry,backward,derivative,comparator,none,,flash_causal|flash_dense|flash_packed|flash_split|flash_split_causal|flash_split_stage|flash_wide,
 ops/flash_kernel.py:23:u64_to_lohi,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_kernel.py:28:u64_from_lohi,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_kernel.py:33:philox_,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1677,13 +1677,13 @@ ops/flash_kernel.py:115:apply_alibi,generic,helper,device,helper,separate,none,,
 ops/flash_kernel.py:153:apply_mask,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_kernel.py:192:softmax_rescale,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_kernel.py:220:apply_softcap,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/flash_kernel.py:319:flash_fwd_kernel,generic,entry,forward,multiple,candidate,family,ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused|ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv|ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused|ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv|ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,,Match fixed and variable-length contracts. Split-KV also has a combine stage.
+ops/flash_kernel.py:319:flash_fwd_kernel,generic,entry,forward,multiple,validated,observed,ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused|ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small|ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv,flash_causal|flash_dense|flash_gqa|flash_separate|flash_wide,
 ops/flash_kernel.py:757:flash_fwd_bh_parallel_kernel,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/flash_kernel.py:789:flash_fwd_splitkv_kernel,generic,entry,forward,stage,separate,family,ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused|ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv|ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused|ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv|ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,,Match fixed and variable-length contracts. Split-KV also has a combine stage.
-ops/flash_kernel.py:1119:flash_fwd_splitkv_combine_kernel,generic,entry,forward,stage,separate,family,ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused|ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv|ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused|ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv|ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,,Match fixed and variable-length contracts. Split-KV also has a combine stage.
+ops/flash_kernel.py:789:flash_fwd_splitkv_kernel,generic,entry,forward,single,validated,observed,ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,flash_split|flash_split_causal|flash_split_gqa|flash_split_stage,
+ops/flash_kernel.py:1119:flash_fwd_splitkv_combine_kernel,generic,entry,forward,multiple,validated,observed,ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,flash_split|flash_split_causal|flash_split_gqa,
 ops/flash_kernel.py:1202:virtual_to_cache_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/flash_kernel.py:1228:load_from_kvcache,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/flash_kernel.py:1285:flash_varlen_fwd_kernel,generic,entry,forward,multiple,candidate,family,ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused|ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv|ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused|ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv|ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,,Match fixed and variable-length contracts. Split-KV also has a combine stage.
+ops/flash_kernel.py:1285:flash_varlen_fwd_kernel,generic,entry,forward,multiple,validated,observed,ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small|ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused|ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv,flash_packed|flash_packed_causal|flash_packed_gqa|flash_packed_separate,
 ops/flatten_dense_tensors.py:77:_flatten_n2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/flatten_dense_tensors.py:100:_flatten_n3,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/flatten_dense_tensors.py:132:_flatten_n4,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2416,8 +2416,8 @@ ops/lt_.py:28:lt_func,generic,pointwise,forward,unpaired,separate,none,,,No pair
 ops/lt_.py:43:lt_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/lu_unpack.py:30:lu_unpack_p_kernel_small,generic,entry,forward,auxiliary,separate,none,,,Permutations are discrete and triangular factors share one derivative.
 ops/lu_unpack.py:82:lu_unpack_p_kernel_large,generic,entry,forward,auxiliary,separate,none,,,Permutations are discrete and triangular factors share one derivative.
-ops/lu_unpack.py:128:lu_unpack_l_kernel,generic,entry,forward,stage,separate,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,,Permutations are discrete and triangular factors share one derivative.
-ops/lu_unpack.py:178:lu_unpack_u_kernel,generic,entry,forward,stage,separate,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,,Permutations are discrete and triangular factors share one derivative.
+ops/lu_unpack.py:128:lu_unpack_l_kernel,generic,entry,forward,single,candidate,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,,Permutations are discrete and triangular factors share one derivative.
+ops/lu_unpack.py:178:lu_unpack_u_kernel,generic,entry,forward,single,candidate,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,,Permutations are discrete and triangular factors share one derivative.
 ops/lu_unpack.py:468:lu_unpack_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/mT.py:102:_mt_order_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/make_dual_copy.py:42:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
