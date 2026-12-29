@@ -65,6 +65,7 @@ def describe(kernel, grid, phase):
         stages=kernel.metadata.num_stages,
         registers=kernel.n_regs,
         shared=kernel.metadata.shared,
+        scratch_per_program=getattr(kernel.metadata, "global_scratch_size", 0),
         spills=kernel.n_spills,
         cubin=hashlib.sha256(kernel.asm["cubin"]).hexdigest(),
     )
@@ -147,6 +148,19 @@ def measure_host_step(call, check, repetitions):
 
 
 def evaluate(op, config, dtype, seed, generated, mode, repetitions):
+    if op in ("ln-dropout-rng", "ln-dropout"):
+        from generative_recommenders.ops.triton import triton_hstu_linear as linear
+
+        # Select the portable packed-mask implementation even on cards
+        # outside the datacenter Blackwell dispatch predicate.
+        packed = op == "ln-dropout-rng"
+        with (
+            patch.object(linear, "is_sm100_plus", return_value=packed),
+            patch.object(linear, "COMPUTE_OUTPUT_LN_FAST_DROPOUT", config == "fast"),
+        ):
+            result = _evaluate(op, config, dtype, seed, generated, mode, repetitions)
+            result["dispatch"] = "packed-mask" if packed else "inline-rng"
+            return result
     if op in ("tensor-concat", "tensor-split"):
         # These wrappers have no explicit single-row entry point. The predicate
         # also controls the inverse kernel in the handwritten backward.
@@ -184,8 +198,10 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     def forward():
         return outputs(case.forward(*inputs.values()))
 
-    def tensors(ys, gs):
+    def tensors(ys, gs, *, oracle=False):
+        extra = case.auxiliary(ys if oracle else None) if case.auxiliary else {}
         return {
+            **extra,
             **{f"y{i}": y for i, y in enumerate(ys)},
             **{f"d_{k}": g for k, g in zip(active, gs, strict=True)},
         }
@@ -199,6 +215,7 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         torch.autograd.grad(
             oracle_out, tuple(oracle_inputs[k] for k in active), tuple(d.cpu().double() for d in seeds)
         ),
+        oracle=True,
     )
 
     def backward(out, upstream=seeds):
@@ -237,6 +254,8 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     forward_names = [k["name"] for k in launches if k["phase"] == "forward"]
     backward_names = [k["name"] for k in launches if k["phase"] == "backward"]
     matches = [k for k in launches if k["phase"] == "forward" and k["name"] == spec.primal]
+    if tuple(forward_names) != (*spec.setup, spec.primal):
+        raise AssertionError(f"Unexpected forward launches for {op}: {forward_names}")
     if len(matches) != 1 or matches[0]["source"] != spec.source:
         raise AssertionError(f"Expected {spec.source}:{spec.primal} in {forward_names}, got {matches}")
     if generated:

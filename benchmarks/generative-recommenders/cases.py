@@ -15,6 +15,9 @@ class Case:
     # An exact permutation can and should match the reference bit for bit.
     exact: bool = False
     active: tuple[str, ...] | None = None
+    # Passive forward results and reconstructed primal values have no
+    # incoming seeds. The CPU side receives the FP64 oracle output tuple.
+    auxiliary: Callable | None = None
 
 
 def make_case(op, config, dtype, seed, *, generated):
@@ -201,6 +204,11 @@ def make_case(op, config, dtype, seed, *, generated):
             rms_ref,
             active=("weight",) if config == "weight-only" else None,
         )
+
+    if op in ("ln-dropout-rng", "ln-dropout"):
+        from dropout import layer_dropout
+
+        return layer_dropout(op, config, dtype, seed, rand, Case)
 
     if op == "position":
         from generative_recommenders.ops.triton.triton_position import (

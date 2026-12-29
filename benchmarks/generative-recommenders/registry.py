@@ -14,6 +14,8 @@ class Op:
     # Some flags change which handwritten reductions the same primal uses.
     alternatives: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
+    setup: tuple[str, ...] = ()
+
     def reference(self, config):
         return dict(self.alternatives).get(config, self.backward)
 
@@ -169,6 +171,21 @@ OPS = {
         "_weighted_rms_norm_fwd",
         ("_weighted_rms_norm_bwd", "_rms_norm_bwd_dwdb"),
         ("default", "silu", "padded", "wide", "weight-only"),
+        single=False,
+    ),
+    "ln-dropout-rng": Op(
+        "triton/triton_hstu_linear.py",
+        "_ln_mul_dropout_fwd_rng",
+        ("_ln_mul_dropout_bwd_dx_du_rng", "_ln_mul_dropout_bwd_dwdb"),
+        ("default", "concat", "u", "x", "rms", "replay"),
+        single=False,
+        setup=("_generate_random_mask",),
+    ),
+    "ln-dropout": Op(
+        "triton/triton_hstu_linear.py",
+        "_ln_mul_dropout_fwd",
+        ("_ln_mul_dropout_bwd_dx_du", "_ln_mul_dropout_bwd_dwdb"),
+        ("default", "concat", "u", "x", "rms", "replay", "fast", "eval"),
         single=False,
     ),
 }
