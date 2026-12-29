@@ -136,17 +136,21 @@ python benchmarks/equitriton/diagnostics.py reference
 The test host used an RTX 5090, driver 575.57.08, CUDA 12.9, Python 3.13.13,
 PyTorch 2.12.0a0+git0d62256, Triton 3.9.0+git5155a9a3, e3nn 0.5.8,
 NumPy 2.4.6, VTC 0.1.0.dev35 and enzyme-ad 0.0.10+vtc.315893296.716ea82b7.
-The [setup](README.md#setup) records the assembler override. Results are
-correctness evidence. The shared host was used for timing smoke tests only.
+The [setup](README.md#setup) records the assembler override. A clean clone
+of [the runner commit](https://github.com/vimarsh6739/vtc-bench/commit/68528646d846ea53031c46db5cfb13e5906bb853)
+resolved both gitlinks. All 10 CPU protocol tests passed. A fresh Triton
+cache gave 96 passing FP32 and FP64 pairs across three input configurations.
 
-| Dtype | Rows, seed 42 | Pairs passing | Largest VTC relative L2 with dense seeds |
-| --- | --- | ---: | ---: |
-| FP32 | 131 | 16/16 | 1.16e−6 |
-| FP64 | 131 | 16/16 | 2.37e−7 |
-| FP32 | 4,099 | 16/16 | 6.68e−7 |
-| FP64 | 4,099 | 16/16 | 1.95e−7 |
-| FP16 | 131 | 15/16 | 0.00316 |
-| BF16 | 131 | 14/16 | 0.0345 |
+| Dtype | Rows | Seed | Pairs passing | Largest VTC relative L2 with dense seeds |
+| --- | ---: | ---: | ---: | ---: |
+| FP32 | 131 | 42 | 16/16 | 1.16e−6 |
+| FP64 | 131 | 42 | 16/16 | 2.37e−7 |
+| FP32 | 257 | 6739 | 16/16 | 8.88e−7 |
+| FP64 | 257 | 6739 | 16/16 | 1.98e−7 |
+| FP32 | 4,099 | 42 | 16/16 | 6.68e−7 |
+| FP64 | 4,099 | 42 | 16/16 | 1.95e−7 |
+| FP16 | 131 | 42 | 15/16 | 0.00316 |
+| BF16 | 131 | 42 | 14/16 | 0.0345 |
 
 At 131 rows, both arms passed all 180 one-hot column checks in each of
 FP32 and FP64. The largest relative L2 errors across these individual
@@ -157,10 +161,46 @@ single-row FP32 check also passed all 16 pairs.
 for dtype in fp32 fp64; do
     python run-benchmark.py equitriton --op all --dtype "$dtype" --rows 131 --seed 42 \
         --check-columns --check-only --report "results/equitriton-$dtype-131.json"
+    python run-benchmark.py equitriton --op all --dtype "$dtype" --rows 257 --seed 6739 \
+        --check-only --report "results/equitriton-$dtype-257.json"
     python run-benchmark.py equitriton --op all --dtype "$dtype" --rows 4099 --seed 42 \
         --check-only --report "results/equitriton-$dtype-4099.json"
 done
 python run-benchmark.py equitriton --op all --rows 1 --check-only
+```
+
+### Memory and timing checks
+
+NVIDIA Compute Sanitizer 2025.2.1 reported zero errors in both memcheck
+and initcheck on the 16 paired FP32 cases and on the 73 fork tests. With
+PyTorch's caching allocator disabled, the FP32 results and errors agreed
+with the regular run. The following commands assume `compute-sanitizer`
+from CUDA 12.9 is on the path.
+
+```sh
+unset PATCH_E3NN
+for tool in memcheck initcheck; do
+    PYTORCH_NO_CUDA_MEMORY_CACHING=1 compute-sanitizer --tool "$tool" \
+        --target-processes all --error-exitcode 86 --launch-timeout 120 \
+        python run-benchmark.py equitriton --op all --rows 131 --dtype fp32 \
+        --check-only --report "results/equitriton-$tool.json"
+    (cd equitriton-vtc && PYTORCH_NO_CUDA_MEMORY_CACHING=1 PYTHONPATH=src \
+        compute-sanitizer --tool "$tool" --target-processes all --error-exitcode 86 \
+        --launch-timeout 120 python -m pytest -q --disable-warnings --tb=short \
+        src/equitriton/sph_harm/direct/tests/test_vtc.py \
+        src/equitriton/sph_harm/tests/test_vtc_projections.py)
+done
+```
+
+The shared-GPU timing smoke test captured a single named backward per
+Triton pair and a full backward for the PyTorch control. It verified
+positive timings, ratios and gradients after graph replay. Reserve
+performance conclusions for a dedicated run.
+
+```sh
+python run-benchmark.py equitriton --op direct-2
+python run-benchmark.py equitriton --op direct-2 --op fused-2 --op cumulative-1 \
+    --op cumulative-3 --rows 131 --report results/equitriton-smoke.json
 ```
 
 ### Existing tests and local rounding
