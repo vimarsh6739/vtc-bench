@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 701 FP32, 13 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 545 one-to-one backward comparisons
-are the primary group. 217 comparisons include more than one backward
+The current checkpoint contains 710 FP32, 13 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 546 one-to-one backward comparisons
+are the primary group. 225 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 600 distinct differentiated
-definitions. These include 598 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 607 distinct differentiated
+definitions. These include 605 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 600 | Actual differentiated source exercised against FP64 |
-| comparator | 403 | Handwritten side of a validated comparison |
+| validated | 607 | Actual differentiated source exercised against FP64 |
+| comparator | 414 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 7 | Review queue of potential additional pairs |
-| separate | 22,228 | Other roles or blockers documented per definition |
+| candidate | 5 | Review queue of potential additional pairs |
+| separate | 22,212 | Other roles or blockers documented per definition |
 
-The provisional worklist of 634 includes 600 validated definitions and
+The provisional worklist of 639 includes 607 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-7 leads, 0 look like direct pairs, 7 need launch accounting, 0
+5 leads, 0 look like direct pairs, 5 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3262,4 +3262,68 @@ global index count.
 python run-benchmark.py flaggems --op embedding_bag_{sum,mean,max,weighted,sample,joint} --dtype bf16 --check-only
 python run-benchmark.py flaggems --op embedding_bag_max embedding_bag_sample embedding_bag_joint --replays 7
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_embedding_bag{,_per_sample_weights_backward,_dense_backward}.py)
+```
+
+### Tanh recurrence and packed sequences
+
+The sequence and final hidden state both receive independent cotangents.
+The CPU oracle unrolls the recurrence, retaining the tail of the state
+for the packed rows that have already finished. Nine cases cover seven
+definitions. The batch-first copy is isolated. The original sequence
+and hidden cotangent copies in the other cases are verified setup and
+remain inside total timing. The projection-only comparator executes its
+actual input, weight and two-bias kernels. The packed comparisons use
+either one step or three decreasing active batches. They use the original
+saved pre-step states. Parameter shadows are declared zero only on the
+first step. Direction contributions share the input shadow.
+
+* Static bounds expose the sequence and reduction sizes to AD. The vector
+  kernel reuses a state buffer and a read buffer across steps. In the
+  [standalone probe](recurrence_probe.py) the four-warp reverse with one
+  pipeline stage gave 0.126 relative L2 error in the recurrent weight.
+  The one-warp control reached 7.9e-8. In FP16 with only initial state
+  and weight active, the same change reduced weight error from 0.080
+  to 0.00043. The symptom is consistent with an ordering problem between
+  warps. A static sequence bound also made the multi-warp primal unreliable.
+  The fork uses a single warp for vector recurrence, preserving the state
+  buffers. A fully dropped input uses a safe denominator in the inactive
+  branch to avoid zero divided by zero.
+* The frozen FP32 backward leaves multiple dot precisions implicit.
+  The [native reference probe](recurrence_reference.py) gives an input
+  gradient error of 9.43e-4 at width 9 with TF32. The runner requests
+  the public IEEE default for both workers only inside these RNN cases,
+  bringing the discrepancy to 8.12e-8. Explicit forward precision is
+  unchanged for these comparisons. The frozen FP16 dot backward fails
+  with a mixed FP32 and FP16 product. Only the fork tests those gradients.
+* On the 5090, original FP32 forward widths 67 and 128 required 182,272
+  and 147,456 bytes of shared memory. The original width 67 reverse
+  required 319,488. The limit is 101,376. The fork tiles K in strips of
+  16 and gathers the matching recurrent state lanes, retaining the tanh
+  update and using IEEE products. The ordinary small forward retains its
+  full tile. The larger NVIDIA forward uses the same reduction strips
+  when needed. For the paired dot case the original selector takes
+  `prefer_persistent_dot=False` at a smaller width. The paired split
+  case binds the two original launches directly at that width. It replays
+  the projection once inside backward. The public split dispatch was also
+  checked at width 128 in the fork. Vendor-only Ascend and MetaX
+  specializations were outside the CUDA runs.
+
+The full RNN file passed 39 tests with 25 backend skips. This includes
+two layers, both directions, irregular strides, complete dropout, partial
+activity and low precision. Both paired shapes passed and seven timing
+smokes exercised layout, dense and packed calls.
+
+```bash
+python run-benchmark.py flaggems --op rnn_tanh_{vector,dot,projection,split,batch_first} --check-only
+python run-benchmark.py flaggems --op rnn_tanh_packed_{vector,dot}{,_ragged} --config dense --check-only
+for w in 4 1; do
+  python benchmarks/flaggems/recurrence_probe.py --reuse --warps "$w"
+  python benchmarks/flaggems/recurrence_probe.py --low --partial --warps "$w"
+done
+python benchmarks/flaggems/recurrence_reference.py ref
+python benchmarks/flaggems/recurrence_reference.py ref --ieee
+python benchmarks/flaggems/recurrence_reference.py ref --width 67 --ieee  # resource limit
+python benchmarks/flaggems/recurrence_reference.py ref --width 67 --ieee --half  # dtype error
+python benchmarks/flaggems/recurrence_reference.py vtc --width 128 --ieee
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_rnn_tanh.py)
 ```

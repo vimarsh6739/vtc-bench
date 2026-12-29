@@ -446,3 +446,20 @@ def test_matrix_exp_replay_includes_integer_schedule():
         verify_dispatch(entry, dict(row, recomputation=primals))
     with pytest.raises(RuntimeError):
         verify_dispatch(entry, dict(row, derivative=row["derivative"][1:]))
+
+
+def test_packed_step_accounting():
+    entry = manifest()["rnn_tanh_packed_vector_ragged"]
+    name = "rnn_tanh_packed_forward_step_vector_kernel"
+    row = dict(
+        op=entry["op"],
+        arm="vtc",
+        phase="backward",
+        forward=[launch("rnn_tanh_copy_3d_kernel")] + [launch(name)] * 3,
+        derivative=[launch("revdiffe" + name)] * 3,
+    )
+    verify_dispatch(entry, row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, forward=row["forward"][1:]))
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, derivative=row["derivative"][1:]))

@@ -88,6 +88,14 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "rnn_tanh_packed_dot_ragged",
+    "rnn_tanh_packed_dot",
+    "rnn_tanh_packed_vector_ragged",
+    "rnn_tanh_packed_vector",
+    "rnn_tanh_split",
+    "rnn_tanh_projection",
+    "rnn_tanh_dot",
+    "rnn_tanh_vector",
     "matrix_exp_staged",
     "matrix_exp_sum",
     "matrix_exp_product",
@@ -361,7 +369,12 @@ def run(op, arm, args):
     dtype_key = select_dtypes([op], args.dtype)[0][op]
     dtype = getattr(torch, DTYPES[dtype_key])
     generated = arm == "vtc"
-    with torch.cuda.stream(torch.cuda.Stream()):
+    import triton
+
+    with torch.cuda.stream(torch.cuda.Stream()), triton.knobs.language.scope():
+        if op.startswith("rnn_tanh_"):
+            # The original weight-gradient kernels leave precision implicit.
+            triton.knobs.language.fp32_default = "ieee"
         case = make_case(op, args.config, dtype, generated)
         row = evaluate(
             case, dtype, generated, args.seed, 0 if args.check_only else args.replays
@@ -386,6 +399,7 @@ def run(op, arm, args):
                 cudnn_tf32=torch.backends.cudnn.allow_tf32,
                 deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
                 triton=version("triton"),
+                triton_fp32_default=triton.knobs.language.fp32_default,
                 vtc=version("vtc"),
                 compiler=version("enzyme-ad"),
                 ptxas=os.environ.get("TRITON_PTXAS_BLACKWELL_PATH")

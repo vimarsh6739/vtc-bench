@@ -74,10 +74,18 @@ def verify_dispatch(entry, row):
         ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != ordered:
             raise RuntimeError(f"Wrong convolution backward order {derivatives}")
-    if row["op"].startswith("embedding_bag_") and not generated:
+    if row["op"].startswith("rnn_tanh_packed_"):
+        count = 3 if row["op"].endswith("_ragged") else 1
+        if forward != ["rnn_tanh_copy_3d_kernel"] + [primal] * count:
+            raise RuntimeError(
+                f"Wrong packed hidden initialization or step count {forward}"
+            )
+        if generated and derivatives != [prefix + primal] * count:
+            raise RuntimeError(f"Missing packed pullback {derivatives}")
+    if row["op"].startswith(("embedding_bag_", "rnn_tanh_")) and not generated:
         ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != ordered:
-            raise RuntimeError(f"Wrong embedding-bag activity {derivatives}")
+            raise RuntimeError(f"Wrong ragged or recurrent activity {derivatives}")
     if row["op"] == "transpose2d_scatter":
         if forward != ["_conv_transpose2d_scatter_init_kernel", primal]:
             raise RuntimeError(

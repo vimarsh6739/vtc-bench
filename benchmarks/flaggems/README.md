@@ -130,3 +130,12 @@ and nvJitLink libraries from the same CUDA installation. The verifier
 checks the setup launches on each side separately, including zeroing in
 the original implementation. The complete backward includes setup on both
 sides. The isolated kernel ratio excludes it from both sides.
+
+### Recurrent calls
+
+Tanh RNN comparisons set the Triton FP32 dot default to IEEE within each
+case, scoped to both workers. Explicit dot precision still takes precedence.
+The report includes `software.triton_fp32_default`. See the tracking
+document for the original TF32 accuracy and the smaller host-selectable
+tiles used for paired dot and split comparisons. Both sequence and final
+state are differentiated, including for the single packed step.
