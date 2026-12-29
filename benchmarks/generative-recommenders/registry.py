@@ -119,6 +119,16 @@ OPS = {
         ("default", "sqrt", "interleaved", "no-targets"),
         single=False,
     ),
+    "jagged-bmm": Op(
+        "triton/triton_jagged.py",
+        "jagged_dense_bmm_broadcast_add_kernel",
+        ("jagged_dense_bmm_broadcast_add_kernel", "_jagged_jagged_bmm_reduce_sum"),
+        ("default", "no-bias", "elementwise", "transposed", "split-k"),
+        single=False,
+        alternatives=(
+            ("split-k", ("jagged_dense_bmm_broadcast_add_kernel", "_jagged_jagged_bmm_reduce_sum_splitk")),
+        ),
+    ),
     "addmm": Op(
         "triton/triton_addmm.py",
         "_addmm_fwd",

@@ -106,6 +106,32 @@ def make_case(op, config, dtype, seed, *, generated):
         tensors = dict(x=rand(m, k), w=rand(k, n), bias=rand(m, n) if config == "matrix" else rand(n))
         return Case(tensors, Persistent.apply, lambda x, w, b: x @ w + b)
 
+    if op == "jagged-bmm":
+        from generative_recommenders.ops.triton import triton_jagged as j
+
+        split = config == "split-k"
+        lengths, k, n = ([32771], 32, 32) if split else ([73, 0, 131, 17], 35, 47)
+        m, batch = sum(lengths), len(lengths)
+        w = rand(batch, n, k).transpose(1, 2) if config == "transposed" else rand(batch, k, n)
+        elementwise = config == "elementwise"
+        tensors = dict(offsets=torch.tensor([0, *lengths]).cumsum(0), x=rand(m, k), w=w)
+        if config != "no-bias":
+            tensors["bias"] = rand(m if elementwise else batch, n)
+        j.set_use_splitk_jagged_dense_bmm_bwd(split)
+
+        def bmm(offsets, x, w, bias=None):
+            if bias is None:
+                return j.triton_jagged_dense_bmm(max(lengths), offsets, x, w)
+            return j.triton_jagged_dense_bmm_add(max(lengths), offsets, x, w, bias, elementwise)
+
+        def bmm_ref(offsets, x, w, bias=None):
+            out = torch.cat([a @ b for a, b in zip(x.split(lengths), w, strict=True)])
+            if bias is None:
+                return out
+            return out + (bias if elementwise else bias.repeat_interleave(offsets.diff(), dim=0))
+
+        return Case(tensors, bmm, bmm_ref)
+
     if op == "layer-norm":
         from generative_recommenders.ops.triton import triton_layer_norm as norm
 
