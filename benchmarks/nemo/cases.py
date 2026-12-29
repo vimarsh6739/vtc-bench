@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first configuration is the default for each operator.
 CONFIGS = {
+    "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64"),
     "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64"),
 }
 
@@ -65,6 +66,46 @@ def make_case(op, config):
             {"symmetric": symmetric},
             "_kl_div_fwd_kernel",
             ("_kl_div_bwd_kernel",),
+            precision,
+        )
+
+    if op == "rnnt-logprobs":
+        from nemo.collections.asr.parts.turbo_transducer.rnnt_logprobs_triton import (
+            rnnt_logprobs_triton,
+        )
+
+        batch, time, steps, vocab = 3, 11, 8, 1025
+        blank = 0
+        tensors = {
+            "logits": torch.randn(batch, time, steps, vocab).to(dtype),
+            "targets": torch.randint(1, vocab, (batch, steps - 1)),
+            "src": torch.tensor([time, 6, 1]),
+            "tgt": torch.tensor([steps - 1, 4, 0]),
+        }
+
+        def forward(logits, targets, src, tgt):
+            return rnnt_logprobs_triton(logits, targets, blank, src, tgt)
+
+        def reference(logits, targets, src, tgt):
+            p = logits.log_softmax(-1)
+            indices = torch.nn.functional.pad(targets, (0, 1))[:, None, :, None]
+            target = p.gather(-1, indices.expand(-1, time, -1, -1)).squeeze(-1)
+            source = torch.arange(time)[None, :, None] < src[:, None, None]
+            position = torch.arange(steps)
+            return (
+                target * (source & (position < tgt[:, None, None])),
+                p[..., blank] * (source & (position <= tgt[:, None, None])),
+            )
+
+        return Case(
+            tensors,
+            ("logits",),
+            ("target", "blank"),
+            forward,
+            reference,
+            {"blank": blank},
+            "_rnnt_logprobs_fwd_kernel",
+            ("_rnnt_logprobs_bwd_kernel",),
             precision,
         )
 

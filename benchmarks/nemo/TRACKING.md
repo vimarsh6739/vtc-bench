@@ -25,8 +25,8 @@ are additional work and must be accounted for separately.
 | Case | Primal kernel | Handwritten backward | Status and comparison scope |
 | --- | --- | --- | --- |
 | rnnt-kl | `turbo_transducer/rnnt_consistency_triton.py:24` · `_kl_div_fwd_kernel` | `_kl_div_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/c256b447896c3b8c6c9c1129e8f48104b22eb9e3). One. Symmetric KL detaches the target in each direction. The shared logits buffer already contains a gradient in the composite path. |
-| rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | In progress. One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
-| rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | Pending. One diagonal recurrence. Reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
+| rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/4f0503167eece52a4bc606f6755d9f0874fc5999). One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
+| rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | Testing. One diagonal recurrence. The original reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | Pending. One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | Pending. Two launches. Overlapping windows and shared parameter reductions. |
@@ -85,3 +85,37 @@ the fresh-zero promise and accumulates into both halves of one buffer.
 The consistency tests and `TestRnntLogProbsWithConsistency` passed 51
 tests on two RTX 5090s, including FP64 gradcheck, a new nonuniform and
 zero-seed check, the memory bound and non-current-device execution.
+
+### RNN-T log probabilities
+
+The primal is unchanged. The reverse takes independent target and blank
+seeds and the original shifted log-sum-exp. Masked, padded rows must have
+zero gradient even on nonfinite intermediates. Both this and the lattice
+use strong zero. The optional training clamp now acts on the final logit
+gradient in place, costing an additional PyTorch launch when enabled.
+The default timing has no clamp. Tests of the log probabilities, k2
+compatibility API and RNN-T loss passed 115 cases including Numba
+comparisons with NeMo's CUDA 12 dependency versions.
+
+The standalone helper permits the target and blank to coincide. For that
+edge case the original backward overwrites the blank contribution with
+the target contribution. An FP32 probe gave +0.1553851 at the selected
+logit versus -0.36336353 from FP64 autograd and -0.36336350 from VTC.
+The difference equals the missing blank seed. Normal RNN-T training and
+the runner use nonblank labels. To reproduce, run the fork regression
+`test_rnnt_logprobs.py::TestRnntLogProbs::test_both_scores_select_the_same_class`
+against each checkout. It compares to PyTorch and fails on the frozen
+code. This is a caller-visible reference discrepancy.
+
+### RNN-T lattice investigation
+
+The original alpha recurrence uses a global store, `tl.debug_barrier`
+and a cross-warp read of the preceding diagonal. Its generated reverse
+lost contributions nondeterministically for a 65 by 66 lattice. Run
+`python benchmarks/nemo/repro/barrier.py` to isolate this without NeMo.
+The one-warp control gives an exact inverse rotation. With four warps
+one run missed 44 of 128 entries. Counts can vary. The generated IR
+lacks an inter-iteration barrier between reverse scatter additions and
+the next reads. This appears to be a synchronization issue in reverse
+generation. The integration under test carries the previous diagonal
+directly through the loop and uses a masked register gather.
