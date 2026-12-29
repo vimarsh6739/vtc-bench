@@ -39,10 +39,9 @@ are identified under [gating and dropout](#fused-normalization-gating-and-dropou
 
 ## Validation progress
 
-The published runner has 34 definitions at this pin. Both attention
-definitions are tested in the integration checkout while their upstream
-property tests run. Commands with the reference port already work.
-VTC attention commands need the upcoming pin.
+The ordinary attention integration is pinned. The published runner now
+has 35 definitions. The two persistent-grid configurations below were
+tested in the integration checkout and will be pinned separately.
 
 The 128 configurations comprise 51 single-backward cases, two more
 on the dormant grid, 64 multi-launch cases, four surrogate cases and
@@ -89,7 +88,7 @@ Counts below are test methods unless a row names individual examples.
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
 | Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. |
-| Composed preprocessing and attention | In progress |
+| Composed preprocessing and attention | 150 examples passed, including all four combinations of recomputing UVQK and the normalized input |
 | HSTU output projection | [One failing method](#fused-normalization-gating-and-dropout). Eight of 96 flag combinations missed the BF16 forward assertion. All six gradients per failing case passed separate FP64 checks. |
 
 ## Compiler follow-up
@@ -126,7 +125,7 @@ when interpreting correctness failures.
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs in 3 dtypes and 1,200 upstream examples passed locally. Composed preprocessing still running. | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | tested ([`fce934c`](https://github.com/vimarsh6739/generative-recommenders/commit/fce934c3d8174be367b0e2479709c3f9fc1fa5fa)) | Ragged attention, masked loops. Delta query is an inference specialization. |
 | 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs in 3 dtypes and partial-wave regression passed. Awaiting 22. | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
@@ -651,12 +650,13 @@ also passed with zero global scratch. All eight paired cases passed with
 maximum relative L2 2.77e-7, including sorting, context, targets, full
 attention near the tail, TMA forward and value-only activity. The TMA case
 uses the original descriptor forward and replays with equivalent pointer
-loads for the derivative. All generated launches
+loads for the derivative. All eight ordinary attention VJPs
 reported zero scratch. All ten paired cases for 22 and 23 also passed
 at both BF16 and FP16. The six attention properties each passed 200
 upstream examples on dev33. These cover training, delta inference and
-cache consistency with and without TMA. The composed preprocessing
-property test is still running.
+cache consistency with and without TMA. Another 150 composed
+preprocessing examples passed the original output and gradient
+assertions, including the four recomputation flag combinations.
 
 Twelve fixed upstream calls cover FP32 and BF16, both with and without
 TMA. At each combination they check forward and backward against PyTorch,

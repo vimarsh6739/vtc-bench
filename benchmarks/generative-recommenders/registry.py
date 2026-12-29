@@ -180,6 +180,12 @@ OPS = {
         ("default", "silu", "padded", "wide", "weight-only"),
         single=False,
     ),
+    "hstu-attention": Op(
+        "triton/triton_hstu_attention.py",
+        "_hstu_attn_fwd",
+        ("_hstu_attn_bwd",),
+        ("default", "targets", "context-window", "min-full", "sorted", "value-only", "head-128", "tma"),
+    ),
     "ln-dropout-rng": Op(
         "triton/triton_hstu_linear.py",
         "_ln_mul_dropout_fwd_rng",

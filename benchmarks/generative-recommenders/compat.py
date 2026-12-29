@@ -30,6 +30,7 @@ PORTS = {
     ),
 }
 NEEDS = {
+    "hstu-attention": "triton_hstu_attention",
     "addmm-tma": "triton_addmm",
     "layer-norm": "triton_layer_norm",
     "weighted-layer-norm": "triton_layer_norm",

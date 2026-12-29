@@ -38,7 +38,7 @@ multiple PyTorch operations. The `check` entries `swiglu` and `fp8-row-scale`
 have forward-only references. The latter differentiates the continuous
 scale and leaves the discrete bytes passive. Use `--check-only` for both.
 Timed `--op all` explicitly skips them.
-The full-precision FP8 training surrogate also has a separate contract label.
+The full-precision FP8 training surrogate has its own contract label.
 
 Repeat `--op` or select a variant with `--config`. The first listed variant
 is the default. Use `--seed`, `--dtype`, `--repetitions` and `--output PATH`
@@ -173,9 +173,11 @@ export PYTEST_ADDOPTS="-p no:cacheprovider --disable-warnings --hypothesis-seed=
 ```
 
 In the FBGEMM environment use the same exports. Import FBGEMM before
-test discovery to register its CUDA operators. The last group samples
-550 upstream attention and composed preprocessing examples. These
-can take hours to compile with the original tuning search.
+test discovery to register its CUDA operators. The longer groups sample
+up to 1,350 upstream attention, cache and preprocessing examples, plus
+the STU integration tests. Their original tuning searches can take
+hours on a cold cache. The [fixed cases](TRACKING.md#hstu-attention)
+exercise training, cached inference and packed TMA on a smaller set.
 
 ```sh
 (
@@ -190,7 +192,12 @@ can take hours to compile with the original tuning search.
     "$tests/hstu_preprocess_bwd_test.py"
   run_upstream_tests "$tests/hstu_attention_test.py::HSTUAttentionTest::test_attn_triton" \
     "$tests/hstu_attention_test.py::HSTUAttentionTest::test_delta_attn_triton"
+  run_upstream_tests "$tests/hstu_attention_tma_test.py::HSTUAttentionTmaTest::test_attn_triton_tma" \
+    "$tests/hstu_attention_tma_test.py::HSTUAttentionTmaTest::test_delta_attn_triton_tma"
+  run_upstream_tests "$tests/hstu_attention_test.py::HSTUAttentionTest::test_cache" \
+    "$tests/hstu_attention_tma_test.py::HSTUAttentionTmaTest::test_cache_tma"
   run_upstream_tests "$tests/hstu_compute_test.py::HSTUComputeTest::test_preprocess_and_attention"
+  run_upstream_tests generative_recommenders/modules/tests/stu_test.py
 )
 ```
 

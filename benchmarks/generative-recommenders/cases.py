@@ -207,6 +207,73 @@ def make_case(op, config, dtype, seed, *, generated):
             active=("weight",) if config == "weight-only" else None,
         )
 
+    if op == "hstu-attention":
+        from generative_recommenders.ops.triton import triton_hstu_attention as hstu
+
+        heads = 2
+        dq, dv = (128, 128) if config == "head-128" else (32, 16)
+        contextual = 3 if config in ("context-window", "min-full") else 0
+        # A 32 x 64 reference tile can double-count target diagonals for
+        # a window of 11. Keep that pinned failure in repros/attention_target.py.
+        # This window separates the sweeps at every upstream tile size.
+        window = {"context-window": 17, "min-full": 11}.get(config, 0)
+        full = 9 if config == "min-full" else 0
+        targets = config in ("targets", "context-window", "min-full")
+        lengths = (79, 35, 11, 129) if targets else (57, 0, 16, 85)
+        n, alpha = max(lengths) + 7, dq**-0.5
+        rows = sum(lengths)
+        tensors = dict(
+            q=rand(rows, heads, dq),
+            k=rand(rows, heads, dq),
+            v=rand(rows, heads, dv),
+            offsets=torch.tensor([0, *lengths]).cumsum(0),
+        )
+        if targets:
+            tensors["targets"] = torch.tensor([25, 6, 2, 84])
+
+        def attention(q, k, v, offsets, targets=None):
+            return hstu.triton_hstu_mha(
+                n,
+                alpha,
+                q,
+                k,
+                v,
+                offsets,
+                targets,
+                window,
+                contextual,
+                full,
+                sort_by_length=config == "sorted",
+                enable_tma=config == "tma",
+            )
+
+        def attention_ref(q, k, v, offsets, targets=None):
+            # Work directly on ragged sequences. Context items have one
+            # common time index. Targets share the last time index and
+            # can see themselves, with no cross-target attention.
+            parts = []
+            for i, (a, b) in enumerate(pairwise(offsets.tolist())):
+                size = b - a
+                if not size:
+                    continue
+                time = (torch.arange(size) - max(contextual - 1, 0)).clamp_min(0)
+                cutoff = size - max(contextual - 1, 0)
+                if targets is not None:
+                    cutoff -= int(targets[i])
+                    time = time.clamp_max(cutoff)
+                age = time[:, None] - time[None, :]
+                mask = torch.eye(size, dtype=torch.bool) | (age > 0)
+                if window:
+                    mask &= (age <= window) | ((time[:, None] >= cutoff - full) if full else False)
+                if contextual:
+                    mask |= (time[:, None] == 0) & (time[None, :] < cutoff)
+                logits = torch.einsum("ihd,jhd->hij", q[a:b], k[a:b]) * alpha
+                scores = torch.nn.functional.silu(logits) * mask / n
+                parts.append(torch.einsum("hij,jhd->ihd", scores, v[a:b]))
+            return torch.cat(parts)
+
+        return Case(tensors, attention, attention_ref, active=("v",) if config == "value-only" else None)
+
     if op in ("ln-dropout-rng", "ln-dropout"):
         from dropout import layer_dropout
 
