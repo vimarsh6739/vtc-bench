@@ -22,7 +22,7 @@ are included below.
 | swiglu | k_activations.py | `_swiglu_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1a8b1d8) | Split XY, optional recomputation and preallocated destinations |
 | gated-norm | layernorm_gated.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/f78dfee) | Grouped LN or RMS, gate either side, weight and bias reductions |
 | layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1c5cbc1) | Residual, dropout, parallel branch, affine reduction and optional recomputation |
-| bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | Pending | One invocation per active factor with optional accumulated residual |
+| bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/60dec38df) | One invocation per active factor with optional accumulated residual |
 | state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | Pending | Recurrent scan, two outputs, block reduction and optional state conversion |
 | chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | Pending | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
 | chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | Pending | Separate x and B kernels and an alternative stable decay reduction |
@@ -130,4 +130,20 @@ for fn in tanh sin cos; do
   python benchmarks/mamba/inline_ptx.py "$fn"  # expected compilation error
   python benchmarks/mamba/inline_ptx.py "$fn" --builtin
 done
+```
+
+**Aliased operands of a runtime-sized dot loop.** The first one-sided
+BMM binding reused A as an inert value for B, since the derivative with
+respect to B is independent of B. With a 64×64 FP32 tile, K=48, a 32-wide
+inner tile, four warps and two stages, VTC dev35 fails with
+`'memref.alloc' op Triton tape exceeds the scratch offset range`.
+This is consistent with losing immutable-load replay for aliased storage
+and needing a bound on a dynamic loop. The same launch on a disjoint
+clone passes FP64. The integration gives the otherwise unneeded B its
+own storage. A compiler opportunity is to prove both operands read-only
+or avoid saving the passive operand when the pointers alias.
+
+```sh
+python benchmarks/mamba/alias_dot.py             # expected compilation error
+python benchmarks/mamba/alias_dot.py --disjoint  # passes
 ```

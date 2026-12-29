@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "bmm": ("default", "both"),
     "swiglu": ("default", "tail"),
     "layer-norm": ("default", "parallel", "rms"),
     "gated-norm": ("default", "pre-gate", "no-gate"),
@@ -98,5 +99,42 @@ def make_case(op, config, dtype, generated):
             return out
 
         return Case(data, oracle, forward, ("_layer_norm_bwd_kernel",))
+
+    if op == "bmm":
+        from mamba_ssm.ops.triton import ssd_bmm
+
+        chunk_size = 64
+        shape = (2, 103, 2, 48)
+        data = {"a": rand(*shape), "b": rand(*shape)}
+        both = config == "both"
+
+        def oracle(a, b):
+            def chunks(tensor):
+                padded = F.pad(tensor, (0, 0, 0, 0, 0, 2 * chunk_size - shape[1]))
+                return padded.reshape(2, 2, chunk_size, 2, 48).transpose(2, 3)
+
+            return chunks(a) @ chunks(b).transpose(-1, -2)
+
+        def forward(a, b):
+            return ssd_bmm._bmm_chunk_fwd(a, b, chunk_size), ()
+
+        def backward(inputs, outputs, state, seeds):
+            a, b = inputs["a"], inputs["b"]
+            (g,) = seeds
+            if both and generated:
+                return ssd_bmm._bmm_chunk_vjp(a, b, g)
+            db = ssd_bmm._bmm_chunk_bwd(a, g)
+            if both:
+                return ssd_bmm._bmm_chunk_bwd(b, g.transpose(-1, -2)), db
+            return (db,)
+
+        return Case(
+            data,
+            oracle,
+            forward,
+            ("_bmm_chunk_bwd_kernel",) * (2 if both else 1),
+            backward,
+            None if both else ("b",),
+        )
 
     raise ValueError(op)
