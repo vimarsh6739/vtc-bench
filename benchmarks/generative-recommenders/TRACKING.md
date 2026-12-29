@@ -37,6 +37,29 @@ separate LayerNorm, addmm and attention launches have their own entries.
 The fused backward kernels that also reconstruct a forward activation
 are identified under [gating and dropout](#fused-normalization-gating-and-dropout).
 
+## Compiler follow-up
+
+The links below lead to exact commands and the local changes used
+to obtain a correct comparison. The first six entries have standalone
+Triton examples under [repros](repros/). None of these paths requires
+a compiler change to run the integrated case on the validation host.
+
+| Area | IDs | Observation and next check |
+|---|---|---|
+| [Passive casts](#fp8-side-outputs-and-training-precision) | 10, 11 | A dead FP8 side output crashes reverse compilation. Check whether the passive cast can be removed before AD. |
+| [Loop replay](#hstu-attention) | 22, 23 | Moving a guard into the loads eliminated over 1 MiB of scratch per program for 22. Investigate reloading immutable tiles through control flow and the persistent loop. |
+| [Loop bounds and scheduling](#matrix-product-constraints) | 1, 4, 41, 89 | A runtime K can exceed the tape offset range. A valid forward tile can require more shared memory than the GPU provides in reverse. |
+| [Pointer and descriptor activity](#persistent-gemm-investigation) | 4, 44, 73 | An omitted output can still be used through a [loop](#validation-and-limitations), a [pointer selection](#jagged-tensor-api) or a descriptor. Test eliminating the remaining pointer uses. |
+| [External function rules](#normalization-and-math-primitives) | 22, 23, 37, 75, 80 | Reverse rules are missing for three libdevice calls and approximate division. Native Triton forms work. |
+| [Early returns](#jagged-packing) | 46, 49, 52, 55 | Inlined returns leave operations that fail to parse. Test structured lowering of early exits. |
+| [Accumulation precision](#normalization-and-math-primitives) | 1, 29, 30, 34, 37, 41, 44, 75, 80 | Shared gradients can require wider accumulation or fewer separately rounded partials. See the [BF16 projection](#full-hstu-output-projection) for the effect on a downstream cotangent. |
+
+The [position reduction](#position-embeddings), [packed attention strides
+and diagonal](#hstu-attention), [Philox counters](#fp8-side-outputs-and-training-precision)
+and [projection activation](#fused-normalization-gating-and-dropout)
+are discrepancies in the reference library. They need separate treatment
+when interpreting correctness failures.
+
 ## Primal candidates
 
 | ID | Source | Case | Handwritten backward | Status | Scope |
@@ -612,9 +635,10 @@ gradients in place, which inference tensors forbid. The fork uses
 `torch.no_grad` and keeps aliased active arguments disjoint on replay.
 It also permits the installed TMA allocator to serve Triton requests
 aligned to 16 bytes, including persistent reverse scratch, alongside
-its original 128-byte descriptor allocations. Five fork tests passed.
+its original 128-byte descriptor allocations. Seven fork tests passed.
 These include two backward calls with a seed sharing Q/K/V storage,
-an empty batch, strided inputs and packed gradient destinations.
+an empty batch, strided inputs, packed gradient destinations, TMA cache updates,
+and the wide key tile.
 
 **Control flow and temporary memory.** On the real primal an unbounded
 ragged loop failed with `'memref.alloc' op Triton tape exceeds the scratch
