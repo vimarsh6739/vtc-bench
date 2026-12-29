@@ -444,6 +444,42 @@ def arcsinh_cancellation(fg):
         torch.testing.assert_close(raw[1], ref[1].float())
 
 
+def hypot_broadcast(fg):
+    """A BF16 reduction can expose the rounding of individual contributions."""
+    import torch
+
+    torch.manual_seed(1)
+
+    def rand(*shape):
+        return torch.randn(*shape, 2, dtype=torch.bfloat16, device=fg.device)
+
+    a = rand(2, 3, 5)[..., 0].contiguous()
+    b = rand(1, 3, 1)[..., 0].contiguous()
+    g = rand(2, 3, 5)[..., 1]
+
+    def run(func, device, dtype):
+        leaves = [
+            v.to(device=device, dtype=dtype).detach().requires_grad_() for v in (a, b)
+        ]
+        out = func(*leaves)
+        return (
+            torch.autograd.grad(out, leaves, g.to(device=device, dtype=dtype))[1]
+            .cpu()
+            .double()
+            .flatten()
+        )
+
+    actual = run(fg.hypot, fg.device, a.dtype)
+    native = run(torch.hypot, fg.device, a.dtype)
+    gold = run(torch.hypot, "cpu", torch.float64)
+    for name, t in (("FlagGems", actual), ("native", native)):
+        error = (t - gold).abs()
+        print(name, t.tolist(), "relative L2", float(error.norm() / gold.norm()))
+        assert error.norm() <= 0.008 * gold.norm()
+        assert error.max() <= 0.016 * gold.abs().max()
+    print("FP64", gold.tolist())
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))

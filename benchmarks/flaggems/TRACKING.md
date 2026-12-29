@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 838 FP32, 27 FP16, 2 BF16 and 62 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 645 one-to-one backward comparisons
-are the primary group. 275 comparisons include more than one backward
+The current checkpoint contains 844 FP32, 27 FP16, 2 BF16 and 62 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 649 one-to-one backward comparisons
+are the primary group. 277 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 716 distinct differentiated
-definitions. These include 714 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 720 distinct differentiated
+definitions. These include 718 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,286 definitions
-in 468 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,290 definitions
+in 471 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 716 | Actual differentiated source exercised against FP64 |
+| validated | 720 | Actual differentiated source exercised against FP64 |
 | comparator | 443 | Handwritten side of a validated comparison |
 | blocked | 35 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,071 | Other roles or blockers documented per definition |
+| separate | 22,067 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 751 includes 716 validated definitions,
+The reviewed comparison set of 755 includes 720 validated definitions,
 35 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -4087,4 +4087,38 @@ PYTHONPATH=flaggems-ref/src:benchmarks/flaggems python -c 'import flag_gems, ref
 python benchmarks/flaggems/external_calls.py all
 for fn in acos asin atan atan2 acosh atanh; do python benchmarks/flaggems/reproduce.py "$fn"; done
 python benchmarks/flaggems/while_probe.py grid
+```
+
+### Matrix updates, hypot and RReLU overwrites
+
+The in-place addr kernel reverses the seeded matrix and the two vector
+reads in one launch. Accumulate vector contributions in FP32 across both
+tile axes. Test all seven nonempty input activities. Hypot takes the
+matching forward result as a saved output, with distinct original input
+and output pointers. The two one-sided comparisons each use one hand
+kernel. The joint comparison uses both and one generated kernel.
+
+The two RReLU launches use the scaled branch at equality to agree with
+the standalone VJP. The forward value at zero is unchanged. Evaluation
+uses the original mean slope. In training, charge the handwritten side
+for recovering the actual slopes from the original four-way Philox
+launch before applying the noise derivative. The generated backward
+replays its own input, seed and offset. The CPU oracle reconstructs the
+random words independently.
+
+All six cases passed both shapes at FP32 and the tail at FP16 and BF16.
+All 13 new tests passed. The wider quick files passed 1188 tests on
+the frozen tree. Together with the added tests the fork had 1216 passes
+and one failure. The out-of-place BF16 hypot broadcast case differed
+from the native intermediate rounding and passed on a fresh draw. A
+separate fixed seed gives a first reduced value of 0.0439453125 for VTC,
+0.044921875 for both the frozen kernel and native, and 0.0447659544
+for FP64. Relative L2 over the reduced vector is 0.002716 for VTC and
+0.000553 for native. Both pass the existing BF16 limits. This remains
+a numerical optimization opportunity for narrow products and reductions.
+
+```bash
+python run-benchmark.py flaggems --op addr_inplace hypot_inplace hypot_inplace_left hypot_inplace_right rrelu_eval_inplace rrelu_train_inplace --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_updates.py)
+for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.hypot_broadcast(flag_gems)'; done
 ```
