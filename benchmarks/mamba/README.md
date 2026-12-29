@@ -30,7 +30,9 @@ The default is FP32 and seed 42. The runner disables TF32 in both workers.
 It compares each primal and active cotangent to CPU FP64 autograd using the
 Liger suite's relative L2 and maximum error bounds. Inputs and cotangents
 are fingerprinted. Each worker checks for mutation and repeats backward
-with zero and nonuniform seeds. Unexpected Triton dispatch fails the run.
+with zero and nonuniform seeds. With `--check-only` it also checks
+the results of two untimed replays of the graph or eager step used by
+the timer. Unexpected Triton dispatch fails the run.
 
 By default the runner measures **backward only**. `--phase training`
 includes the forward call. The `gpu_step` metric sums all device activity

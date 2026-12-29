@@ -126,18 +126,27 @@ def saved_tensors(outputs):
         stack.extend(parent for parent, _ in node.next_functions)
 
 
-def time_step(step, expected, dtype, targets, replay):
-    """Profile fully warmed backward or training work, including initialization."""
+def prepare_replay(step, replay):
+    """Use the same device work for correctness checks and for timing."""
+    if replay == "eager":
+        return step
     import torch
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+        captured = step()
+
+    def run():
+        graph.replay()
+        return captured
+
+    return run
+
+
+def time_step(run, expected, dtype, targets):
+    """Profile fully warmed backward or training work, including initialization."""
     from liger.measurement import check, profile
 
-    if replay == "graph":
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
-            captured = step()
-        run = graph.replay
-    else:
-        run = step
     for _ in range(5):
         run()
     names = [e.name for e in profile(run, 1)]
@@ -157,8 +166,7 @@ def time_step(step, expected, dtype, targets, replay):
             )
         for scope, values in batch.items():
             samples[scope].append(median(values))
-    final = run()
-    check(captured if replay == "graph" else final, expected, dtype)
+    check(run(), expected, dtype)
     return samples, names
 
 
@@ -257,8 +265,14 @@ def evaluate(case, flags, dtype, generated, check_only):
         "shapes": {k: [list(v.shape), str(v.dtype), list(v.stride())] for k, v in work.items()},
         "outputs": {k: [list(v.shape), str(v.dtype)] for k, v in actual.items()},
     }
-    if not check_only:
-        row["runs_us"], row["events"] = time_step(step, expected, dtype, targets, flags["replay"])
+    replay = prepare_replay(step, flags["replay"])
+    if check_only:
+        # Capture alone cannot detect missing reinitialization on graph replay.
+        for _ in range(2):
+            check(replay(), expected, dtype)
+    else:
+        row["runs_us"], row["events"] = time_step(replay, expected, dtype, targets)
+    row["replay_checked"] = True
     if fingerprint(original) != frozen:
         raise AssertionError("Measured step changed inputs, seeds or saved outputs")
     return row

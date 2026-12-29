@@ -36,6 +36,13 @@ and 3.01% composed angle-gradient error. Both composite results
 exceed the BF16 limit. The final batched run and clean checkout
 matrix are pending.
 
+All 12 representative pairs passed with the training phase and seed
+43, including two untimed replays of the actual measurement path.
+The candidate's 24 wrapper tests passed with a launch observer. All
+six composed SSD cases used the five generated pullbacks. SISO used
+both the generated angle scan and recurrent pullbacks. The test
+rejects unexpected launches, including unconverted private helpers.
+
 All 25 FP32 pairs passed with normal autotuning. The initial 24 BF16
 and 21 FP16 pairs passed with deterministic configuration selection.
 We isolated a long CUDA 12.9 assembler stall in the narrow gated scan.
