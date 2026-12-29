@@ -6,6 +6,27 @@ All 1,083 tracked entries were searched. The Python AST contains 89 `@triton.jit
 
 A split may itself serve as the derivative of a concat and vice versa. Each is counted once as a primal. A plus sign in the reference column denotes more work in the backward, including reductions. An identity can be a returned alias. Multi-launch comparisons must stay separate from single-kernel numbers.
 
+## Coverage at a glance
+
+| Category | Definitions | Interpretation |
+|---|---:|---|
+| Single Triton backward | 20 | 19 existing training comparisons plus the unused persistent attention grid (23) |
+| Multi-launch backward | 13 | One primal compared with all its reference gradient work |
+| Full-precision training surrogate | 1 | FP8 GEMM (12), with separate output and gradient oracles |
+| Missing TLX support | 2 | TMA warp-specialized GEMMs (5, 6) |
+| Additional forward-only AD check | 1 | Ordinary SwiGLU (88), with no timing denominator |
+| Other forward-only entries | 3 | Row quantization (9), mask generation (28), TLX SwiGLU (87) |
+| Backward-only kernels | 21 | Handwritten derivative work |
+| Inline helpers | 28 | Inlined into callers |
+
+The 36 comparison candidates comprise 35 mathematical pullbacks and one
+training surrogate. Of the 35, 33 ran against FP64, including the direct
+launch of the dormant grid. IDs 5 and 6 need the unavailable TLX stack.
+ID 88 adds a separate VTC validation outside this denominator. No timing
+is assigned to a missing derivative. Each linked commit below belongs to
+the [fork branch](https://github.com/vimarsh6739/generative-recommenders/tree/vtc).
+See the [runner guide](README.md) for the validation protocol.
+
 ## Primal candidates
 
 | ID | Source | Case | Handwritten backward | Status | Scope |
