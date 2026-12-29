@@ -11,9 +11,9 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | ID | Source | Case | Handwritten backward | Status | Scope |
 |---:|---|---|---|---|---|
 | 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | pending | Generic tiled GEMM. Matrix and vector bias. |
-| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | hardware | SM100 descriptor path, warp specialization. |
-| 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | hardware | TLX warp specialization. Explicit forward only. |
-| 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | hardware | TLX persistent dispatch. |
+| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | host descriptor blocked, testing device descriptors | SM100 descriptor path, warp specialization. |
+| 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
+| 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | pending | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | pending | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | surrogate | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
@@ -44,7 +44,7 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | pending | No affine parameters. |
 | 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | pending | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | pending | SiLU and per-head striding are configurations. |
-| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | pending | Two sorted index streams, two shared tables. |
+| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested (bc2f622) | Two sorted index streams, two shared tables. |
 | 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | pending | Separate Triton source in triton_aot. |
 
 ## Backward-only kernels
@@ -239,4 +239,35 @@ tests both forward choices. This wrapper is not a new Triton definition.
 ```sh
 python benchmarks/generative-recommenders/repros/selected_store.py --omit  # expected RequiredPrimal
 python benchmarks/generative-recommenders/repros/selected_store.py         # passes
+```
+
+### Position embeddings
+
+**84** reuses the original two integer index tensors as passive saved
+outputs, avoiding both index sorts. It saves the original primal inputs,
+uses the autotuned tile and zeroes all three gradients. Table accumulation
+uses FP32 as in the reference destinations. As for 44, a static width
+and explicit per-iteration offsets replace advancing column pointers.
+The log, square-root, interleaved and no-target cases passed the FP64 check
+for every output and gradient (maximum relative L2 below 1.8e-7 in the
+FP32 run with seed 42). The 20-example upstream test passed too. The
+handwritten API returns the sequence gradient by identity, but launches
+85 once **per table**. Only whole backward and whole step comparisons
+make sense here.
+
+### Persistent GEMM investigation
+
+The installed Triton 3.9 build lacks `triton.language.extra.tlx` and
+`triton.language.extra.subtile_ops`. The stock persistent path (4)
+fails even with warp specialization disabled. Its one-piece epilogue
+calls `_split_n_2D`, imported as `None`. The missing helper is the
+identity in this configuration. The public VTC binder also rejects
+active host-created tensor descriptors as scalars. A standalone device
+descriptor copy differentiates, so the remaining question is the
+persistent loop with matrix products. 5 and 6 require the TLX extension
+and cannot execute here.
+
+```sh
+python benchmarks/generative-recommenders/repros/descriptor.py          # primal passes, reverse rejects src
+python benchmarks/generative-recommenders/repros/descriptor.py --device # both pass for one tile
 ```

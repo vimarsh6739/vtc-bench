@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 
+from compat import NEEDS, prepare
 from registry import OPS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,12 +40,20 @@ def worker(arm, request, result):
     checkout = ROOT / f"{NAME}-{arm}"
     if not (checkout / ".git").exists():
         raise RuntimeError(f"Run git submodule update --init -- {NAME}-ref {NAME}-vtc")
-    sys.path.insert(0, str(checkout))
+    used_ports = []
+    imports = checkout
+    if arm == "ref":
+        names = {NEEDS[op] for op, _ in request["pairs"] if op in NEEDS}
+        if names:
+            imports = result.parent / "ported-ref"
+            used_ports = prepare(checkout, imports, names)
+            print(f"Reference uses the Triton 3.9 block-pointer port for {sorted(names)}", flush=True)
+    sys.path.insert(0, str(imports))
     import generative_recommenders
     import torch
     from measurement import evaluate
 
-    if Path(generative_recommenders.__file__).resolve().parent.parent != checkout:
+    if Path(generative_recommenders.__file__).resolve().parent.parent != imports.resolve():
         raise RuntimeError("Unexpected generative_recommenders import")
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.set_num_threads(2)
@@ -69,6 +78,7 @@ def worker(arm, request, result):
     )
     report = dict(
         arm=arm,
+        compatibility_ports=used_ports,
         stack=stack,
         commit=git(checkout, "rev-parse", "HEAD"),
         dirty=bool(git(checkout, "status", "--porcelain")),

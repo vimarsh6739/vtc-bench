@@ -107,4 +107,11 @@ OPS = {
         ("_concat_2D_jagged",),
         ("default", "dense", "prefix"),
     ),
+    "position": Op(
+        "triton/triton_position.py",
+        "_add_timestamp_position_embeddings_kernel",
+        ("_add_embeddings_bwd_kernel", "_add_embeddings_bwd_kernel"),
+        ("default", "sqrt", "interleaved", "no-targets"),
+        single=False,
+    ),
 }

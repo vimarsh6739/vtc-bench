@@ -50,3 +50,55 @@ and is labeled `eager-cuda-events`. Its backward remains graph-captured.
 The jagged tensor single-row cases select that route on all architectures.
 Multirow cases use the explicit multirow API. Launch checks include the
 source file because these names recur in two different modules.
+
+## Reproducing the validation environment
+
+The primary run used Python 3.13.13, CUDA 12.9, PyTorch
+`2.12.0a0+git0d62256`, Triton `3.9.0+git5155a9a3`, VTC
+`0.1.0.dev32` and `enzyme-ad==0.0.10+vtc.0ad2f3d54.716ea82b7`.
+Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
+JSON includes package versions, GPU UUID, driver, Python, revision IDs,
+dirty flags, input and seed fingerprints, error norms and launch metadata.
+
+### Upstream tests
+
+The runner needs no FBGEMM installation. Some upstream PyTorch oracles
+require FBGEMM operators. In a separate environment with the same VTC
+and Triton, we used the `torch==2.11.0+cu129` and
+`fbgemm-gpu==1.6.0+cu129` wheels from the PyTorch cu129 index. Install
+those two wheels with `--no-deps` in an otherwise complete CUDA environment
+to keep Triton 3.9. Our CUDA 12.9 libraries included cuDNN 9.17.1.4,
+cuSPARSELt 0.7.1, NVSHMEM 3.4.5 and NCCL 2.32.7. FBGEMM reports a missing
+compatibility-table entry for this pair. The cumsum and jagged round-trip
+checks and upstream numerical tests ran with the registered operators.
+
+Run the following from the fork with `pytest`, `hypothesis` and
+`parameterized` installed. Importing FBGEMM first registers its CUDA ops.
+
+```sh
+cd generative-recommenders-vtc
+tests=generative_recommenders/ops/tests
+python -m pytest -q --hypothesis-seed=42 "$tests"/vtc_*_test.py
+python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' \
+  -q --hypothesis-seed=42 "$tests/jagged_multirow_test.py" "$tests/jagged_helion_test.py" \
+  "$tests/jagged_tensors_test.py" "$tests/position_test.py" \
+  -k 'not large_tensor and not emit_amd'
+```
+
+### Removed block pointers
+
+Triton 3.9 removed `tl.make_block_ptr`. For affected reference cases,
+the worker copies the Python package into its temporary directory, applies
+only the corresponding [indexing patches](compat/) and verifies both source
+and result hashes. The patches spell out pointer arithmetic, boundary masks
+and zero padding. They leave the handwritten derivative arithmetic and
+autotuning in place. The worker announces the port and records the hashes
+under `compatibility_ports`. No checkout or compiler is patched in place.
+To inspect the source used for these upstream tests, from the benchmark root run
+
+```sh
+tmp=$(mktemp -d)
+python benchmarks/generative-recommenders/compat.py "$tmp"
+(cd "$tmp" && python -m pytest -q --hypothesis-seed=42 \
+  generative_recommenders/ops/tests/layer_norm_test.py::LayerNormTest::test_ln)
+```

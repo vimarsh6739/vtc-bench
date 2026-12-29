@@ -2,11 +2,13 @@
 
 import ast
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 from benchmark import NAME, ROOT, pair, select
 from registry import OPS
+from compat import PORTS, prepare
 
 
 class ProtocolTest(unittest.TestCase):
@@ -33,6 +35,16 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(pair(ref, vtc, request)[0]["vtc_over_handwritten"]["kernel"], 1.5)
         vtc["rows"][0]["inputs"] = "different"
         self.assertRaises(ValueError, pair, ref, vtc, request)
+
+    def test_compatibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = Path(tmp)
+            records = prepare(ROOT / f"{NAME}-ref", dst, PORTS)
+            self.assertEqual(len(records), len(PORTS))
+            for record in records:
+                text = (dst / "generative_recommenders/ops/triton" / record["file"]).read_text()
+                ast.parse(text)
+                self.assertNotIn("tl.make_block_ptr(", text)
 
     def test_inventory(self):
         root = ROOT / f"{NAME}-ref" / "generative_recommenders"
