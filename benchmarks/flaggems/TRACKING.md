@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 476 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 371 one-to-one backward comparisons
+The current checkpoint contains 484 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 379 one-to-one backward comparisons
 are the primary group. 122 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 464 distinct differentiated
-definitions. These include 462 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 470 distinct differentiated
+definitions. These include 468 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,156 definitions
-in 373 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,162 definitions
+in 374 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 464 | Actual differentiated source exercised against FP64 |
-| comparator | 299 | Handwritten side of a validated comparison |
+| validated | 470 | Actual differentiated source exercised against FP64 |
+| comparator | 303 | Handwritten side of a validated comparison |
 | blocked | 19 | Reproduced a limitation on the actual primal |
 | candidate | 81 | Review queue of potential additional pairs |
-| separate | 22,402 | Other roles or blockers documented per definition |
+| separate | 22,392 | Other roles or blockers documented per definition |
 
-The provisional worklist of 564 includes 464 validated definitions and
+The provisional worklist of 570 includes 470 validated definitions and
 19 [reproduced blockers](blockers.csv). Of the
 81 leads, 32 look like direct pairs, 44 need launch accounting, 5
 have index or tie semantics and 0 need an independent entry point to
@@ -2050,4 +2050,40 @@ python run-benchmark.py flaggems --op median_flat median_global median_global_ha
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_median.py tests/test_median_dim.py -k 'backward or vtc')
 python benchmarks/flaggems/extrema_probe.py uitofp
 python benchmarks/flaggems/extrema_probe.py float
+```
+
+## NaN-aware median and cumulative extrema
+
+* Short sample selection and CUDA radix selection now load the selected
+  position in the primal. Indexed reverse mode uses the exact public
+  positions. One- and multi-axis views are restored after the call.
+  A row of NaNs has no unique position. Both FlagGems algorithms return
+  position zero. In a 31-element all-NaN row, CPU PyTorch returned 21.
+  The test requires zero in this case and differentiates the first
+  sample independently. All rows with a unique answer check the exact
+  PyTorch position. The runner uses NaNs and unique finite samples for
+  the indexed cases, with eager GPU event sums because the frozen
+  backward builds device metadata on the host.
+* The global `nanmedian_vtc` entry uses the original selector and
+  the centered mean of equal samples. It is limited to a single
+  supported selector and up to 4,096 elements. Longer radix and native
+  kth-value fallbacks are separate cases. Global benchmarking exercises
+  ties. Nine targeted tests and the complete 394-test NaN-median run
+  passed, including both power-of-two and partial tiles.
+* For cumulative min and max the natural one-kernel primals are
+  `scan_part_*`, both flat and batched. Both families use the same
+  `cummaxmin_backward` kernels from cummax.py. Keep the existing tuple
+  scan, read the selected sample, and use rightmost positions for the
+  pullback. Repeated positions accumulate in FP32, with FlagGems casts
+  for half inputs. The shared API only has the final indices, so it
+  can also use fixed-position reads across tile boundaries. The min
+  benchmarks explicitly use the min definitions. The full two-file
+  run passed 178 tests. All eight comparisons in this section passed
+  tail FP32, FP16, BF16 and dense FP32.
+
+```sh
+python run-benchmark.py flaggems --op nanmedian_small nanmedian_global nanmedian_radix nanmedian_radix_global --check-only
+python run-benchmark.py flaggems --op cummax cummin cummax_abc cummin_abc --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_nanmedian{,_backward}.py tests/test_cum{max,min}.py)
+python run-benchmark.py flaggems --op median_global scatter_reduce_row scatter_reduce_mean_nd topk_single --replays 7
 ```

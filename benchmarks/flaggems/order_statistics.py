@@ -6,6 +6,14 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "cummax",
+    "cummax_abc",
+    "cummin",
+    "cummin_abc",
+    "nanmedian_small",
+    "nanmedian_global",
+    "nanmedian_radix",
+    "nanmedian_radix_global",
     "median_flat",
     "median_global",
     "median_global_half",
@@ -25,6 +33,56 @@ def make(op, config, rand, generated):
     import torch
 
     tail = config == "tail"
+    if op.startswith(("cummax", "cummin")):
+        name = op.split("_")[0]
+        m = import_module("flag_gems.ops." + name)
+        manual = import_module("flag_gems.ops.cummax")
+        fwd = getattr(m, name)
+        vjp = (
+            m.cummin_backward_vtc
+            if generated and name == "cummin"
+            else manual.cummaxmin_backward
+        )
+        abc = op.endswith("_abc")
+        n = (137 if tail else 512) if abc else (313 if tail else 1024)
+        shape = (3, n, 7) if abc else (n,)
+        dim = int(abc)
+        x = rand(*shape)
+        casts = ("_copy_kernel",) if x.dtype != torch.float32 else ()
+        return Case(
+            dict(x=x),
+            ("x",),
+            lambda a: tuple(fwd(a, dim)),
+            lambda a: tuple(getattr(a, name)(dim)),
+            lambda xs, ys, dy: (vjp(dy[0], xs[0], ys[1], dim),),
+            preprocess=casts,
+            postprocess=casts,
+        )
+    if op.startswith("nanmedian_"):
+        m = import_module("flag_gems.ops.nanmedian")
+        n = (137 if tail else 256) if "radix" in op else (31 if tail else 64)
+        if op.endswith("_global"):
+            x = rand(n)
+            x[::7] = float("nan")
+            x[1::2] = 0.375
+            x[2::4] = 0.375
+            return autograd_case(
+                dict(x=x),
+                ("x",),
+                m.nanmedian_vtc if generated else m.nanmedian,
+                torch.nanmedian,
+            )
+        rows = 11 if tail else 128
+        values = rand(rows, n)
+        x = values.argsort(dim=1).to(values.dtype)
+        x[:, ::7] = float("nan")
+        return autograd_case(
+            dict(x=x),
+            ("x",),
+            lambda a: tuple(m.nanmedian_dim(a, 1)),
+            lambda a: tuple(a.nanmedian(1)),
+            capture_graph=False,
+        )
     if op.startswith("median_"):
         m = import_module("flag_gems.ops.median")
         if op == "median_flat" or op.startswith("median_global"):
