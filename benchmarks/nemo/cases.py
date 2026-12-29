@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 # The first configuration is the default for each operator.
 CONFIGS = {
-    "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64"),
+    "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64", "blank-only"),
     "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64"),
     "rnnt-loss": ("fp32", "time-short", "bf16", "fp16", "fp64"),
     "ctc": ("fp32", "bf16", "fp16"),
@@ -14,8 +14,18 @@ CONFIGS = {
     "subsampling": ("fp32", "causal", "tf32", "bf16", "fp16"),
     "packed-depthwise": ("fp32", "causal", "bf16", "fp16", "width32"),
     "rel-pos": ("fp32", "ragged", "bf16", "fp16"),
-    "rnnt-joint": ("atomic", "chunked", "chunks", "packed", "bf16", "fp16", "production"),
-    "rnnt-joint-kl": ("atomic", "asymmetric", "chunked", "chunks", "packed", "bf16", "fp16", "production"),
+    "rnnt-joint": ("atomic", "chunked", "chunks", "packed", "bf16", "fp16", "production", "blank-only"),
+    "rnnt-joint-kl": (
+        "atomic",
+        "asymmetric",
+        "chunked",
+        "chunks",
+        "packed",
+        "bf16",
+        "fp16",
+        "production",
+        "blank-only",
+    ),
 }
 
 
@@ -105,12 +115,14 @@ def make_case(op, config, autotune=False):
         )
 
         batch, time, steps, vocab = 3, 11, 8, 1025
+        if config == "blank-only":
+            steps = 1
         blank = 0
         tensors = {
             "logits": torch.randn(batch, time, steps, vocab).to(dtype),
             "targets": torch.randint(1, vocab, (batch, steps - 1)),
             "src": torch.tensor([time, 6, 1]),
-            "tgt": torch.tensor([steps - 1, 4, 0]),
+            "tgt": torch.tensor([steps - 1, min(steps - 1, 4), 0]),
         }
 
         if config == "collision":

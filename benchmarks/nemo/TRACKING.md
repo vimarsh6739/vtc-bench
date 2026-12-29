@@ -15,6 +15,33 @@ The two files have identical bytes. Counting those copies once gives 39
 entries (38 in production) or 71 definitions including helpers. Different
 tilings, branches, data types and length masks do not increase these counts.
 
+## Coverage at the published pins
+
+All **10 of 10** training primals have validated VTC reverses. No
+eligible kernel is blocked. The seven direct comparisons are the
+standalone KL, log probabilities, lattice loss, CTC, fused subsampling
+and the atomic schedules of both vocabulary projections. Depthwise,
+packed depthwise and packed attention have multi-kernel handwritten
+backwards. Both chunked projection schedules include GEMMs as well.
+The [runner](README.md) reports phase ratios for these larger comparisons.
+
+The [upstream test selection](UPSTREAM.md) passed **766 tests** across
+the pinned fork. This includes the fork regressions. The counts below
+are disjoint. Earlier counts in the per-operator notes refer to
+overlapping test runs during integration.
+
+| Tests | Passed | Skipped |
+| --- | ---: | ---: |
+| CTC, fast subsampling, packed depthwise, k2 and Turbo including model tests | 718 | 0 |
+| Packed relative-position kernel and dispatch | 32 | 1 |
+| Packed Conformer FP32, BF16, dropout and convolution dispatch | 4 | 0 |
+| Fixed-tile production projections | 12 | 0 |
+
+The 64 GiB attention fixture was the only skip. Both arms passed an
+additional large-stride offset probe on 32 GiB cards, described below.
+The full 64 GiB stress case is still unverified. No performance sweep
+or compiler change is part of this integration.
+
 ## Ten training primals
 
 Paths below are relative to [nemo/collections/asr/parts](https://github.com/NVIDIA-NeMo/Speech/tree/f7475d248b74d24d84f6304e2ae7d839e979d884/nemo/collections/asr/parts).
@@ -293,6 +320,16 @@ The two relevant upstream test classes passed 32 tests including dropout
 mask parity, CUDA graphs, non-current devices, tile retries and a production
 batch with more than 83,000 tokens. The 64-bit offset stress test skipped
 on the 32 GiB GPU because its test fixture requires 64 GiB.
+
+A separate FP64 check needs 18 GiB free. Run
+`python benchmarks/nemo/repro/large_offsets.py ref` and then repeat
+with `vtc`. It exercises the same forward and backward launchers using
+a strided position term. Each head stride fits signed 32 bits but the
+third head starts at element 2,147,483,712. The control uses 65,600.
+The output, log normalizer, Q, K, V and position gradients all passed
+at both offsets. The maximum relative L2 errors were 3.16e-7 in the
+frozen tree and 2.42e-7 for VTC. This isolates address arithmetic from
+the full-batch memory requirement.
 
 ### Fused RNN-T vocabulary projection
 

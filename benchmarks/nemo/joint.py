@@ -28,6 +28,8 @@ def make_joint(config, dtype, precision, autotune, *, paired=False):
     multiple = config == "chunks"
     symmetric = config != "asymmetric"
     batch, time, steps = 3, 31 if multiple else 11, 8
+    if config == "blank-only":
+        steps = 1
     width = 3 if packed else steps
     hidden, vocab = 40, 35
     if config == "production":
@@ -40,7 +42,7 @@ def make_joint(config, dtype, precision, autotune, *, paired=False):
         "bias": torch.randn(vocab) * 0.3,
         "targets": torch.randint(0, blank, (batch, steps - 1)).repeat(copies, 1),
         "src": torch.tensor([time, 1, time - 3]).repeat(copies),
-        "tgt": torch.tensor([steps - 1, 0, 3]).repeat(copies),
+        "tgt": torch.tensor([steps - 1, 0, min(steps - 1, 3)]).repeat(copies),
     }
     if packed:
         tensors["starts"] = torch.randint(0, steps - width + 1, (batch, time), dtype=torch.int32)

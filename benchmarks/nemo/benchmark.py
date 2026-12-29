@@ -1,6 +1,7 @@
 """Compare NeMo reverse kernels in isolated CUDA processes."""
 
 import argparse
+import hashlib
 import json
 import multiprocessing
 import os
@@ -9,7 +10,9 @@ import subprocess
 import sys
 import traceback
 from concurrent.futures import ProcessPoolExecutor
-from importlib.metadata import version
+from functools import cache
+from importlib.metadata import distribution, version
+from importlib.util import find_spec
 from pathlib import Path
 from statistics import median
 from types import ModuleType
@@ -48,6 +51,39 @@ def revision(path):
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
 
 
+@cache
+def build_info(capability, uuid):
+    """Record the compiler actually used, including editable VTC checkouts."""
+    from triton.backends.nvidia.compiler import get_ptxas, get_ptxas_version
+
+    try:
+        driver = subprocess.check_output(
+            ["nvidia-smi", f"--id=GPU-{uuid}", "--query-gpu=driver_version", "--format=csv,noheader"],
+            text=True,
+            timeout=10,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        driver = None
+    files = {
+        "vtc": Path(find_spec("vtc").origin).parent / "_autodiff.py",
+        "triton": Path(find_spec("triton").origin).parent / "_C/libtriton.so",
+        "enzyme": distribution("enzyme-ad").locate_file("enzyme_ad/jax/enzyme_call.so"),
+        "ptxas": Path(get_ptxas(capability).path),
+    }
+    digests = {}
+    for name, path in files.items():
+        if path.is_file():
+            with path.open("rb") as f:
+                digests[name] = hashlib.file_digest(f, "sha256").hexdigest()
+    return {
+        "driver": driver,
+        "ptxas": str(files["ptxas"]),
+        "ptxas_version": get_ptxas_version(capability).strip(),
+        "sha256": digests,
+    }
+
+
 def run(arm, op, config, seed, phases, autotune):
     checkout = ROOT / f"nemo-{arm}"
     select_checkout(checkout)
@@ -82,6 +118,12 @@ def run(arm, op, config, seed, phases, autotune):
         config=config,
         seed=seed,
         torch=str(torch.__version__),
+        torch_commit=torch.version.git_version,
+        matmul_precision=torch.get_float32_matmul_precision(),
+        bf16_reduced_precision_reduction=torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+        fp16_reduced_precision_reduction=torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction,
+        deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
+        omegaconf=version("omegaconf"),
         triton=version("triton"),
         vtc=version("vtc"),
         enzyme_ad=version("enzyme-ad"),
@@ -90,8 +132,9 @@ def run(arm, op, config, seed, phases, autotune):
         gpu=device.name,
         device=str(device.uuid),
         capability=[device.major, device.minor],
-        ptxas=os.getenv("TRITON_PTXAS_PATH", "Triton default"),
-        protocol=1,
+        memory_bytes=device.total_memory,
+        build=build_info(device.major * 10 + device.minor, str(device.uuid)),
+        protocol=2,
         autotune=autotune,
     )
     return result
@@ -125,7 +168,7 @@ def write(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--op", choices=["all", *CONFIGS], default="rnnt-kl")
+    parser.add_argument("--op", choices=["all", *CONFIGS], help="default rnnt-kl, all for diagnostics")
     parser.add_argument("--config", help="one named configuration, or all (default is first listed)")
     parser.add_argument(
         "--diagnostics", action="store_true", help="check known reference failures separately"
@@ -142,7 +185,24 @@ def main():
             print(f"{name:20} {', '.join(configs)}{notes}")
         return
 
+    args.op = args.op or ("all" if args.diagnostics else "rnnt-kl")
     selected = {}
+    bench_commit = revision(ROOT)
+    dirty = bool(
+        subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--",
+                "run-benchmark.py",
+                "benchmarks/nemo",
+                "nemo-ref",
+                "nemo-vtc",
+            ],
+            cwd=ROOT,
+        )
+    )
     if args.diagnostics:
         args.check_only = True
     suite = DIAGNOSTICS if args.diagnostics else CONFIGS
@@ -154,7 +214,8 @@ def main():
             parser.error(f"{name} accepts {', '.join(configs)}")
         for config in configs if args.config == "all" else [args.config or configs[0]]:
             selected[name, config] = {
-                "benchmark_commit": revision(ROOT),
+                "benchmark_commit": bench_commit,
+                "benchmark_dirty": dirty,
                 "diagnostic": args.diagnostics,
                 "op": name,
                 "config": config,
@@ -178,7 +239,11 @@ def main():
                 except Exception as exc:  # noqa: BLE001 - keep an independent failure record per checkout
                     traceback.print_exc()
                     failed.append(f"{label}/{arm}")
-                    row.setdefault(arm, {})["error"] = f"{type(exc).__name__}: {exc}"
+                    failure = row.setdefault(arm, {"checkout": arm})
+                    checkout = ROOT / f"nemo-{arm}"
+                    if "commit" not in failure and (checkout / ".git").exists():
+                        failure["commit"] = revision(checkout)
+                    failure["error"] = f"{type(exc).__name__}: {exc}"
                 if arm == "vtc":
                     mode = "check" if args.check_only else args.phase
                     if args.autotune:

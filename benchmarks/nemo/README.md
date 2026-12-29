@@ -5,6 +5,8 @@ in an isolated environment with the two pinned submodules. The runner
 imports source files directly, without initializing NeMo models or
 installing either tree. See [the inventory](TRACKING.md) for the mapping
 from operator to kernel and the exact scope of each comparison.
+For the larger ASR dependencies and exact test selection see
+[NeMo correctness tests](UPSTREAM.md).
 
 ```sh
 git submodule update --init -- nemo-ref nemo-vtc
@@ -16,7 +18,10 @@ python run-benchmark.py nemo --op all --config all --check-only
 python -m unittest discover -s benchmarks/nemo
 ```
 
-The default is the first configuration listed for each operator. Use
+The default is the first configuration listed for each operator.
+For example, `python run-benchmark.py nemo --op rnnt-joint` measures the
+atomic backward. `--op rnnt-logprobs --config blank-only` selects a
+zero-width transcript. Both projections include this case too. Use
 `--config NAME` to select one configuration, `--seed N` to change the
 CPU inputs and cotangents and `--output-dir PATH` to keep runs separate.
 Each arm starts in its own spawned process. The two must agree on the
@@ -33,7 +38,11 @@ is divided by the corresponding norm of that output or gradient with a
 floor of 1e-30. [measurement.py](measurement.py) defines the precision
 limits. JSON files under `results/nemo` record the errors, tolerances,
 commits, signatures, launches, kernel hashes, register and spill counts
-and timings. A failed run exits nonzero and records the exception.
+and timings. The matched signature includes the driver when available,
+PyTorch matmul settings and SHA-256 digests of the VTC frontend, Triton,
+the Enzyme extension and ptxas on the tested Linux build. A failed run
+exits nonzero and records the exception. Median windows in the JSON are
+zero-based and exclude the right endpoint.
 
 The default phase measures backward alone on a retained graph.
 `--phase forward-backward` includes a fresh forward, and `--phase both`

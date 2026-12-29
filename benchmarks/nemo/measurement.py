@@ -222,14 +222,16 @@ def measure(run, triton_names, expected, precision, compare_kernel):
     if compare_kernel and len(names) == 1:
         runs["kernel"] = []
         target = pattern.index(names[0])
-    for _ in range(3):
-        for _ in range(5):
+    groups, warmups, replays, retained = 3, 5, 59, 17
+    start = (replays - retained) // 2
+    for _ in range(groups):
+        for _ in range(warmups):
             graph.replay()
-        events = profile(graph, 59)
-        if [e.name for e in events] != pattern * 59:
+        events = profile(graph, replays)
+        if [e.name for e in events] != pattern * replays:
             raise RuntimeError("CUDA launch sequence changed across replays")
         samples = {key: [] for key in runs}
-        for i in range(21, 38):
+        for i in range(start, start + retained):
             group = events[i * len(pattern) : (i + 1) * len(pattern)]
             samples["phase"].append(max(e.time_range.end for e in group) - group[0].time_range.start)
             if "kernel" in runs:
@@ -237,4 +239,11 @@ def measure(run, triton_names, expected, precision, compare_kernel):
         for key, values in samples.items():
             runs[key].append(median(values))
     check(captured, expected, precision)
-    return {"events": pattern, "runs_us": runs}
+    return {
+        "events": pattern,
+        "runs_us": runs,
+        "groups": groups,
+        "warmups_per_group": warmups,
+        "replays_per_group": replays,
+        "median_window": [start, start + retained],
+    }

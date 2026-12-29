@@ -78,6 +78,14 @@ class TestProtocol(unittest.TestCase):
             result = compare(arm([9, 2, 1]), arm([3, 10, 4]))
         self.assertEqual(result, {"backward": {"phase": 2}})
 
+    def test_multi_kernel_ratio_is_only_for_the_phase(self):
+        ref = {"signature": {}, "timings": {"backward": {"runs_us": {"phase": [6]}}}}
+        vtc = {"signature": {}, "timings": {"backward": {"runs_us": {"phase": [3], "kernel": [2]}}}}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(compare(ref, vtc), {"backward": {"phase": 0.5}})
+        with self.assertRaises(ValueError):
+            compare(ref, {"signature": {}, "timings": {}})
+
 
 if __name__ == "__main__":
     unittest.main()
