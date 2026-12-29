@@ -74,6 +74,36 @@ upstream files covering KL, log probabilities and paired projection
 passed 124 tests with the development compiler. Keep these caller effects
 separate when attributing compiler speedups.
 
+### Isolated compiler experiments
+
+The following exploratory measurements used seed 42, an RTX 5090 and
+the same NeMo caller on each side of a change. The table gives VTC
+times in microseconds. These experiments help identify bottlenecks.
+They use separate development builds and do not add up to a release
+speedup.
+
+| Operation | Scope | Before | After | Compiler change |
+| --- | --- | ---: | ---: | --- |
+| RNN-T loss, FP64 | Backward kernel | 5349.3 | 610.5 | Invert a cyclic gather with one gather |
+| CTC, large BF16 | Backward kernel | 1568.0 | 188.8 | Sum only the shared prefix at the clamped boundary |
+| KL, large BF16 | Backward kernel | 198.7 | 73.6 | Bound grid axes by already keyed strides to prove disjoint updates |
+| Projection, chunked FP32 | Backward phase | 418.8 | 354.4 | Skip the cancelling maximum adjoint in a local log-sum-exp |
+| Paired projection, production | Backward phase | 584.9 | 555.3 | Match independent mass and maximum pairs in the same loop |
+
+Applying the two caller changes to their respective development
+builds then took large BF16 KL from 73.6 to 48.4 µs and paired production
+projection from 555.3 to 459.2 µs. These last two comparisons change the
+primal program presented to the compiler.
+
+The development compiler also passed all 124 Triton lit tests through
+the nested-cache fix. The previous compiler failed the four-warp
+barrier probe, the two-tile saved reduction and the bounded recurrence
+with two early exits. Focused GPU tests now pass all three. In a separate
+CTC trial, marking the actual 1,027-class loss as a saved output passed
+the FP64 check. The small FP32, BF16 and large BF16 trials generated
+identical native reverse instructions with and without the saved loss.
+The caller keeps its existing seed-only launch.
+
 ## Compiler follow-up
 
 The integrated callers work with the pinned compiler. The focused
