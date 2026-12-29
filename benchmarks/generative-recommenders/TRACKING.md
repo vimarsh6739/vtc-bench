@@ -17,8 +17,8 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | pending | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | pending | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | surrogate | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | bounded masked probe passed, testing API | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | dormant | Persistent grid with no host launch in this checkout. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | paired default passed, upstream tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | persistent VJP probe passed, testing direct launch | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | pending | Separate RNG family. Replay must match forward masks. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | pending | Optional extra 28. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | pending | Group norm with optional replay. |
@@ -434,3 +434,46 @@ python "$p" --large      # expected SM120 shared memory error
 python "$p" --bf16       # measure direct BF16 accumulation
 python "$p"              # verify FP32 accumulation
 ```
+
+### HSTU attention
+
+**22** retains the original row-wise forward grid, masking rules, target
+diagonal, tuning candidates, inference specialization and fast libdevice
+functions. The Triton 3.9 port in both arms replaces block pointers with
+explicit offsets and masked loads. On the fork, pointers are indexed from
+the start of each sequence and the tile loops count from zero. Reverse
+uses the same primal with a power-of-two bound on the ragged interval,
+16 × 16 tiles, masked K/V loads and native division and exponential for
+SiLU. The forward still uses its original dynamic bounds. Q/K/V shadows
+accumulate in FP32 and the replay casts at each load to keep the original
+dot types. Copies into the requested destination views allow the fused
+preprocessing caller to write a single packed allocation. These copies
+and gradient initialization count towards the backward graph span.
+
+The initial paired 4-sequence case matched FP64 to 1.87e-7 relative L2
+or better in all outputs and gradients. The 128-wide, 548-token probe
+also passed with zero global scratch. The larger upstream property tests
+and remaining paired cases are running.
+
+**Control flow and temporary memory.** On the real primal an unbounded
+ragged loop failed with `'memref.alloc' op Triton tape exceeds the scratch
+offset range`. Bounding the loop and guarding its body compiled but kept
+1,064,960 bytes of K/V tiles per program in the 128-wide probe. The
+masked version compiled with zero global scratch. The reduced example
+below isolates the same failure with a runtime bound and a branch.
+A runtime bound alone succeeds in this smaller example. Proving that
+immutable K/V tiles can be reloaded through a branch would help here.
+
+```sh
+p=benchmarks/generative-recommenders/repros/attention_replay.py
+python "$p" dynamic-guard  # expected scratch offset error
+python "$p" dynamic        # zero bytes per program
+python "$p" guard          # 262,144 bytes per program
+python "$p" mask           # zero bytes per program
+```
+
+**23** has no host call in the reference. A direct launch probe validated
+the reverse of the persistent definition on three query waves. The
+benchmark host harness is under test. Its reference is the original
+nonpersistent attention backward. This case measures the same derivative
+but does not represent a current upstream training dispatch.
