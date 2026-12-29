@@ -479,6 +479,37 @@ for arm in ref vtc; do
 done
 ```
 
+### Original decode and helper checks
+
+The unchanged SISO inference test decodes all 2,345 steps of a batch
+of 128. On a 32 GiB RTX 5090, indexing the 614,727,680-element
+output in the upstream error metric exhausted GPU memory. The
+[step harness](upstream.py) keeps both computations on CUDA and runs
+the upstream statistic on the CPU with the original tensors, shapes,
+thresholds and assertions. On both trees the output error was 0.0171
+against 0.05 and all four terminal-state checks passed. Allow tens of
+GiB of free host memory. The separate step-versus-forward reference
+test ran on CUDA. It prints errors with its output assertion disabled.
+The original rotary Q/K inference checks and both trapezoid backward
+checks also passed. The latter two correspond to the non-Triton MIMO
+primal and are unchanged.
+
+```sh
+export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
+for arm in ref vtc; do
+  PYTORCH_NO_CUDA_MEMORY_CACHING=1 python benchmarks/mamba/upstream.py "$arm" step
+  (cd "mamba-$arm" && PYTORCH_NO_CUDA_MEMORY_CACHING=1 python -m pytest -q -s \
+    tests/ops/triton/test_mamba3_siso.py -k step_ref_vs_fwd_ref)
+  (cd "mamba-$arm" && python - <<'PY'
+from mamba_ssm.ops.triton.mamba3 import mamba3_mimo_rotary_step, mamba3_mimo_utils
+mamba3_mimo_rotary_step.test_correctness_qk_inference()
+assert mamba3_mimo_utils.test_dtrap_ddt_correctness()
+assert mamba3_mimo_utils.test_dtrap_ddt_varlen_correctness()
+PY
+  )
+done
+```
+
 **Blackwell SISO regression.** With `return_final_states=False`,
 `mamba3_siso_combined` returns a tensor. The upstream test unpacks
 `out_kernel, *_`, losing the batch dimension. Its shape assertion fails

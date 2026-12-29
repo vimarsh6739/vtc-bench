@@ -1,9 +1,11 @@
-"""Run the embedded MIMO checks, or offload saved tensors in the upstream SISO test."""
+"""Run original Mamba-3 tests, moving large reference data to CPU where necessary."""
 
 import argparse
 import os
+import runpy
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 
 def check_mimo(ops):
@@ -19,10 +21,25 @@ def check_mimo(ops):
         print("passed", test.__name__, flush=True)
 
 
+def check_step(tests):
+    """Keep the full 128 × 2345 decode workload on CUDA and move only the metric."""
+    test = tests["test_mamba3_siso_step"]
+    metric = tests["relative_error"]
+
+    def cpu_error(ker, ref, *args, **kwargs):
+        return metric(ker.cpu(), ref.cpu(), *args, **kwargs)
+
+    # On the 32 GiB test card, advanced indexing in the original metric
+    # runs out of memory after both CUDA computations have finished.
+    with patch.dict(test.__globals__, relative_error=cpu_error):
+        test()
+    print("passed", test.__name__)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=["ref", "vtc"])
-    parser.add_argument("suite", choices=["mimo", "siso"])
+    parser.add_argument("suite", choices=["mimo", "siso", "step"])
     parser.add_argument(
         "--memory-fraction", type=float, help="optional PyTorch CUDA allocation limit for SISO"
     )
@@ -34,9 +51,12 @@ def main():
     sys.path.insert(0, str(root))
     os.environ["TRITON_F32_DEFAULT"] = "ieee"
     os.environ["NVIDIA_TF32_OVERRIDE"] = "0"
+    if args.suite != "siso" and (options or args.memory_fraction is not None):
+        parser.error("extra pytest arguments and --memory-fraction apply only to SISO training")
+    if args.suite == "step":
+        check_step(runpy.run_path("tests/ops/triton/test_mamba3_siso.py"))
+        return
     if args.suite == "mimo":
-        if options:
-            parser.error("extra pytest arguments apply only to SISO")
         from mamba_ssm.ops.triton.mamba3 import mamba3_mimo_utils as ops
 
         check_mimo(ops)
