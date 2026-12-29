@@ -5,8 +5,10 @@ in an isolated environment with the two pinned submodules. The runner
 imports source files directly, without initializing NeMo models or
 installing either tree. See [the inventory](TRACKING.md) for the mapping
 from operator to kernel and the exact scope of each comparison.
-For the larger ASR dependencies and exact test selection see
-[NeMo correctness tests](UPSTREAM.md).
+The [validation report](VALIDATION.md) covers all 53 paired cases,
+two reference discrepancies and two timing smoke tests. See
+[NeMo correctness tests](UPSTREAM.md) for the larger ASR dependencies
+and exact test selection.
 
 ```sh
 git submodule update --init -- nemo-ref nemo-vtc

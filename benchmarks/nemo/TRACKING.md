@@ -26,8 +26,9 @@ backwards. Both chunked projection schedules include GEMMs as well.
 The [runner](README.md) reports phase ratios for these larger comparisons.
 
 The [upstream test selection](UPSTREAM.md) passed **766 tests** across
-the pinned fork. This includes the fork regressions. The counts below
-are disjoint. Earlier counts in the per-operator notes refer to
+the pinned fork. This includes 732 existing cases and 34 new regressions.
+One existing CTC case uses the FP64 gradient oracle explained below.
+The counts below are disjoint. Earlier counts in the per-operator notes refer to
 overlapping test runs during integration.
 
 | Tests | Passed | Skipped |
@@ -41,6 +42,28 @@ The 64 GiB attention fixture was the only skip. Both arms passed an
 additional large-stride offset probe on 32 GiB cards, described below.
 The full 64 GiB stress case is still unverified. No performance sweep
 or compiler change is part of this integration.
+
+The [fresh-clone results](VALIDATION.md) give per-configuration errors,
+thresholds, launch counts, version pins and smoke timings. **All 53
+standard cases passed in both arms.** VTC also passed the two independent
+diagnostics where the frozen gradient failed. The runner checks the
+generated reverse name and count, and an inventory test verifies that
+exactly the 15 standalone backward definitions have been removed.
+
+## Compiler follow-up
+
+The integrated callers work with the pinned compiler. The focused
+probes below keep the failures and costs reproducible for later work.
+
+| Area | Affected kernels | Evidence and next investigation |
+| --- | --- | --- |
+| Correctness | RNN-T lattice | [Barrier probe](repro/barrier.py) loses inter-warp contributions. Check reverse ordering across iterations. The integrated recurrence carries a diagonal in registers. |
+| Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) exercises device-dependent lengths and multiple exits. Reduce the gap between shape-derived scratch bounds and actual lengths. |
+| Saved outputs | CTC and vocabulary projection | [Nested reduction](repro/saved_reduction.py) fails pointer analysis with two class tiles. Prove that read-only loop accesses cannot alias the saved store. |
+| Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) shows recompilation with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
+| Resource pressure | Both projections, packed convolution and attention | [FP32 tile probe](repro/chunk_resources.py) exceeds SM120 shared memory. Check spills, scratch and reuse of the projected logits. |
+| Deterministic reductions | Packed convolution and attention | The caller replicates inputs for overlapping windows or issues ordered reverse launches. Explore fixed-order reductions with lower temporary storage and more parallelism. |
+| Numerical accuracy | CTC | [Production probe](repro/ctc_accuracy.py) measures FP32 cancellation. Preserve the FP64 checks when optimizing recurrence arithmetic. |
 
 ## Ten training primals
 
