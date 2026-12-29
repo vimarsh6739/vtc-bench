@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 556 FP32, 12 FP16, 2 BF16 and 18 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 432 one-to-one backward comparisons
-are the primary group. 154 comparisons include more than one backward
+The current checkpoint contains 566 FP32, 12 FP16, 2 BF16 and 20 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 441 one-to-one backward comparisons
+are the primary group. 157 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 542 distinct differentiated
-definitions. These include 540 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 543 distinct differentiated
+definitions. These include 541 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 542 | Actual differentiated source exercised against FP64 |
-| comparator | 340 | Handwritten side of a validated comparison |
+| validated | 543 | Actual differentiated source exercised against FP64 |
+| comparator | 344 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 35 | Review queue of potential additional pairs |
-| separate | 22,324 | Other roles or blockers documented per definition |
+| candidate | 34 | Review queue of potential additional pairs |
+| separate | 22,320 | Other roles or blockers documented per definition |
 
-The provisional worklist of 601 includes 542 validated definitions and
+The provisional worklist of 601 includes 543 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-35 leads, 0 look like direct pairs, 35 need launch accounting, 0
+34 leads, 0 look like direct pairs, 34 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2692,4 +2692,39 @@ python benchmarks/flaggems/igammac_precision.py ref
 python benchmarks/flaggems/igammac_precision.py vtc
 python benchmarks/flaggems/conditional_probe.py branch
 python benchmarks/flaggems/reproduce.py log1p
+```
+
+## Compressed-row reductions
+
+* The 12 comparisons differentiate one source definition. Isolate either
+  the stored values or the dense right argument for a single backward on
+  each side. For joint sum and mean, compare both handwritten launches
+  against one generated reverse. The indexed extrema already compute
+  both gradients in a single launch.
+* Use the supplied first-winner indices for the indexed backward, including
+  ties, and the nnz sentinel for empty rows. The original public forward
+  returns an empty index tensor. Like callers of the original standalone
+  backward, the benchmark supplies the required indices separately.
+  Here they are constructed and checked outside measurement with FP64
+  products exact in the working precision. No new saved tensor is required
+  by the fork. Accumulate half and bfloat16 contributions in float.
+* The first reverse failed to lower a dynamic tape allocation for
+  `crow[row + 1] - crow[row]`. The same failure occurs in the standalone
+  ragged product below. Bound this trip count by the smaller of nnz and
+  the column count, as guaranteed by the compressed-row invariants.
+  The unmodified forward path is retained. For future work, inspect
+  storage in the reverse loop. The FP32 joint sum reported 23,744 scratch
+  bytes vs 192 for the weight alone, and FP64 joint mean reported 47,296.
+* All 12 cases passed on both profiles. The two upstream test files
+  reported 360 passes and 44 skips. In a nine-case timing smoke the
+  profiler returned 13 events for seven two-kernel replays of igammac.
+  The runner rejected the sample. An isolated retest captured the full
+  sequence. No ratio from the incomplete capture was used.
+
+```sh
+python run-benchmark.py flaggems --op csr_sum csr_sum_values csr_sum_weight csr_mean csr_mean_values csr_mean_weight csr_amax csr_amin csr_amax_values csr_amin_weight csr_mean_double csr_amax_double --check-only
+python run-benchmark.py flaggems --op csr_sum_weight csr_mean csr_amax --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sparse_mm_reduce_impl{,_backward}.py)
+python benchmarks/flaggems/segment_probe.py unbounded
+python benchmarks/flaggems/segment_probe.py bounded
 ```

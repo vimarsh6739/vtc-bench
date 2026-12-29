@@ -27,6 +27,8 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "csr_amax_double",
+    "csr_mean_double",
     "sparse_sum_project_double",
     "sparse_sum_full_double",
     "sparse_sum_dense_double",
@@ -57,6 +59,16 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "csr_amin_weight",
+    "csr_amax_values",
+    "csr_amin",
+    "csr_amax",
+    "csr_mean_weight",
+    "csr_mean_values",
+    "csr_mean",
+    "csr_sum_weight",
+    "csr_sum_values",
+    "csr_sum",
     "igammac",
     "sparse_sum_project",
     "sparse_sum_full",
