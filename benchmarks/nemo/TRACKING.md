@@ -30,7 +30,7 @@ are additional work and must be accounted for separately.
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8dc180793b237020c5a9f98283e4f64ecdc7f0da). One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/0e6b572e320dae08ee89725d0ea89e02b75bee9a). One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/66663d580a8e16a28d583b103444029c7987e35e). Two launches. Overlapping windows and shared parameter reductions. |
-| packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Testing. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
+| packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8892d04834e92233ff8275b76e05738446a39ab4). Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Determinism is required. |
 | rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Testing. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
 | rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Pending. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
 | rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Pending. Same two schedules with paired teacher and student and detached KL targets. |
@@ -234,3 +234,27 @@ both padding modes and all four parameters. Both arms passed all five
 runner configurations. In the Gaussian TF32 case both had maximum
 relative L2 error 8.21e-4. The FP32 dyadic controls were exact. Separate
 gradient atomics per tile and merging tap layouts are worth profiling.
+
+### Packed depthwise convolution
+
+Reverse differentiates the original window and row lookup. The unused
+flipped-filter specialization is gone. To keep the deterministic contract,
+the reverse specialization assigns adjacent row programs different copies
+of the input. Every window landing on the same copy is disjoint from all
+other programs using it. It also broadcasts the taps and optional bias
+over row programs. The bias is affine and the backward API has only a
+presence flag, so its replay point is zero. The caller reduces copies
+in a fixed order. These are temporary FP32 buffers within backward. No
+per-program state survives forward. The original higher-order autograd
+registrations still invoke the window and backward ops.
+
+All 38 tests passed, including production determinism, second derivatives,
+CUDA graph replay and compiled steps. Run with
+`TORCHINDUCTOR_COMPILE_THREADS=1` if an Inductor worker cannot see the GPU.
+All five runner cases passed FP64 checks and bitwise repeats. The width-32
+BF16 case reported 255 registers and 264 spills in the generated kernel
+versus 168 and 189 registers and no spills in the two original kernels.
+Peak additional PyTorch allocations were 1,622,528 versus 3,079,680 bytes
+respectively, and 176,128 versus 125,952 bytes in the smaller FP32 case.
+These exclude driver scratch. Look at spill pressure and deterministic
+scheduling of overlapping reductions before enlarging the windows.

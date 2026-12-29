@@ -75,3 +75,10 @@ include preactivations of zero. Both use strict FP32 limits. Its
 TF32 dot product. It uses the FP16 error limits because both formats
 carry ten explicit mantissa bits. The CPU reference computes in FP64
 on the actual inputs for every configuration.
+
+For operations with a determinism guarantee the runner also checks
+bitwise repeatability on GPU. `backward_peak_extra_bytes` measures
+the increase in peak PyTorch CUDA memory allocated during a warmed,
+eager backward, above the live allocations just before that call. It
+includes returned gradients and temporary buffers, including scratch
+when allocated through PyTorch. It excludes CUDA driver allocations.

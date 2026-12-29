@@ -11,6 +11,7 @@ CONFIGS = {
     "ctc": ("fp32", "bf16", "fp16"),
     "depthwise": ("fp32", "asymmetric", "bf16", "fp16"),
     "subsampling": ("fp32", "causal", "tf32", "bf16", "fp16"),
+    "packed-depthwise": ("fp32", "causal", "bf16", "fp16", "width32"),
 }
 
 
@@ -32,6 +33,7 @@ class Case:
     precision: str = "fp32"
     tuners: dict = field(default_factory=dict)
     dyadic_seeds: bool = False
+    deterministic: bool = False
 
 
 def configure_tuning(module, autotune):
@@ -327,6 +329,53 @@ def make_case(op, config, autotune=False):
             "tf32" if config == "tf32" else precision,
             tuners,
             dyadic_seeds=exact,
+        )
+
+    if op == "packed-depthwise":
+        from nemo.collections.asr.parts.triton.packed_depthwise_conv import (
+            packed_depthwise_conv1d,
+        )
+
+        width, channels = (4, 16) if config == "causal" else (5, 44)
+        if config == "width32":
+            width, channels, dtype, precision = 32, 256, torch.bfloat16, "bf16"
+        pad = width - 1 if config == "causal" else (width - 1) // 2
+        has_bias = config != "causal"
+        count = 174
+        tensors = {
+            "x": torch.randn(count, channels).to(dtype),
+            "weight": (torch.randn(channels, width) * width**-0.5).to(dtype),
+            "starts": torch.tensor([1, 58, 58, 97], dtype=torch.int32),
+            "lengths": torch.tensor([56, 0, 35, 71], dtype=torch.int32),
+        }
+        active = ("x", "weight")
+        if has_bias:
+            tensors["bias"] = torch.randn(channels).to(dtype)
+            active += ("bias",)
+
+        def forward(x, weight, starts, lengths, bias=None):
+            return packed_depthwise_conv1d(x, weight, bias, starts, lengths, pad_left=pad, check_bounds=False)
+
+        def reference(x, weight, starts, lengths, bias=None):
+            result = torch.zeros_like(x)
+            for start, n in zip(starts.tolist(), lengths.tolist(), strict=True):
+                if n:
+                    padded = torch.nn.functional.pad(x[start : start + n].t()[None], (pad, width - 1 - pad))
+                    conv = torch.nn.functional.conv1d(padded, weight[:, None], bias, groups=channels)
+                    result[start : start + n] = conv[0].t()
+            return result
+
+        return Case(
+            tensors,
+            active,
+            ("out",),
+            forward,
+            reference,
+            {"pad_left": pad, "check_bounds": False, "bias": has_bias},
+            "_window_kernel",
+            ("_window_kernel", "_filter_grad_kernel"),
+            precision,
+            deterministic=True,
         )
 
     raise ValueError(op)

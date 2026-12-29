@@ -125,14 +125,22 @@ def evaluate(case, generated, seed, phases):
         phase = "forward"
         ys = forward()
         phase = "backward"
+        torch.cuda.reset_peak_memory_stats()
+        baseline = torch.cuda.memory_allocated()
         grads = backward(ys)
+        peak_extra_bytes = torch.cuda.max_memory_allocated() - baseline
     validate_launches(case, launches, generated)
     values = result(ys, grads)
     errors = check(values, expected, case.precision)
+    if case.deterministic:
+        warmed = fingerprint((*initial, *grads))
     for g in backward(ys, tuple(torch.zeros_like(x) for x in seeds)):
         if torch.count_nonzero(g):
             raise AssertionError("A zero seed produced a nonzero gradient")
-    check(result(ys, backward(ys)), expected, case.precision)
+    repeated = result(ys, backward(ys))
+    check(repeated, expected, case.precision)
+    if case.deterministic and warmed != fingerprint(repeated.values()):
+        raise AssertionError("Expected bitwise repeatability for the output and all gradients")
 
     def step():
         out = forward()
@@ -159,9 +167,16 @@ def evaluate(case, generated, seed, phases):
         "parameters": case.parameters,
         "active": list(case.active),
         "precision": case.precision,
+        "deterministic": case.deterministic,
         "limits": list(LIMITS[case.precision]),
     }
-    return {"signature": signature, "launches": launches, "errors": errors, "timings": timings}
+    return {
+        "signature": signature,
+        "launches": launches,
+        "errors": errors,
+        "timings": timings,
+        "backward_peak_extra_bytes": peak_extra_bytes,
+    }
 
 
 def profile(graph, repeats):
