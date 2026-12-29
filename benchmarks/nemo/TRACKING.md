@@ -49,9 +49,9 @@ diagnostics where the frozen gradient failed. The runner checks the
 generated reverse name and count, and an inventory test verifies that
 exactly the 15 standalone backward definitions have been removed.
 
-The dev35 follow-up adds four [larger vocabulary cases](README.md#larger-rnn-t-grids)
-and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both arms passed
-all 57 standard comparisons. The three reference diagnostics stay
+The dev35 follow-up adds four [larger vocabulary cases](README.md#larger-rnn-t-grids),
+a 128-lane CTC case and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both arms passed
+all 58 standard comparisons. The three reference diagnostics stay
 outside the timing set.
 
 ## Compiler follow-up

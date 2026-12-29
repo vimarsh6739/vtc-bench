@@ -66,7 +66,9 @@ The log probability and KL comparisons each have `large-bf16` and
 (12,573 programs) to exercise multiple waves and non-power-of-two
 strides. The original tests use 264 programs. Use
 `python run-benchmark.py nemo --op rnnt-kl --config large-bf16 --phase both`.
-The default suite now has 57 comparisons.
+CTC has a `large-bf16` case with 375 packed rows, 257 classes and
+up to 40 target labels. Its largest state vector spans 128 lanes. The
+default suite now has 58 comparisons.
 
 ### Reference diagnostics
 
