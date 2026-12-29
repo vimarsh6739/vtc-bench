@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 884 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 673 one-to-one backward comparisons
-are the primary group. 296 comparisons include more than one backward
+The current checkpoint contains 892 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 675 one-to-one backward comparisons
+are the primary group. 302 comparisons include more than one backward
 launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 749 distinct differentiated
-definitions. These include 747 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 757 distinct differentiated
+definitions. These include 755 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,13 +75,13 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 749 | Actual differentiated source exercised against FP64 |
-| comparator | 448 | Handwritten side of a validated comparison |
+| validated | 757 | Actual differentiated source exercised against FP64 |
+| comparator | 450 | Handwritten side of a validated comparison |
 | blocked | 37 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,031 | Other roles or blockers documented per definition |
+| separate | 22,021 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 786 includes 749 validated definitions,
+The reviewed comparison set of 794 includes 757 validated definitions,
 37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -4365,4 +4365,48 @@ focused tests including double precision and separate activities.
 ```bash
 python run-benchmark.py flaggems --op put_inplace put_inplace_{add,transpose,layout,complex} --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{put_,vtc_put_inplace}.py)
+```
+
+### Split cumulative sums and products
+
+* Two standalone single-kernel comparisons isolate independent block
+  totals. The manual sum VJP broadcasts each seed over the appropriate
+  slice. As for the raw product reduction, prepare the manual product
+  training counts outside timing and verify those extra launches. The
+  generated path needs no such state.
+* Six complete, three-stage comparisons cover wide rows, flat partitions
+  and interior axes. The row scan contributes to the input directly and
+  through the prefix. Only the first contribution starts at zero. The
+  flat and interior scans must propagate through both result stores of
+  the first scan and retain the cotangent of the untouched first tile.
+  The runner checks the exact forward, replay and derivative order.
+  Product replays two internal stages and reuses available outputs.
+  The linear sum has no replay. FP32 tail and dense passed all eight
+  cases. The fork passed 12 focused tests including restricted grids,
+  zero factors and partial groups. Upstream quick ran 98 passes and 178
+  skips.
+* **Compiler loop bound.** Both product row kernels failed with
+  `'memref.alloc' op cannot prove a constant upper bound for Triton tape length`.
+  The end was the minimum of a runtime row length and a CTA boundary.
+  Their gridding already computes the number of tiles per CTA. In the
+  fork it is constexpr. Iterate exactly that many tiles, keeping the
+  masked loads of one and masked stores on excess lanes. No gridding,
+  reduction order of live data or tuning changes. The isolated dynamic
+  probe fails on dev32 and the static one matches FP64. Inferring the
+  bound from the masked range could eliminate this caller change.
+* **Separate upstream numerical issue.** On the frozen 16,386-element
+  row with alternating 0.5 and 2, cumulative products must alternate
+  between 0.5 and 1. The striped probe found 30,724 nonfinite values
+  across two rows, first at column 1,024. A striped parallel reduction
+  can group large or small factors together before multiplying across
+  lanes. The comparisons include signed inputs, zero factors and sparse
+  reciprocal pairs to keep all intermediate magnitudes representable.
+  The failing dense reciprocal pattern is retained below.
+
+```bash
+python run-benchmark.py flaggems --op cum{sum,prod}_{blocks,rows_long,flat_long,axis_long} --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{vtc_partitions,cumsum,cumsum_backward,cumprod}.py)
+python benchmarks/flaggems/partition_probe.py dynamic
+python benchmarks/flaggems/partition_probe.py static
+PYTHONPATH=flaggems-ref/src python benchmarks/flaggems/partition_probe.py striped
 ```

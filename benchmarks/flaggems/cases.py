@@ -23,6 +23,7 @@ if __package__:
         triangular_updates,
         embedding_renorm,
         renormalization,
+        partitions,
         sparse,
         order_statistics,
         distances,
@@ -44,7 +45,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import sparse_reductions, renormalization, embedding_renorm, triangular_updates, division, updates, inverse_hyperbolic, overwrites, stochastic, experimental_layout, experimental, flash, alignments, attentions, recurrence, bags, linalg, convolutions, sparse_products, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import sparse_reductions, partitions, renormalization, embedding_renorm, triangular_updates, division, updates, inverse_hyperbolic, overwrites, stochastic, experimental_layout, experimental, flash, alignments, attentions, recurrence, bags, linalg, convolutions, sparse_products, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -104,6 +105,7 @@ OPS = (
     *triangular_updates.OPS,
     *embedding_renorm.OPS,
     *renormalization.OPS,
+    *partitions.OPS,
     *sparse.OPS,
     *order_statistics.OPS,
     *distances.OPS,
@@ -183,6 +185,7 @@ def make_case(op, config, dtype, generated):
         triangular_updates,
         embedding_renorm,
         renormalization,
+        partitions,
         sparse,
         order_statistics,
         distances,

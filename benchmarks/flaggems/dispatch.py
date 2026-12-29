@@ -209,6 +209,7 @@ def verify_dispatch(entry, row):
         ]:
             raise RuntimeError(f"Wrong topk manual launches {derivatives}")
     if not generated and row["op"] in (
+        "cumprod_blocks",
         "prod_inner",
         "prod_non_inner",
         "prod_rows",
@@ -405,6 +406,11 @@ def verify_dispatch(entry, row):
             raise RuntimeError(
                 f"Wrong registered primitive sequence {derivatives}, expected {expected}"
             )
+    if row["op"].startswith(("cumsum_", "cumprod_")) and row["op"].endswith("_long"):
+        if not generated and derivatives != [
+            s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")
+        ]:
+            raise RuntimeError(f"Unexpected scan backward order {derivatives}")
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

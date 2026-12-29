@@ -123,6 +123,14 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "cumprod_axis_long",
+    "cumsum_axis_long",
+    "cumprod_flat_long",
+    "cumsum_flat_long",
+    "cumprod_rows_long",
+    "cumsum_rows_long",
+    "cumprod_blocks",
+    "cumsum_blocks",
     "put_inplace_complex",
     "renorm_norms_cubic",
     "renorm_norms_l1",

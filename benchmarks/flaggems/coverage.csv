@@ -1444,35 +1444,35 @@ ops/cummin.py:214:scan_part_min_kernel,generic,entry,forward,selection,validated
 ops/cummin.py:328:scan_part_min_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummin_abc|cummin_staged_abc,
 ops/cummin.py:383:add_base_min_abc_kernel,generic,entry,forward,stage,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummin_staged_abc,
 ops/cumprod.py:64:reduce_mul,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/cumprod.py:70:scan_part_product_kernel,generic,entry,forward,single,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_flat,
-ops/cumprod.py:93:multiply_base_product_kernel,generic,entry,forward,stage,separate,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,,The full scan may combine several block-local stages.
-ops/cumprod.py:115:scan_part_product_abc_kernel,generic,entry,forward,single,validated,observed,ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch,cumprod_axis,
-ops/cumprod.py:148:multiply_base_product_abc_kernel,generic,entry,forward,stage,separate,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,,The full scan may combine several block-local stages.
-ops/cumprod.py:351:reduce_then_scan_block_product_kernel_row,generic,entry,forward,stage,separate,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,,The full scan may combine several block-local stages.
-ops/cumprod.py:381:reduce_then_scan_root_scan_kernel_row,generic,entry,forward,single,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_rows,
-ops/cumprod.py:392:reduce_then_scan_block_scan_kernel_row,generic,entry,forward,stage,separate,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,,The full scan may combine several block-local stages.
-ops/cumprod.py:467:_cumprod_backward_kernel,generic,entry,backward,derivative,comparator,none,,cumprod_flat|cumprod_rows,
-ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch,generic,entry,backward,derivative,comparator,none,,cumprod_axis,
+ops/cumprod.py:70:scan_part_product_kernel,generic,entry,forward,single,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_flat|cumprod_flat_long,
+ops/cumprod.py:93:multiply_base_product_kernel,generic,entry,forward,stage,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_flat_long,
+ops/cumprod.py:115:scan_part_product_abc_kernel,generic,entry,forward,single,validated,observed,ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch,cumprod_axis|cumprod_axis_long,
+ops/cumprod.py:148:multiply_base_product_abc_kernel,generic,entry,forward,stage,validated,observed,ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch,cumprod_axis_long,
+ops/cumprod.py:351:reduce_then_scan_block_product_kernel_row,generic,entry,forward,stage,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel|ops/prod.py:321:_product_gradient,cumprod_blocks|cumprod_rows_long,
+ops/cumprod.py:381:reduce_then_scan_root_scan_kernel_row,generic,entry,forward,single,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_rows|cumprod_rows_long,
+ops/cumprod.py:392:reduce_then_scan_block_scan_kernel_row,generic,entry,forward,stage,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_rows_long,
+ops/cumprod.py:467:_cumprod_backward_kernel,generic,entry,backward,derivative,comparator,none,,cumprod_flat|cumprod_flat_long|cumprod_rows|cumprod_rows_long,
+ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch,generic,entry,backward,derivative,comparator,none,,cumprod_axis|cumprod_axis_long,
 ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/cumsum.py:80:scan_part_sum_kernel,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:61:_cumsum_backward_kernel,cumsum_flat,
-ops/cumsum.py:109:add_base_sum_kernel,generic,entry,forward,stage,separate,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/cumsum.py:133:scan_part_sum_abc_kernel,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:61:_cumsum_backward_kernel,cumsum_axis,
-ops/cumsum.py:173:add_base_sum_abc_kernel,generic,entry,forward,stage,separate,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/cumsum.py:80:scan_part_sum_kernel,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,cumsum_flat|cumsum_flat_long,
+ops/cumsum.py:109:add_base_sum_kernel,generic,entry,forward,stage,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,cumsum_flat_long,
+ops/cumsum.py:133:scan_part_sum_abc_kernel,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,cumsum_axis|cumsum_axis_long,
+ops/cumsum.py:173:add_base_sum_abc_kernel,generic,entry,forward,stage,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,cumsum_axis_long,
 ops/cumsum.py:252:_gcu_scan_add_words,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cumsum.py:261:_gcu_integer_scan_words,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/cumsum.py:309:_gcu_integer_scan_scalar,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/cumsum.py:336:_gcu300_cumsum_copy_int64_out,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/cumsum.py:394:_scan_strided_2d,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:61:_cumsum_backward_kernel,cumsum_strided,
 ops/cumsum.py:442:_scan_column_major,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:61:_cumsum_backward_kernel,cumsum_column,
-ops/cumsum.py:806:reduce_then_scan_block_sum_kernel_row,generic,entry,forward,stage,separate,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/cumsum.py:835:reduce_then_scan_root_scan_kernel_row,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:61:_cumsum_backward_kernel,cumsum_rows,
-ops/cumsum.py:847:reduce_then_scan_block_scan_kernel_row,generic,entry,forward,stage,separate,family,ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/cumsum.py:806:reduce_then_scan_block_sum_kernel_row,generic,entry,forward,stage,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel|ops/sum.py:104:_sum_backward_kernel,cumsum_blocks|cumsum_rows_long,
+ops/cumsum.py:835:reduce_then_scan_root_scan_kernel_row,generic,entry,forward,single,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:61:_cumsum_backward_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,cumsum_rows|cumsum_rows_long,
+ops/cumsum.py:847:reduce_then_scan_block_scan_kernel_row,generic,entry,forward,stage,validated,observed,ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel|ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,cumsum_rows_long,
 ops/cumsum.py:902:normed_cumsum_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/cumsum.py:925:block_cumsum_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/cumsum.py:994:block_update_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/cumsum_backward.py:61:_cumsum_backward_kernel,generic,entry,backward,derivative,comparator,none,,cumsum_axis|cumsum_column|cumsum_flat|cumsum_rows|cumsum_strided,
-ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/cumsum_backward.py:97:_cumsum_backward_chunk_kernel,generic,entry,backward,derivative,comparator,none,,cumsum_axis_long|cumsum_flat_long|cumsum_rows_long,
+ops/cumsum_backward.py:146:_cumsum_backward_offset_kernel,generic,entry,backward,derivative,comparator,none,,cumsum_axis_long|cumsum_flat_long|cumsum_rows_long,
 ops/cumulative_trapezoid.py:44:_row_offsets,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cumulative_trapezoid.py:108:_row_scan,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/cumulative_trapezoid.py:197:_cumtrapz_serial_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2867,7 +2867,7 @@ ops/prod.py:63:_partials,generic,entry,forward,stage,validated,observed,ops/prod
 ops/prod.py:105:_finish,generic,entry,forward,stage,validated,observed,ops/prod.py:321:_product_gradient,prod_training|prod_training_full,
 ops/prod.py:220:_product_scan_tile_load,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/prod.py:242:_product_grad_scan,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/prod.py:321:_product_gradient,generic,entry,backward,derivative,comparator,none,,prod_full|prod_inner|prod_non_inner|prod_rows|prod_training|prod_training_full,
+ops/prod.py:321:_product_gradient,generic,entry,backward,derivative,comparator,none,,cumprod_blocks|prod_full|prod_inner|prod_non_inner|prod_rows|prod_training|prod_training_full,
 ops/prod.py:628:prod_kernel_mid,generic,entry,forward,stage,validated,observed,ops/prod.py:321:_product_gradient,prod_full,
 ops/prod.py:651:prod_kernel_result,generic,entry,forward,stage,validated,observed,ops/prod.py:321:_product_gradient,prod_full,
 ops/prod.py:679:prod_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/prod.py:321:_product_gradient,prod_non_inner,
@@ -3487,7 +3487,7 @@ ops/sum.py:42:_sum_accumulate,generic,helper,device,helper,separate,none,,,Devic
 ops/sum.py:51:_sum_tile,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,div_st|div_st_double|div_ts|div_ts_double|fill_tensor_value|hopper_fill_tensor|sum|true_divide_inplace_scalar|true_divide_inplace_tensor,
 ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,div_st|div_st_double|div_ts|div_ts_double|fill_tensor_value|hopper_fill_tensor|sum|true_divide_inplace_scalar|true_divide_inplace_tensor,
-ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,sum|sum_inner|sum_multi|sum_non_inner,
+ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,cumsum_blocks|sum|sum_inner|sum_multi|sum_non_inner,
 ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|experimental_rmsnorm|experimental_rmsnorm_loop|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
 ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,experimental_rmsnorm|experimental_rmsnorm_loop|rms_norm|rms_norm_loop|sum_inner,
 ops/sum.py:370:sum_dim_kernel,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,experimental_rmsnorm|experimental_rmsnorm_loop|override_mask_bias|override_mask_joint|rms_norm|rms_norm_loop|sum_multi,
