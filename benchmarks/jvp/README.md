@@ -134,6 +134,60 @@ The code hash covers the native text section when `llvm-readobj` is available
 and the complete cubin otherwise. Correctness always reruns. Use `--retime`
 to replace a matching measurement. `--check-only` skips the timing cache.
 
+## RMS normalization JVP performance
+
+Both MirrorOPD RMS kernels now run faster than their handwritten JVPs.
+These runs compare [dev31](https://github.com/EnzymeAD/vtc/commit/560159606d6fec0be09e5c692484bd8e7d665ee9)
+and [dev32](https://github.com/EnzymeAD/vtc/commit/4285e412ddd5d7c96813331fc5f243e957b9c423) against the frozen
+upstream on an RTX 5090 with `fast_math=True` and seed 42.
+We remeasured these two cases for both versions. Each ratio
+uses upstream from the same run. The last column repeats dev32 in
+the opposite order. Lower is faster.
+
+| Kernel | dev31 / upstream | Upstream (µs) | dev32 (µs) | dev32 / upstream | VTC first |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [`opd-rope`][opd-rope] | 1.093× | 34.977 | 28.481 | 0.814× | 0.814× |
+| [`opd-norm`][opd-norm] | 1.063× | 35.009 | 33.888 | 0.968× | 0.967× |
+
+For `z = mean(x²) + eps` and `r = rsqrt(z)`, forward AD emitted
+`mean(dx*x + x*dx) * (-r / (2*z))`. The [post-AD rewrite](https://github.com/EnzymeAD/Enzyme-JAX/commit/fd1572ee33ea06f400c5851f62515fdf911adcd5)
+cancels the twos, uses `r*r` for `1/z` and shares one reciprocal width.
+Both kernels go from three FP64 divisions in PTX to one. Upstream has
+two. If the only uses of `dr` multiply it by `x`, a [second rewrite](https://github.com/EnzymeAD/Enzyme-JAX/commit/0ad2f3d54361f4296d2055697bc234a033154819)
+reuses `x*r` in `(x*r) * (-mean(x*dx)*r*r)`.
+
+Both upstream and dev31 reduced the two RoPE halves separately.
+Dev32 adds matching lanes first, then reduces the sum of squares and
+the tangent dot product together with separate FP64 accumulators.
+RoPE goes from 48 shuffle instructions to 24 and from seven barriers
+to two in the compiled kernel. RMSNorm goes from three barriers to two.
+The paired reduction doubles shared memory to 32 and 128 bytes per
+block respectively. Neither kernel spills. The change in summation
+order can affect rounding.
+
+Both implementations passed independent CPU FP64 checks on all 14
+cases and a second seed (47) on these two. The other 12 had matching
+code and launch signatures, so their cached timings were reused.
+The geometric mean across all 14 went from 0.867× to 0.844× upstream time.
+
+### Isolating the arithmetic cost
+
+Separate diagnostic runs on two shared RTX 5090s varied one part of
+the post-AD expression at a time. The entries show VTC / upstream time
+on GPU A and GPU B, each relative to its own upstream control. These
+probes retained the original reductions and divisions by the row width.
+
+| Change to dev31 | RoPE (A / B) | RMSNorm (A / B) |
+| --- | ---: | ---: |
+| Unchanged | 1.094× / 1.095× | 1.063× / 1.064× |
+| Cancel factors of two only | 1.064× / 1.066× | 1.005× / 1.006× |
+| Use r² for 1/z only | 1.029× / 1.030× | 1.045× / 1.046× |
+| Both arithmetic changes | 0.999× / 1.005× | 0.986× / 0.993× |
+
+The extra division mattered more for RoPE. RMSNorm spent more time
+doubling each product over its much wider rows. Together the two
+changes recovered most of the gap on both GPUs.
+
 ## Attention and SwiGLU JVP performance
 
 On an RTX 5090, the six changed kernels went from a geometric mean of
