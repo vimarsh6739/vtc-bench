@@ -248,6 +248,12 @@ are counted once. These are mappings, not additional training targets.
   Six tests passed against the FP64 token recurrence with deterministic
   configuration selection. The three model tests also passed with
   the normal autotuner.
+- **Mamba2 split convolution** now [routes the two generated results](https://github.com/vimarsh6739/mamba/commit/59ac8f308)
+  to the projection input. This matters when the Mamba block has a
+  separate SwiGLU branch. Four FP64 tests cover the presence and
+  absence of both RMSNorm and the projection, including nonuniform
+  output and terminal-state seeds. They use the optional convolution
+  extension and stay outside the single-kernel comparisons.
 
 ## Compiler observations
 
@@ -369,5 +375,23 @@ checks for the actual pass criteria.
 for arm in ref vtc; do
   (cd mamba-$arm && python -m pytest -q tests/ops/triton/test_mamba3_siso.py -k blackwell)
   python benchmarks/mamba/blackwell.py "$arm"
+done
+```
+
+**Mamba2 split convolution and SwiGLU.** In the frozen caller, an
+additional 16-wide SwiGLU branch with no output projection references
+`out0_recompute` before allocation, with and without RMSNorm. With
+a projection and no RMSNorm, the weight gradient has shape 48×256
+instead of 48×272. Only the RMSNorm plus projection case works. The
+fork requests recomputation only for projection and preserves both
+sets of columns. The independent check uses PyTorch FP64 depthwise
+convolution, full causal attention and a linear projection. Run the
+same four cases from the corresponding checkout with `causal-conv1d`
+installed. Three upstream failures are expected.
+
+```sh
+for arm in ref vtc; do
+  (cd mamba-$arm && MAMBA_DETERMINISTIC=1 TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0 \
+    python -m pytest -q --import-mode=importlib --tb=short ../mamba-vtc/tests/ops/triton/test_vtc_split.py)
 done
 ```
