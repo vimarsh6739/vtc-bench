@@ -195,10 +195,10 @@ deprecated/topk_softplus_sqrt.py:34:_fused_topk_kernel,generic,entry,forward,unp
 deprecated/topk_softplus_sqrt.py:113:_hash_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 deprecated/unpack_seq.py:36:_unpack_seq_triton_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 deprecated/w8a8_block_fp8_matmul.py:52:w8a8_block_fp8_matmul_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-experimental_ops/_log_softmax_backward_data.py:23:_log_softmax_bwd_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+experimental_ops/_log_softmax_backward_data.py:23:_log_softmax_bwd_kernel,generic,entry,backward,derivative,comparator,none,,experimental_log_softmax_backward|experimental_log_softmax_interior_backward,
 experimental_ops/arctanh.py:21:arctanh_kernel,generic,entry,forward,single,validated,observed,ops/atanh.py:54:_atanh_backward_kernel,experimental_arctanh,
-experimental_ops/copy_.py:44:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-experimental_ops/copy_.py:57:_fill_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+experimental_ops/copy_.py:44:_copy_kernel,generic,entry,forward,single,validated,observed,ops/to.py:79:_to_copy_backward_kernel,experimental_copy,
+experimental_ops/copy_.py:57:_fill_kernel,generic,entry,forward,host,separate,none,,,Full destination overwrite. A host fill has no floating input pointer.
 experimental_ops/cos_.py:21:cos_,generic,entry,forward,inplace,validated,observed,ops/cos_backward.py:52:_cos_backward_flat,experimental_cos_inplace,
 experimental_ops/cosh_.py:21:cosh_,generic,entry,forward,inplace,validated,observed,ops/cosh_backward.py:39:_cosh_backward_kernel,experimental_cosh_inplace,
 experimental_ops/erf_.py:21:erf_,generic,entry,forward,inplace,validated,observed,ops/erf_backward.py:51:_erf_backward_kernel,experimental_erf_inplace,
@@ -207,8 +207,8 @@ experimental_ops/erfinv_.py:21:erfinv_,generic,entry,forward,inplace,validated,o
 experimental_ops/exp_.py:21:exp_,generic,entry,forward,inplace,validated,observed,ops/linalg_matrix_exp.py:101:_matrix_exp_small_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,experimental_exp_inplace,
 experimental_ops/frac.py:21:frac_kernel,generic,entry,forward,host,validated,observed,@ops/frac_.py:43:backward,experimental_frac|experimental_frac_double,
 experimental_ops/gelu_.py:21:gelu_,generic,entry,forward,inplace,validated,observed,ops/gelu.py:51:gelu_backward_none|ops/gelu.py:66:gelu_backward_tanh,experimental_gelu_inplace|experimental_gelu_tanh_inplace,
-experimental_ops/heaviside.py:21:_heaviside_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-experimental_ops/im2col.py:21:im2col_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+experimental_ops/heaviside.py:21:_heaviside_kernel,generic,entry,forward,surrogate,separate,none,,,Both factors enter a discontinuous branch. PyTorch defines no heaviside backward or subgradient at zero.
+experimental_ops/im2col.py:21:im2col_kernel,generic,entry,forward,single,validated,observed,ops/col2im.py:43:col2im_kernel,experimental_im2col,
 experimental_ops/leaky_relu_.py:21:leaky_relu_,generic,entry,forward,inplace,validated,observed,ops/leaky_relu.py:106:_leaky_relu_backward_kernel,experimental_leaky_relu_inplace,
 experimental_ops/log10_.py:21:log10_,generic,entry,forward,inplace,validated,observed,ops/log10.py:34:_log10_grad|ops/log10.py:47:_log10_backward_kernel,experimental_log10_inplace,
 experimental_ops/log2_.py:21:log2_,generic,entry,forward,inplace,validated,observed,ops/log2.py:116:log2_backward_strided|ops/log2.py:80:log2_backward_kernel,experimental_log2_inplace,
@@ -217,11 +217,11 @@ experimental_ops/multiply.py:23:_multiply_tt_kernel,generic,entry,forward,single
 experimental_ops/multiply.py:34:_multiply_ts_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,experimental_multiply_scalar,
 experimental_ops/native_dropout_backward.py:21:_native_dropout_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 experimental_ops/neg_.py:21:neg__kernel,generic,entry,forward,inplace,validated,observed,ops/neg.py:87:_negative_kernel,experimental_neg_inplace,
-experimental_ops/permute.py:21:permute_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+experimental_ops/permute.py:21:permute_kernel,generic,entry,forward,single,validated,observed,ops/_nested_view_from_buffer_backward.py:138:_nvfb_fused_kernel,experimental_permute,
 experimental_ops/rad2deg_.py:21:rad2deg__kernel,generic,entry,forward,inplace,validated,observed,ops/rad2deg.py:49:rad2deg_backward_kernel,experimental_rad2deg_inplace,
 experimental_ops/relu_.py:21:relu_,generic,entry,forward,inplace,validated,observed,ops/relu.py:36:_relu_backward_func,experimental_relu_inplace,
-experimental_ops/replication_pad2d.py:21:replication_pad2d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-experimental_ops/rmsnorm.py:27:rmsnorm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+experimental_ops/replication_pad2d.py:21:replication_pad2d_kernel,generic,entry,forward,multiple,validated,observed,ops/replication_pad2d_backward.py:13:_interior_copy_kernel|ops/replication_pad2d_backward.py:48:_interior_copy_kernel_row|ops/replication_pad2d_backward.py:85:_edges_atomic_kernel,experimental_replication_pad2d,
+experimental_ops/rmsnorm.py:27:rmsnorm_kernel,generic,entry,forward,multiple,validated,observed,ops/rms_norm.py:174:rms_norm_grad_dx_loop_kernel|ops/rms_norm.py:232:rms_norm_grad_dx_kernel|ops/rms_norm.py:275:rms_norm_grad_dw_kernel|ops/rms_norm.py:49:rms_norm_kernel|ops/rms_norm.py:95:rms_norm_loop_kernel|ops/sum.py:261:sum_dim_kernel_non_inner|ops/sum.py:319:sum_dim_kernel_inner|ops/sum.py:370:sum_dim_kernel|utils/reduction_helpers.py:26:_copy_value,experimental_rmsnorm|experimental_rmsnorm_loop,
 experimental_ops/rsqrt_.py:21:rsqrt_,generic,entry,forward,inplace,validated,observed,ops/rsqrt.py:36:rsqrt_backward_func,experimental_rsqrt_inplace,
 experimental_ops/sigmoid.py:21:sigmoid_kernel,generic,entry,forward,single,validated,observed,ops/sigmoid.py:48:sigmoid_backward_kernel,experimental_sigmoid,
 experimental_ops/sigmoid_.py:21:sigmoid_,generic,entry,forward,inplace,validated,observed,ops/sigmoid.py:48:sigmoid_backward_kernel,experimental_sigmoid_inplace,
@@ -234,12 +234,12 @@ experimental_ops/special_xlog1py.py:21:_xlog1py_kernel,generic,entry,forward,mul
 experimental_ops/threshold.py:21:threshold_kernel,generic,entry,forward,single,validated,observed,ops/threshold.py:33:threshold_backward_kernel,experimental_threshold,
 experimental_ops/threshold_.py:21:threshold_,generic,entry,forward,inplace,validated,observed,ops/threshold.py:33:threshold_backward_kernel,experimental_threshold_inplace,
 experimental_ops/trunc.py:21:trunc_kernel,generic,entry,forward,single,validated,observed,ops/zeros.py:47:zeros_kernel,experimental_trunc|experimental_trunc_double,
-experimental_ops/unsqueeze_copy.py:21:_unsqueeze_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-experimental_ops/upsample_nearest3d.py:21:upsample_nearest3d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+experimental_ops/unsqueeze_copy.py:21:_unsqueeze_copy_kernel,generic,entry,forward,single,validated,observed,ops/copy.py:68:_flat_copy_kernel,experimental_unsqueeze_copy,
+experimental_ops/upsample_nearest3d.py:21:upsample_nearest3d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_nearest3d_backward.py:44:_upsample_nearest3d_backward_kernel,experimental_upsample_nearest3d,
 experimental_ops/xlogy.py:21:xlogy_kernel,generic,entry,forward,multiple,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,experimental_xlogy|experimental_xlogy_st|experimental_xlogy_ts,
 experimental_ops/xlogy_.py:21:xlogy_inplace_tensor_kernel,generic,entry,forward,inplace,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,experimental_xlogy_inplace|experimental_xlogy_right_inplace,
 experimental_ops/xlogy_.py:41:xlogy_inplace_scalar_kernel,generic,entry,forward,inplace,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,experimental_xlogy_scalar_inplace,
-experimental_ops/zeros_like.py:21:_fill_zero_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+experimental_ops/zeros_like.py:21:_fill_zero_kernel,generic,entry,forward,host,separate,none,,,Stores a constant. No data pointer from the input enters this launch.
 fused/act_quant.py:23:fast_log2_ceil,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 fused/act_quant.py:33:fast_pow2,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 fused/act_quant.py:40:fast_round_scale,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -582,7 +582,7 @@ ops/_nested_tensor_from_mask_left_aligned.py:81:reduce_all_kernel,generic,entry,
 ops/_nested_tensor_softmax_with_shape.py:27:_nested_tensor_softmax_with_shape_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_nested_view_from_buffer_backward.py:27:_nvfb_prep_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/_nested_view_from_buffer_backward.py:78:_nvfb_scatter_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_nested_view_from_buffer_backward.py:138:_nvfb_fused_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_nested_view_from_buffer_backward.py:138:_nvfb_fused_kernel,generic,entry,backward,derivative,comparator,none,,experimental_permute,
 ops/_nested_view_from_jagged_copy.py:31:_copy_flat_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_nested_view_from_jagged_copy.py:42:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_new_zeros_with_same_feature_meta.py:71:_zero_fill_contig,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1241,7 +1241,7 @@ ops/coalesce.py:198:_coalesce_blkoff_l2,generic,entry,forward,unpaired,separate,
 ops/coalesce.py:213:_coalesce_blkoff_add,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/coalesce.py:229:_coalesce_scatter,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/coalesce.py:286:_coalesce_finalize,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/col2im.py:43:col2im_kernel,generic,entry,forward,single,validated,observed,ops/col2im_backward.py:172:_im2col_kernel|ops/col2im_backward.py:81:_tile_kernel,col2im|im2col,
+ops/col2im.py:43:col2im_kernel,generic,entry,forward,single,validated,observed,ops/col2im_backward.py:172:_im2col_kernel|ops/col2im_backward.py:81:_tile_kernel,col2im|experimental_im2col|im2col,
 ops/col2im_backward.py:81:_tile_kernel,generic,entry,backward,derivative,comparator,none,,col2im,
 ops/col2im_backward.py:172:_im2col_kernel,generic,entry,backward,derivative,comparator,none,,col2im,
 ops/col_indices_copy.py:53:_col_indices_copy_masked,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1332,7 +1332,7 @@ ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,generic,entry
 ops/copy.py:49:_copy_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy.py:55:_copy_to_bool_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy.py:61:_copy_to_narrow_int_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/copy.py:68:_flat_copy_kernel,generic,entry,forward,unpaired,comparator,none,,reshape_as,
+ops/copy.py:68:_flat_copy_kernel,generic,entry,forward,unpaired,comparator,none,,experimental_unsqueeze_copy|reshape_as,
 ops/copy.py:160:_ppu_row_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy_sparse_to_sparse_.py:29:_copy_fused,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy_sparse_to_sparse_.py:46:_copy_fused_nomask,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2364,8 +2364,8 @@ ops/log_sigmoid_backward.py:38:log_sigmoid_backward_buffer_kernel,generic,pointw
 ops/log_sigmoid_backward.py:46:log_sigmoid_backward_contiguous_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/log_sigmoid_forward.py:31:log_sigmoid_forward_kernel,generic,entry,forward,single,validated,observed,ops/log_sigmoid_forward.py:56:log_sigmoid_forward_backward_kernel,log_sigmoid_forward,
 ops/log_sigmoid_forward.py:56:log_sigmoid_forward_backward_kernel,generic,entry,backward,derivative,comparator,none,,log_sigmoid_forward,
-ops/log_softmax.py:32:log_softmax_kernel_non_inner,generic,entry,forward,independent,validated,observed,ops/log_softmax.py:333:_rowwise,log_softmax_non_inner,
-ops/log_softmax.py:91:log_softmax_kernel,generic,entry,forward,independent,validated,observed,ops/ctc_loss.py:411:_ctc_loss_init_grad_kernel|ops/ctc_loss.py:461:_ctc_loss_backward_kernel|ops/cudnn_ctc_loss.py:208:cudnn_ctc_loss_init_grad_kernel|ops/cudnn_ctc_loss.py:256:cudnn_ctc_loss_backward_kernel|ops/log_softmax.py:333:_rowwise,ctc_concat|ctc_full|ctc_loss|ctc_rolling|cudnn_ctc|log_softmax_inner,
+ops/log_softmax.py:32:log_softmax_kernel_non_inner,generic,entry,forward,independent,validated,observed,experimental_ops/_log_softmax_backward_data.py:23:_log_softmax_bwd_kernel|ops/log_softmax.py:333:_rowwise,experimental_log_softmax_interior_backward|log_softmax_non_inner,
+ops/log_softmax.py:91:log_softmax_kernel,generic,entry,forward,independent,validated,observed,experimental_ops/_log_softmax_backward_data.py:23:_log_softmax_bwd_kernel|ops/ctc_loss.py:411:_ctc_loss_init_grad_kernel|ops/ctc_loss.py:461:_ctc_loss_backward_kernel|ops/cudnn_ctc_loss.py:208:cudnn_ctc_loss_init_grad_kernel|ops/cudnn_ctc_loss.py:256:cudnn_ctc_loss_backward_kernel|ops/log_softmax.py:333:_rowwise,ctc_concat|ctc_full|ctc_loss|ctc_rolling|cudnn_ctc|experimental_log_softmax_backward|log_softmax_inner,
 ops/log_softmax.py:137:log_softmax_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/log_softmax.py:333:_rowwise,generic,entry,backward,derivative,comparator,none,,log_softmax_inner|log_softmax_non_inner|special_log_softmax_interior|special_log_softmax_large|special_log_softmax_small,
 ops/log_softmax.py:371:_chunked,generic,entry,backward,derivative,comparator,none,,special_log_softmax_chunked,
@@ -2971,9 +2971,9 @@ ops/repeat_interleave.py:545:_repeat_mapped_rows,generic,entry,forward,host,sepa
 ops/replication_pad1d.py:28:replication_pad1d_kernel,generic,entry,forward,single,validated,observed,ops/replication_pad1d_backward.py:44:replication_pad1d_backward_kernel,replication_pad1d,
 ops/replication_pad1d_backward.py:44:replication_pad1d_backward_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad1d,
 ops/replication_pad2d.py:28:replication_pad2d_kernel,generic,entry,forward,multiple,validated,observed,ops/replication_pad2d_backward.py:13:_interior_copy_kernel|ops/replication_pad2d_backward.py:48:_interior_copy_kernel_row|ops/replication_pad2d_backward.py:85:_edges_atomic_kernel,replication_pad2d,
-ops/replication_pad2d_backward.py:13:_interior_copy_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad2d,
-ops/replication_pad2d_backward.py:48:_interior_copy_kernel_row,generic,entry,backward,derivative,comparator,none,,replication_pad2d,
-ops/replication_pad2d_backward.py:85:_edges_atomic_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad2d,
+ops/replication_pad2d_backward.py:13:_interior_copy_kernel,generic,entry,backward,derivative,comparator,none,,experimental_replication_pad2d|replication_pad2d,
+ops/replication_pad2d_backward.py:48:_interior_copy_kernel_row,generic,entry,backward,derivative,comparator,none,,experimental_replication_pad2d|replication_pad2d,
+ops/replication_pad2d_backward.py:85:_edges_atomic_kernel,generic,entry,backward,derivative,comparator,none,,experimental_replication_pad2d|replication_pad2d,
 ops/replication_pad3d.py:33:replicationpad3d_kernel,generic,entry,forward,single,validated,observed,ops/replication_pad3d_backward.py:104:_copy_rows_kernel|ops/replication_pad3d_backward.py:52:_replication_pad3d_backward_kernel,replication_pad3d,
 ops/replication_pad3d_backward.py:52:_replication_pad3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad3d,
 ops/replication_pad3d_backward.py:104:_copy_rows_kernel,generic,entry,backward,derivative,comparator,none,,replication_pad3d,
@@ -2985,11 +2985,11 @@ ops/resolve_conj.py:64:resolve_conj_kernel_2d_strided,generic,entry,forward,unpa
 ops/resolve_conj.py:108:resolve_conj_kernel_large_2d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/resolve_neg.py:29:_negate_small_integer,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rms_norm.py:43:prev_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/rms_norm.py:49:rms_norm_kernel,generic,entry,forward,multiple,validated,observed,ops/rms_norm.py:232:rms_norm_grad_dx_kernel|ops/rms_norm.py:275:rms_norm_grad_dw_kernel|ops/sum.py:261:sum_dim_kernel_non_inner|ops/sum.py:319:sum_dim_kernel_inner|ops/sum.py:370:sum_dim_kernel|utils/reduction_helpers.py:26:_copy_value,rms_norm,
-ops/rms_norm.py:95:rms_norm_loop_kernel,generic,entry,forward,multiple,validated,observed,ops/rms_norm.py:174:rms_norm_grad_dx_loop_kernel|ops/rms_norm.py:275:rms_norm_grad_dw_kernel|ops/sum.py:261:sum_dim_kernel_non_inner|ops/sum.py:319:sum_dim_kernel_inner|ops/sum.py:370:sum_dim_kernel|utils/reduction_helpers.py:26:_copy_value,rms_norm_loop,
-ops/rms_norm.py:174:rms_norm_grad_dx_loop_kernel,generic,entry,backward,derivative,comparator,none,,rms_norm_loop,
-ops/rms_norm.py:232:rms_norm_grad_dx_kernel,generic,entry,backward,derivative,comparator,none,,rms_norm,
-ops/rms_norm.py:275:rms_norm_grad_dw_kernel,generic,entry,backward,derivative,comparator,none,,rms_norm|rms_norm_loop,
+ops/rms_norm.py:49:rms_norm_kernel,generic,entry,forward,multiple,validated,observed,ops/rms_norm.py:232:rms_norm_grad_dx_kernel|ops/rms_norm.py:275:rms_norm_grad_dw_kernel|ops/sum.py:261:sum_dim_kernel_non_inner|ops/sum.py:319:sum_dim_kernel_inner|ops/sum.py:370:sum_dim_kernel|utils/reduction_helpers.py:26:_copy_value,experimental_rmsnorm|rms_norm,
+ops/rms_norm.py:95:rms_norm_loop_kernel,generic,entry,forward,multiple,validated,observed,ops/rms_norm.py:174:rms_norm_grad_dx_loop_kernel|ops/rms_norm.py:275:rms_norm_grad_dw_kernel|ops/sum.py:261:sum_dim_kernel_non_inner|ops/sum.py:319:sum_dim_kernel_inner|ops/sum.py:370:sum_dim_kernel|utils/reduction_helpers.py:26:_copy_value,experimental_rmsnorm_loop|rms_norm_loop,
+ops/rms_norm.py:174:rms_norm_grad_dx_loop_kernel,generic,entry,backward,derivative,comparator,none,,experimental_rmsnorm_loop|rms_norm_loop,
+ops/rms_norm.py:232:rms_norm_grad_dx_kernel,generic,entry,backward,derivative,comparator,none,,experimental_rmsnorm|rms_norm,
+ops/rms_norm.py:275:rms_norm_grad_dw_kernel,generic,entry,backward,derivative,comparator,none,,experimental_rmsnorm|experimental_rmsnorm_loop|rms_norm|rms_norm_loop,
 ops/rms_norm_w8a16_fp8.py:17:prev_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/rms_norm_w8a16_fp8.py:23:rms_norm_fp8_w8a16_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rms_norm_w8a16_fp8.py:48:rms_norm_fp8_w8a16_grouped_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3488,9 +3488,9 @@ ops/sum.py:51:_sum_tile,generic,helper,device,helper,separate,none,,,Device subr
 ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,
 ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,
 ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,sum|sum_inner|sum_multi|sum_non_inner,
-ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
-ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,rms_norm|rms_norm_loop|sum_inner,
-ops/sum.py:370:sum_dim_kernel,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,override_mask_bias|override_mask_joint|rms_norm|rms_norm_loop|sum_multi,
+ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|experimental_rmsnorm|experimental_rmsnorm_loop|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
+ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,experimental_rmsnorm|experimental_rmsnorm_loop|rms_norm|rms_norm_loop|sum_inner,
+ops/sum.py:370:sum_dim_kernel,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,experimental_rmsnorm|experimental_rmsnorm_loop|override_mask_bias|override_mask_joint|rms_norm|rms_norm_loop|sum_multi,
 ops/sum_to_size.py:33:sum_to_size_flat_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/sum_to_size.py:57:sum_to_size_flat_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/svd.py:230:_small_jacobi_svd_kernel,generic,entry,forward,factorization,separate,family,ops/_linalg_svd.py:74:_svd_backward_coeff_kernel|ops/_linalg_svd.py:199:_svd_backward_fused_kernel|ops/_linalg_svd.py:321:_svd_backward_input_kernel,,Implicit derivative through a solver or factorization
@@ -3559,7 +3559,7 @@ ops/threshold.py:27:threshold_kernel,generic,pointwise,forward,single,validated,
 ops/threshold.py:33:threshold_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,cudnn_relu_chain|cudnn_relu_epilogue|cudnn_relu_image_input|cudnn_relu_image_joint|cudnn_relu_line_input|cudnn_relu_line_joint|cudnn_relu_volume_input|cudnn_relu_volume_joint|cudnn_residual_chain|cudnn_residual_epilogue|experimental_threshold|experimental_threshold_inplace|threshold,
 ops/threshold_.py:28:threshold_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/to.py:43:_to_copy_func,generic,pointwise,forward,single,validated,observed,ops/to.py:79:_to_copy_backward_kernel,to_copy,
-ops/to.py:79:_to_copy_backward_kernel,generic,entry,backward,derivative,comparator,none,,to_copy,
+ops/to.py:79:_to_copy_backward_kernel,generic,entry,backward,derivative,comparator,none,,experimental_copy|to_copy,
 ops/to_dense_backward.py:54:_cast_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/to_sparse_semi_structured.py:64:_to_sss_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/to_sparse_semi_structured.py:206:_row_counts,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3755,7 +3755,7 @@ ops/upsample_nearest2d_backward.py:172:_nearest2d_backward_bound,generic,helper,
 ops/upsample_nearest2d_backward.py:210:_upsample_nearest2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_nearest2d,
 ops/upsample_nearest2d_backward.py:298:_upsample_nearest2d_backward_scalar_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_nearest3d.py:35:upsample_nearest3d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_nearest3d_backward.py:44:_upsample_nearest3d_backward_kernel,upsample_nearest3d,
-ops/upsample_nearest3d_backward.py:44:_upsample_nearest3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_nearest3d,
+ops/upsample_nearest3d_backward.py:44:_upsample_nearest3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,experimental_upsample_nearest3d|upsample_nearest3d,
 ops/upsample_trilinear3d.py:32:upsample_trilinear3d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_trilinear3d_backward.py:27:upsample_trilinear3d_backward_kernel,upsample_trilinear3d,
 ops/upsample_trilinear3d_backward.py:27:upsample_trilinear3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_trilinear3d,
 ops/values_backward.py:50:_copy_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -23113,7 +23113,7 @@ utils/limits.py:38:get_dtype_min,generic,helper,device,helper,separate,none,,,De
 utils/pow_special.py:22:pow_special,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:29:uint_to_uniform_float,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:117:uniform,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|override_mask_joint|rms_norm|rms_norm_loop|topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
+utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,experimental_rmsnorm|experimental_rmsnorm_loop|masked_scatter_pair|override_mask_joint|rms_norm|rms_norm_loop|topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
 utils/reduction_helpers.py:32:_fill_value,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/scalar_promotion.py:142:cast_operand,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/shape_utils.py:341:add_on_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

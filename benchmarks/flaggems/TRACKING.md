@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 795 FP32, 27 FP16, 2 BF16 and 55 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 603 one-to-one backward comparisons
-are the primary group. 267 comparisons include more than one backward
+The current checkpoint contains 805 FP32, 27 FP16, 2 BF16 and 55 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 609 one-to-one backward comparisons
+are the primary group. 271 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 679 distinct differentiated
-definitions. These include 677 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 686 distinct differentiated
+definitions. These include 684 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,242 definitions
-in 431 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,252 definitions
+in 440 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 679 | Actual differentiated source exercised against FP64 |
-| comparator | 435 | Handwritten side of a validated comparison |
+| validated | 686 | Actual differentiated source exercised against FP64 |
+| comparator | 437 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,124 | Other roles or blockers documented per definition |
+| separate | 22,115 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 706 includes 679 validated definitions,
+The reviewed comparison set of 713 includes 686 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3902,4 +3902,50 @@ python run-benchmark.py flaggems --op frac experimental_frac experimental_trunc 
 python run-benchmark.py flaggems --op experimental_logaddexp2 experimental_multiply_left experimental_multiply_right experimental_multiply_scalar --check-only
 python run-benchmark.py flaggems --op experimental_xlogy_inplace experimental_xlogy_right_inplace experimental_xlogy_scalar_inplace experimental_xlog1py experimental_xlog1py_st experimental_xlog1py_ts --dtype bf16 --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_experimental_binary.py tests/test_logaddexp2.py -k vtc)
+```
+
+## Experimental geometry and normalization
+
+* The seven CUDA definitions have eight matched cases. Use the original
+  launchers with bound reverse entries for the patch grid, nearest
+  sampler, replicated borders, singleton insertion and permutation.
+  Integer metadata is passive. Widen the point and shadow together for
+  low-precision scatters with repeated addresses. For copy, only the
+  source of the full overwrite is active. Compare widening conversions
+  using the dtype conversion backward. The generic materializing
+  reshape callback covers singleton insertion. A full permutation is
+  one component of the packed buffer-view derivative with the permuted
+  size and stride table. Both metadata cases use eager GPU timing.
+* The frozen nearest-3D backward loses output height 3 when height 9
+  is resized to 17. An isolated unit seed there gives all zeros instead
+  of a unit at input height 1. Its window at input 1 starts at
+  floor(17/9−1) = 0 and visits just three positions, missing height 3.
+  See `nearest3d_window` in [reference_issues.py](reference_issues.py).
+  The FP32 tail originally failed with relative L2 0.6352 on the hand
+  side. Keep the 9→17 case in the fork regression and compare 9→19
+  in the paired runner. The dense case uses integer expansion.
+* The experimental RMSNorm forward exposes no saved inverse RMS.
+  Include the generic forward's statistics recovery in the handwritten
+  backward. VTC needs only the original point and weight. The two
+  original loops produced `could not compute the adjoint` for
+  `scf.while`. Replace them with equivalent bounded loops, preserving
+  the 4096-element cap and warp heuristic. Cover 73 and 4099 columns,
+  zero rows and all three input/weight activity masks. The existing
+  `while_probe.py` isolates the missing loop support.
+* The 21 fork tests passed. The related upstream quick selection for
+  copy, permute copy, patches, padding, resize and RMSNorm passed 234
+  tests with 76 skips. All eight comparisons passed both FP32 shapes
+  and FP16/BF16 tails. The experimental log-softmax backward is also
+  now a comparator for two existing primals. Its interior case includes
+  the dimension relayout and has a full GPU scope only.
+* The remaining experimental definitions include a scalar fill and
+  zeros-like with no differentiable input tensor, heaviside with no
+  ATen derivative, and a separate native dropout backward.
+
+```bash
+python run-benchmark.py flaggems --op experimental_rmsnorm experimental_rmsnorm_loop experimental_im2col experimental_replication_pad2d experimental_upsample_nearest3d --check-only
+python run-benchmark.py flaggems --op experimental_copy experimental_permute experimental_unsqueeze_copy --check-only
+python run-benchmark.py flaggems --op experimental_log_softmax_backward experimental_log_softmax_interior_backward --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_experimental_layout.py)
+PYTHONPATH=flaggems-ref/src:benchmarks/flaggems python -c 'import flag_gems, reference_issues as r; r.nearest3d_window(flag_gems)'
 ```

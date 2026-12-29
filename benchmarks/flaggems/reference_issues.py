@@ -407,6 +407,27 @@ def condensed_tail(fg):
         torch.testing.assert_close(y, torch.zeros_like(y))
 
 
+def nearest3d_window(fg):
+    """One missing source voxel in a nonintegral height expansion."""
+    import torch
+    import torch.nn.functional as F
+
+    x = torch.arange(9, dtype=torch.double).reshape(1, 1, 1, 9, 1).requires_grad_()
+    size = (1, 17, 1)
+    out = F.interpolate(x, size=size, mode="nearest")
+    g = torch.zeros_like(out)
+    g[..., 3, 0] = 1
+    (expected,) = torch.autograd.grad(out, x, g)
+    actual = fg.upsample_nearest3d_backward(g.float().cuda(), size, x.shape)
+    print(
+        "3D nearest, output height 3, source 1",
+        actual.flatten().tolist(),
+        expected.flatten().tolist(),
+    )
+    assert out[..., 3, 0].item() == 1 and expected[..., 1, 0].item() == 1
+    assert not actual.any()
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -429,3 +450,4 @@ if __name__ == "__main__":
     dot_cancellation()
     strided_base_mask()
     condensed_tail(flag_gems)
+    nearest3d_window(flag_gems)
