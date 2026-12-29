@@ -6,21 +6,7 @@ import sys
 
 import torch
 
-
-def deviations(actual, truth):
-    diff = actual.detach().double() - truth.detach()
-    ref = truth.detach()
-    return torch.stack((diff.norm(), ref.norm(), diff.abs().max(), ref.abs().max()))
-
-
-def check(label, dtype, parts):
-    norms = torch.stack(parts)
-    a, b = norms[:, :2].norm(dim=0)
-    c, d = norms[:, 2:].amax(dim=0)
-    rel, peak = float(a / b), float(c / d)
-    print(label, "relative L2", rel, "relative Linf", peak, flush=True)
-    l2, linf = LIMITS[dtype]
-    return rel <= l2 and peak <= linf
+from storage_checks import check, deviations
 
 
 if __name__ == "__main__":
@@ -29,7 +15,6 @@ if __name__ == "__main__":
     batch = parser.parse_args().batch
     path = Path(__file__).resolve()
     sys.path[:0] = [str(path.parents[1]), str(path.parents[3] / "generative-recommenders-vtc")]
-    from measurement import LIMITS
     from generative_recommenders.ops.triton.triton_position import triton_add_timestamp_positional_embeddings
 
     torch.manual_seed(42)

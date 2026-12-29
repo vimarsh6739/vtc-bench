@@ -19,6 +19,12 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | Backward-only kernels | 21 | Handwritten derivative work |
 | Inline helpers | 28 | Inlined into callers |
 
+Among the 61 entry points, 39 have a continuous output or a training
+gradient contract. The remaining 22 are 21 derivative definitions and the
+integer random mask generator. All 36 targets that run on the validation
+host have AD checks. The other three require TLX, including one
+forward-only SwiGLU with no handwritten backward.
+
 The 36 comparison candidates comprise 35 mathematical pullbacks and one
 training surrogate. Of the 35, 33 ran against FP64, including the direct
 launch of the dormant grid. IDs 5 and 6 need the unavailable TLX stack.
@@ -50,7 +56,7 @@ gradient tensors. The supplementary checks add 12 on the VTC side.
 With seed 42 all 317 VTC gradients passed at all three precisions.
 The 121 paired cases also check three replays per backward and step
 in each checkout. All 128 FP32 cases passed again with seed 137.
-The fork regression suite had 64 passes. On the development checkout
+The fork regression suite had 65 passes. On the development checkout
 the largest VTC gradient relative L2 errors were 4.42e-7 in FP32,
 0.00244 in BF16 and 0.000305 in FP16.
 
@@ -82,9 +88,9 @@ Counts below are test methods unless a row names individual examples.
 
 | Group | Outcome on dev33 |
 |---|---|
-| Fork AD regressions | 64 passed |
+| Fork AD regressions | 65 passed |
 | LayerNorm, RMS, mm, FP8, signatures and HSTU bias | 29 passed. Three need internal Hammer tools, one needs SM100 and one needs A100 with TLX. Two further large-tensor methods passed in separate processes. |
-| Jagged, Helion, multirow and position | 21 passed. The full [position storage test](#position-embeddings) passed separately. The two jagged storage methods are excluded from this count. |
+| Jagged, Helion, multirow and position | 21 passed. The full [position](#position-embeddings) and [BMM](#jagged-matrix-multiplication) storage tests passed separately. The concat storage method is excluded from this count. |
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
 | Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory. Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
@@ -94,7 +100,7 @@ Counts below are test methods unless a row names individual examples.
 ## Compiler follow-up
 
 The links below lead to exact commands and the local changes used
-to obtain a correct comparison. The first six entries have standalone
+to obtain a correct comparison. The first eight entries have standalone
 Triton examples under [repros](repros/). None of these paths requires
 a compiler change to run the integrated case on the validation host.
 
@@ -102,9 +108,11 @@ a compiler change to run the integrated case on the validation host.
 |---|---|---|
 | [Passive casts](#fp8-side-outputs-and-training-precision) | 9, 10, 11 | A dead FP8 side output crashes reverse compilation. Check whether the passive cast can be removed before AD. |
 | [Loop replay](#hstu-attention) | 22, 23 | Moving a guard into the loads eliminated over 1 MiB of scratch per program for 22. Investigate reloading immutable tiles through control flow and the persistent loop. |
+| [Loop-carried pointers](#jagged-matrix-multiplication) | 41 | Indexing from immutable bases eliminated a 390 GiB allocation on the full grid. Investigate rematerializing these addresses in reverse. |
 | [Loop bounds and scheduling](#matrix-product-constraints) | 1, 4, 41, 89 | A runtime K can exceed the tape offset range. A valid forward tile can require more shared memory than the GPU provides in reverse. |
 | [Pointer and descriptor activity](#persistent-gemm-investigation) | 4, 44, 73 | Host descriptors cannot carry activity. Device descriptor output omission works on dev33. A [loop](#validation-and-limitations) or [pointer selection](#jagged-tensor-api) can still keep an omitted output live. |
 | [External function rules](#normalization-and-math-primitives) | 22, 23, 37, 75, 80 | Two fast libdevice functions and approximate division still need reverse rules. External reciprocal square root now works in dev33. |
+| [Disjoint output masks](#jagged-tensor-api) | 69, 71 | Three masked stores to one address prevent borrowing the seed. At 2.18 billion FP32 elements a private copy costs 8.13 GiB. Check whether the masks partition the active lanes. |
 | [Early returns](#jagged-packing) | 46, 49, 52, 55 | Inlined returns leave operations that fail to parse. Test structured lowering of early exits. |
 | [Accumulation precision](#normalization-and-math-primitives) | 1, 29, 30, 34, 37, 41, 44, 75, 80 | Shared gradients can require wider accumulation or fewer separately rounded partials. See the [BF16 projection](#full-hstu-output-projection) for the effect on a downstream cotangent. |
 
@@ -119,7 +127,7 @@ when interpreting correctness failures.
 | ID | Source | Case | Handwritten backward | Status | Scope |
 |---:|---|---|---|---|---|
 | 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | tested ([`cc7c946`](https://github.com/vimarsh6739/generative-recommenders/commit/cc7c9462ba11cb470e9ef5d48ddc0d88439c4448), projection [`329ae96`](https://github.com/vimarsh6739/generative-recommenders/commit/329ae96bbf050068c8ffa82d1ecfca656cfd2b27)) | Generic tiled GEMM. Matrix and vector bias. |
-| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f), waves [`9ca849e`](https://github.com/vimarsh6739/generative-recommenders/commit/9ca849e57e657dc51a33b184c3bb17b45a01666f), dev33 [`e1bf1b8`](https://github.com/vimarsh6739/generative-recommenders/commit/e1bf1b839167211f27fee079146de88b7acabc87), cache [`8d15b9b`](https://github.com/vimarsh6739/generative-recommenders/commit/8d15b9bd6532311ecfa2cadbeb1b8e6c03b82568)) | SM100 descriptor path, warp specialization. |
+| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f), waves [`9ca849e`](https://github.com/vimarsh6739/generative-recommenders/commit/9ca849e57e657dc51a33b184c3bb17b45a01666f), dev33 [`e1bf1b8`](https://github.com/vimarsh6739/generative-recommenders/commit/e1bf1b839167211f27fee079146de88b7acabc87), cache [`8d15b9b`](https://github.com/vimarsh6739/generative-recommenders/commit/8d15b9bd6532311ecfa2cadbeb1b8e6c03b82568)) | SM100 descriptor dispatch. Tested explicit non-warp-specialized TMA on SM120. |
 | 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
@@ -131,7 +139,7 @@ when interpreting correctness failures.
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
 | 37 | [`_helion_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2626) | `helion-dropout` | 38 + 39 | tested ([`fb7298f`](https://github.com/vimarsh6739/generative-recommenders/commit/fb7298f7471dcc9972cd006db01278cea41c127a), dev33 [`f8e2597`](https://github.com/vimarsh6739/generative-recommenders/commit/f8e25973e5ae772c3e63c6e9c906dbecdf7e8861)) | Checked-in Triton generated by Helion. |
-| 41 | [`jagged_dense_bmm_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L370) | `jagged-bmm` | 41 + 42 or 43 | tested ([`d99a089`](https://github.com/vimarsh6739/generative-recommenders/commit/d99a08981c6102e5774772a20f93940dfda42dcc)) | With or without bias. The split-K variant reduces partials with FP32 atomics. |
+| 41 | [`jagged_dense_bmm_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L370) | `jagged-bmm` | 41 + 42 or 43 | tested ([`d99a089`](https://github.com/vimarsh6739/generative-recommenders/commit/d99a08981c6102e5774772a20f93940dfda42dcc), full grid [`d7861a5`](https://github.com/vimarsh6739/generative-recommenders/commit/d7861a5757095f614c7d27182f7959d2bf1454e3)) | With or without bias. The split-K variant reduces partials with FP32 atomics. |
 | 44 | [`jagged_dense_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L875) | `broadcast-add` | 45 + identity | tested ([`94d3e65`](https://github.com/vimarsh6739/generative-recommenders/commit/94d3e6504ee653cb45bfd4da50379e01c20b36be)) | Broadcast with per-segment reductions. |
 | 47 | [`concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1540) | `concat` | 50 | tested ([`5671cb8`](https://github.com/vimarsh6739/generative-recommenders/commit/5671cb8a13bc920a64125b1f3d33a85d8887d987)) | Single row, optional dense side or replace. |
 | 48 | [`concat_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1578) | `concat-prefix` | 51 | tested ([`feddf0a`](https://github.com/vimarsh6739/generative-recommenders/commit/feddf0a14b3a7311b74a8c900b7b66ca02149d6c)) | Move a prefix from B to the front. |
@@ -382,6 +390,28 @@ python benchmarks/generative-recommenders/repros/selected_store.py --omit  # exp
 python benchmarks/generative-recommenders/repros/selected_store.py         # passes
 ```
 
+**69 and 71, seed preservation.** Multirow concat partitions the output
+between three stores for the right prefix, the left side and the right
+suffix. Each element is written once. On dev33 the generated kernel
+omits `Out`, but the compiler does not establish a read-only seed.
+`DuplicatedNoNeed.from_seed` then makes a private copy before launch
+even for aligned, contiguous, disjoint cotangents. The ID 72 case
+borrows the same kind of seed. In ID 71 the right-hand seed has the
+same limitation while the left-hand seed is read-only. This is visible
+in `vtc_readonly_seeds` and `vtc_unused_outputs` in the runner JSON.
+
+The standalone probe uses two disjoint masks and the same pointer.
+The original form reports no read-only seeds. With a value selection
+and a single store it reports `Out`. Both gradients match PyTorch
+exactly and both calls preserve the seed. Investigate proving the
+stores disjoint before AD. The upstream multirow primal is unchanged.
+
+```sh
+python benchmarks/generative-recommenders/repros/masked_stores.py
+python run-benchmark.py generative-recommenders --op tensor-concat --op tensor-concat-multi \
+  --op tensor-split --op tensor-split-multi --check-only
+```
+
 ### Position embeddings
 
 **84** reuses the original two integer index tensors as passive saved
@@ -519,8 +549,9 @@ python "$p" vtc
   and its 48 forward tuning candidates are unchanged. The original
   288-candidate dense-gradient reduction remains in the reference.
 * **41, scheduling and precision**. A 128 × 256 × 32 tile at 4 warps
-  and 3 stages needs 237,568 bytes of shared memory in reverse on
-  SM120, above the 101,376-byte limit. A 64 × 64 × 32 tile fits. BF16
+  and 3 stages needs 237,568 bytes of shared memory in the standalone
+  example and 262,144 in the indexed jagged kernel on SM120. The
+  device limit is 101,376 bytes. A 64 × 64 × 32 tile fits. BF16
   block partials can lose 0.25 on the dense gradient and 0.125 on the
   bias in the 224 × 35 by 35 × 47 test. Replaying with FP32 operands
   and rounding once removed both errors. Potential improvements are
@@ -654,17 +685,41 @@ but the training API always uses the generated VJP. The uniform no-bias
 and broadcast gradients share a 64 × 64 × 32 reverse schedule.
 All five BF16 and FP16 cases passed. In the default configuration the largest relative L2
 errors were 0.00177 and 0.000223, respectively, in the bias gradient.
-The 20-example upstream method and four fork regressions passed, including
+The 20-example upstream method and five fork regressions passed, including
 transposed weights, strided seeds, an empty segment and zero K. The first
 paired broadcast case passed at maximum relative L2 1.44e-7 for VTC and
 1.87e-7 for the reference. All four remaining pairs passed. The largest error was in the split-K case,
 about 4.42e-7 for VTC and 2.33e-6 for the reference. The split-K
 reference accumulates into FP32 buffers with atomics and copies the
 results to their destination dtypes. Both copies are included in timing.
-The default generated BMM uses 98,304 global scratch bytes per program
-at the current tile size. Removing temporary storage for input tiles is
-a potential compiler optimization. For the real kernel at a fixed tile
-use the following commands.
+
+**41, loop-carried pointers**. With a static reduction length the
+generated code initially kept 98,304 global scratch bytes per program
+for the default shape. For K = 512 this rose to 786,432 bytes. The
+full 130 × 32,768 × 512 grid launches 8 × 512 × 130 programs and would
+allocate 390 GiB even with most sequences empty. The fork now computes
+both addresses from fixed base pointers and the loop index. The
+matrix offset uses 64-bit arithmetic. Masks, arithmetic and the 48
+forward tuning candidates are unchanged. This eliminates the scratch
+allocation. The fork regression uses a full first sequence, 128 empty
+sequences and a 17-row final sequence. It checks the output, all three
+gradients and exact zeros on the empty segments. All 15 combinations of
+the five registered shapes and three dtypes passed the numerical and
+replay checks with zero global scratch in the generated reverse.
+
+The library-free reproducer reports 786,432 and zero bytes per program
+respectively. Both versions agreed with FP64 with maximum absolute
+error 1.34e-5. A compiler pass recognizing affine pointer recurrences
+or rematerializing immutable loads could remove this need to rewrite
+the primal.
+
+```sh
+p=benchmarks/generative-recommenders/repros/matmul_loop.py
+python "$p" static --k 512
+python "$p" static --k 512 --indexed
+```
+
+For the full kernel at a fixed tile use the following commands.
 
 ```sh
 p=benchmarks/generative-recommenders/repros/jagged_bmm_tile.py
@@ -672,6 +727,26 @@ python "$p" --runtime-k  # reference K, expected scratch error
 python "$p" --large      # expected SM120 shared memory error
 python "$p" --bf16       # measure direct BF16 accumulation
 python "$p"              # verify FP32 accumulation
+```
+
+**Storage and accuracy at full size.** The upstream storage test calls
+the same Triton function twice. After the scratch fix both backwards
+fit, but comparing the whole result at once exhausted memory in
+`torch.isclose`. The fork compares every output and jagged-gradient
+row in blocks of 32,768 at the original tolerances. It also releases
+each graph or output after its final use. The upstream method passed.
+
+The independent check runs the full grid with 130 random lengths,
+2,153,430 rows, transposed weights, bias and a random cotangent scaled
+by 0.01. It differentiates each sequence with PyTorch FP64 and combines
+the error norms over all elements. The maximum relative L2 among the
+output and three gradients was 4.05e-7 in FP32 and 0.00167 in BF16.
+Peak allocation was below 18 GiB. Use `--batch 2` for a small check.
+
+```sh
+p=benchmarks/generative-recommenders/repros/long_bmm.py
+python "$p"
+python "$p" --bf16
 ```
 
 ### HSTU attention
