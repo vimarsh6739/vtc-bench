@@ -1,11 +1,20 @@
 """Pointwise arithmetic and reductions to broadcast shapes."""
 
 if __package__:
-    from .contracts import Case, autograd_case
+    from .contracts import Case, JointVJP, autograd_case
 else:
-    from contracts import Case, autograd_case
+    from contracts import Case, JointVJP, autograd_case
 
 OPS = (
+    "sub",
+    "sub_st",
+    "sub_ts",
+    "sub_complex",
+    "sub_complex_real",
+    "sub_real_complex",
+    "lerp_tensor",
+    "lerp_head",
+    "lerp_tail",
     "fill_tensor_value",
     "hopper_fill_tensor",
     "special_xlogy",
@@ -52,6 +61,87 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op == "sub" or op.startswith("sub_"):
+        from importlib import import_module
+
+        mod = import_module("flag_gems.ops.sub")
+        n = 2063 if config == "tail" else 16384
+        if op == "sub_ts":
+
+            def joint(x, g):
+                if generated:
+                    return mod.sub_scalar_value_and_vjp(x, 0.875, -0.625, g)
+                x.requires_grad_()
+                y = mod.sub(x, 0.875, alpha=-0.625)
+                (dx,) = torch.autograd.grad(y, x, g)
+                return y, dx
+
+            return JointVJP(
+                dict(x=rand(n)),
+                ("x",),
+                joint,
+                lambda x: torch.sub(x, 0.875, alpha=-0.625),
+            )
+        enabled = ("mul", "mul_scalar")
+        if op == "sub_st":
+            return autograd_case(
+                dict(other=rand(n)),
+                ("other",),
+                lambda y: mod.sub(0.875, y, alpha=-0.625),
+                lambda y: torch.sub(y.new_tensor(0.875), y, alpha=-0.625),
+                registered_ops=enabled,
+            )
+        if op == "sub":
+            return autograd_case(
+                dict(x=rand(n), y=rand(n)),
+                ("x", "y"),
+                lambda x, y: mod.sub(x, y, alpha=-0.625),
+                lambda x, y: torch.sub(x, y, alpha=-0.625),
+                registered_ops=enabled,
+            )
+        ac, bc = op != "sub_real_complex", op != "sub_complex_real"
+
+        def call(fn):
+            return lambda a, b: torch.view_as_real(
+                fn(
+                    torch.view_as_complex(a) if ac else a,
+                    torch.view_as_complex(b) if bc else b,
+                    alpha=0.625 - 0.375j,
+                )
+            )
+
+        return autograd_case(
+            dict(x=rand(n, 2) if ac else rand(n), y=rand(n, 2) if bc else rand(n)),
+            ("x", "y"),
+            call(mod.sub),
+            call(torch.sub),
+            registered_ops=enabled,
+            capture_graph=False,
+            kernel_scope=ac and bc,
+        )
+    if op.startswith("lerp_"):
+        n = 2063 if config == "tail" else 16384
+        args = dict(x=rand(n), y=rand(n))
+        if op == "lerp_tensor":
+            args["weight"] = rand(n)
+            args["weight"][:3] = args["weight"].new_tensor([-0.5, 0, 0.5])
+            return autograd_case(
+                args,
+                tuple(args),
+                fg.lerp_tensor,
+                torch.lerp,
+                handwritten_launches=5,
+                registered_ops=("mul", "rsub", "rsub_scalar", "sub"),
+            )
+        weight = 0.25 if op == "lerp_head" else 0.75
+        return autograd_case(
+            args,
+            tuple(args),
+            lambda x, y: fg.lerp_scalar(x, y, weight),
+            lambda x, y: torch.lerp(x, y, weight),
+            handwritten_launches=2,
+            registered_ops=("mul", "mul_scalar"),
+        )
     if op in ("fill_tensor_value", "hopper_fill_tensor"):
         from importlib import import_module
 

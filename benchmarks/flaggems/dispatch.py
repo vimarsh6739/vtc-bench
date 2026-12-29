@@ -28,7 +28,11 @@ def verify_dispatch(entry, row):
     handwritten = {s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")}
     generated = row["arm"] == "vtc"
     if row["phase"] == "forward_backward":
-        manual = [x.rsplit(":", 1)[-1] for x in entry["handwritten"].split("|")]
+        manual = [
+            x.rsplit(":", 1)[-1]
+            for x in entry["handwritten"].split("|")
+            if not x.startswith("@")
+        ]
         # The last primal is computed together with its derivative.
         # Other stages precede that launch and are reversed afterward.
         expected = (
@@ -371,6 +375,16 @@ def verify_dispatch(entry, row):
         if not row["op"].startswith("flash_packed") or generated:
             if forward != primals:
                 raise RuntimeError(f"Wrong FlashAttention forward {forward}")
+    if row.get("software", {}).get("flaggems_ops"):
+        expected = (
+            [prefix + primal]
+            if generated
+            else [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
+        )
+        if derivatives != expected:
+            raise RuntimeError(
+                f"Wrong registered primitive sequence {derivatives}, expected {expected}"
+            )
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

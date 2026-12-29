@@ -60,6 +60,16 @@ def source_rows():
     return read("sources.csv") + [dict(s, kind="emitted") for s in emitted]
 
 
+def host_callbacks():
+    """Explicit callers with no Triton launch, such as an identity VJP."""
+    return {
+        c
+        for r in read("reviews.csv")
+        for c in r["counterparts"].split("|")
+        if c.startswith("@")
+    }
+
+
 def join():
     sources = source_rows()
     index = {
@@ -89,7 +99,7 @@ def join():
             for derivative in entry["handwritten"].split("|"):
                 verified[primal].add(derivative)
                 used[derivative].add(entry["op"])
-    if (verified.keys() | used.keys()) - index.keys():
+    if verified.keys() - index.keys() or used.keys() - index.keys() - host_callbacks():
         raise ValueError("Unknown comparison source")
     if blocked.keys() & verified.keys():
         raise ValueError("Reclassify or remove resolved blockers")

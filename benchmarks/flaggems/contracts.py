@@ -23,6 +23,9 @@ class Case:
     capture_graph: bool = True
     match_output_strides: bool = False
     cotangent_scale: float = 1.0
+    # Some handwritten VJPs call ATen operators. Scope the library's CUDA
+    # registration to these exact primitives in both workers.
+    registered_ops: tuple[str, ...] = ()
     # A separate value oracle may be more accurate than the FP64
     # autograd forward. Keep both comparisons independent of the GPU.
     primal_reference: Callable | None = None

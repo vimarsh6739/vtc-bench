@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from importlib.metadata import version
 import json
 import multiprocessing
@@ -105,6 +106,9 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "sub_real_complex",
+    "sub_complex_real",
+    "sub_complex",
     "turing_safe_softmax",
     "hopper_softmax",
     "lu_unpack",
@@ -422,9 +426,15 @@ def run(op, arm, args):
             # The original weight-gradient kernels leave precision implicit.
             triton.knobs.language.fp32_default = "ieee"
         case = make_case(op, args.config, dtype, generated)
-        row = evaluate(
-            case, dtype, generated, args.seed, 0 if args.check_only else args.replays
-        )
+        enabled = getattr(case, "registered_ops", ())
+        with flag_gems.use_gems(include=list(enabled)) if enabled else nullcontext():
+            row = evaluate(
+                case,
+                dtype,
+                generated,
+                args.seed,
+                0 if args.check_only else args.replays,
+            )
         row.update(
             op=op,
             arm=arm,
@@ -440,6 +450,7 @@ def run(op, arm, args):
             software=dict(
                 python=sys.version,
                 flaggems_arch=os.environ.get("ARCH"),
+                flaggems_ops=list(enabled),
                 torch=str(torch.__version__),
                 cuda=torch.version.cuda,
                 matmul_precision=torch.get_float32_matmul_precision(),

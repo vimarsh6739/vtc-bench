@@ -2055,9 +2055,9 @@ ops/le_.py:28:le_func,generic,pointwise,forward,unpaired,separate,none,,,No pair
 ops/le_.py:42:le_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/leaky_relu.py:73:_leaky_relu_kernel,generic,entry,forward,single,validated,observed,ops/leaky_relu.py:106:_leaky_relu_backward_kernel,leaky_relu,
 ops/leaky_relu.py:106:_leaky_relu_backward_kernel,generic,entry,backward,derivative,comparator,none,,leaky_relu,
-ops/lerp.py:28:lerp_tensor_kernel,generic,pointwise,forward,host,separate,host,@ops/lerp.py:56:lerp_backward|@ops/lerp.py:79:backward|@ops/lerp.py:92:backward,,The derivative is a host expression with broadcasting and reductions.
-ops/lerp.py:42:lerp_scalar_kernel_head,generic,pointwise,forward,host,separate,host,@ops/lerp.py:56:lerp_backward|@ops/lerp.py:79:backward|@ops/lerp.py:92:backward,,The derivative is a host expression with broadcasting and reductions.
-ops/lerp.py:52:lerp_scalar_kernel_tail,generic,pointwise,forward,host,separate,host,@ops/lerp.py:56:lerp_backward|@ops/lerp.py:79:backward|@ops/lerp.py:92:backward,,The derivative is a host expression with broadcasting and reductions.
+ops/lerp.py:28:lerp_tensor_kernel,generic,pointwise,forward,host,validated,observed,ops/mul.py:235:mul_kernel|ops/rsub.py:38:rsub_func_tensor_scalar|ops/sub.py:32:sub_func,lerp_tensor,
+ops/lerp.py:42:lerp_scalar_kernel_head,generic,pointwise,forward,host,validated,observed,ops/mul.py:275:mul_scalar_kernel,lerp_head,
+ops/lerp.py:52:lerp_scalar_kernel_tail,generic,pointwise,forward,host,validated,observed,ops/mul.py:275:mul_scalar_kernel,lerp_tail,
 ops/less_.py:29:less_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/less_.py:51:less_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/less_equal.py:29:less_equal_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2580,12 +2580,12 @@ ops/msort.py:67:msort_kernel,generic,entry,forward,unpaired,separate,none,,,No p
 ops/mul.py:117:_widen_fp8,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:126:_store_mul_result,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:200:_mul_contiguous_tile,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul,
-ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_scalar|sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right,
+ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,lerp_tensor|mul,
+ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,lerp_head|lerp_tail|mul_scalar|sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right|sub|sub_st,
 ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_2d,
 ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_nd,
 ops/mul.py:438:mul_generic_nd_runtime_meta_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_runtime,
-ops/mul.py:496:mul_complex_generic_nd_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex,
+ops/mul.py:496:mul_complex_generic_nd_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex|sub_complex|sub_complex_real|sub_real_complex,
 ops/mul.py:563:mul_complex_generic_nd_runtime_meta_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex_runtime,
 ops/mul.py:615:_mul_backward_linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:625:_mul_backward_grad_one,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3053,7 +3053,7 @@ ops/rrelu_with_noise_functional.py:36:rrelu_with_noise_forward,generic,pointwise
 ops/rsqrt.py:30:rsqrt_func,generic,pointwise,forward,independent,validated,observed,ops/rsqrt.py:36:rsqrt_backward_func,rsqrt,
 ops/rsqrt.py:36:rsqrt_backward_func,generic,pointwise,backward,derivative,comparator,none,,rsqrt,
 ops/rsub.py:30:rsub_func,generic,pointwise,forward,single,validated,observed,ops/rsub.py:62:rsub_backward_kernel,rsub,
-ops/rsub.py:38:rsub_func_tensor_scalar,generic,pointwise,forward,single,validated,observed,ops/rsub.py:62:rsub_backward_kernel,rsub_scalar,
+ops/rsub.py:38:rsub_func_tensor_scalar,generic,pointwise,forward,single,validated,observed,ops/rsub.py:62:rsub_backward_kernel,lerp_tensor|rsub_scalar,
 ops/rsub.py:62:rsub_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,rsub|rsub_scalar,
 ops/scalar_tensor.py:27:scalar_tensor_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/scaled_grouped_mm.py:34:_decode_e4m3,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3477,12 +3477,12 @@ ops/stft.py:367:_gradient_spectrum_kernel,generic,entry,backward,derivative,sepa
 ops/stft.py:393:_overlap_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/stft.py:452:_unpad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/stft.py:498:_window_gradient_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/sub.py:32:sub_func,generic,pointwise,forward,host,separate,host,@ops/sub.py:172:backward,,Check for an equivalent handwritten Triton comparator
-ops/sub.py:40:sub_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/sub.py:172:backward,,Check for an equivalent handwritten Triton comparator
-ops/sub.py:48:sub_func_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/sub.py:172:backward,,Check for an equivalent handwritten Triton comparator
-ops/sub.py:67:sub_complex_func,generic,pointwise,forward,complex,separate,host,@ops/sub.py:172:backward,,Complex or conjugate gradient contract
-ops/sub.py:80:sub_complex_real_b_func,generic,pointwise,forward,complex,separate,host,@ops/sub.py:172:backward,,Complex or conjugate gradient contract
-ops/sub.py:89:sub_complex_real_a_func,generic,pointwise,forward,complex,separate,host,@ops/sub.py:172:backward,,Complex or conjugate gradient contract
+ops/sub.py:32:sub_func,generic,pointwise,forward,host,validated,observed,ops/mul.py:275:mul_scalar_kernel,lerp_tensor|sub,
+ops/sub.py:40:sub_func_tensor_scalar,generic,pointwise,forward,host,validated,observed,@ops/sub.py:172:backward,sub_ts,
+ops/sub.py:48:sub_func_scalar_tensor,generic,pointwise,forward,host,validated,observed,ops/mul.py:275:mul_scalar_kernel,sub_st,
+ops/sub.py:67:sub_complex_func,generic,pointwise,forward,complex,validated,observed,ops/mul.py:496:mul_complex_generic_nd_kernel,sub_complex,
+ops/sub.py:80:sub_complex_real_b_func,generic,pointwise,forward,complex,validated,observed,ops/mul.py:496:mul_complex_generic_nd_kernel,sub_complex_real,
+ops/sub.py:89:sub_complex_real_a_func,generic,pointwise,forward,complex,validated,observed,ops/mul.py:496:mul_complex_generic_nd_kernel,sub_real_complex,
 ops/sum.py:42:_sum_accumulate,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sum.py:51:_sum_tile,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,

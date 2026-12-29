@@ -169,3 +169,18 @@ The NVIDIA and Hopper cases name the implementation directly. For
 identifies the physical GPU. The frozen exact NVIDIA GELU requires FP32
 for the paired profile. To reproduce its low-precision libdevice
 failure see [the NVIDIA notes](TRACKING.md#explicit-nvidia-specializations).
+
+### Manual pullbacks expressed as ATen calls
+
+Some frozen autograd nodes call arithmetic primitives instead of a
+dedicated backward JIT. Each worker enters the same narrow
+`flag_gems.use_gems` scope around the evaluation. The exact list is
+`software.flaggems_ops`. It is empty for all cases without this registration.
+The launch verifier checks the complete ordered sequence, including
+duplicates. The FP64 reference stays on CPU.
+
+For interpolation compare the full `backward`. For subtraction,
+`sub` and `sub_st` report both the kernel and the complete VJP.
+`sub_ts` reports `forward_backward`, since its original gradient is only
+a view. The complex subtraction cases report `backward_gpu` because
+the frozen scalar multiply copies from pageable CPU memory.

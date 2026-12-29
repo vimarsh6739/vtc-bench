@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 738 FP32, 27 FP16, 2 BF16 and 51 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 564 one-to-one backward comparisons
-are the primary group. 249 comparisons include more than one backward
-launch on at least one side. 3 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 630 distinct differentiated
-definitions. These include 628 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+The current checkpoint contains 747 FP32, 27 FP16, 2 BF16 and 51 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 567 one-to-one backward comparisons
+are the primary group. 254 comparisons include more than one backward
+launch on at least one side. 4 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
+Counting shared primals once, the cases exercise 639 distinct differentiated
+definitions. These include 637 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,13 +75,13 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 630 | Actual differentiated source exercised against FP64 |
+| validated | 639 | Actual differentiated source exercised against FP64 |
 | comparator | 432 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,176 | Other roles or blockers documented per definition |
+| separate | 22,167 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 657 includes 630 validated definitions,
+The reviewed comparison set of 666 includes 639 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3678,4 +3678,48 @@ dense. The Turing paths passed both FP32 profiles.
 python benchmarks/flaggems/safe_probe.py
 python benchmarks/flaggems/fill_probe.py --samples 60
 python run-benchmark.py flaggems --op safe_softmax turing_safe_softmax fill_tensor_value hopper_fill_tensor --check-only
+```
+
+### Interpolation and subtraction
+
+The original interpolation node dispatches five arithmetic kernels for
+tensor weights and two for scalar weights under the FlagGems CUDA
+registrations. The VTC pullback uses the original materialized tensor,
+scalar head or scalar tail kernel and the same branch test. Preserve
+the node's operands and the public direct backward. Use distinct
+read-only points if two arguments share storage, and return gradients
+in the requested activity order. Tests include a negative scalar, the
+0.5 boundary, weight gradients, partial activity and broadcasting.
+All 33 quick tests in `test_lerp.py` passed.
+
+The six subtraction definitions include two real operands, either
+scalar placement and three combinations of real and complex tensors.
+They have affine derivatives. Separate zero points suffice, with
+only the passive scale and component types determining the Jacobian.
+The two real stores of the complex kernels consume private seeds.
+The interleaved input views and shadows retain matching strides.
+The scaled complex gradient follows from reversing the original
+products. There is no hand-coded conjugation or added saved tensor.
+
+The frozen real subtraction pair and the scalar-first case launch one
+multiply. For `sub_ts` the original node simply views the incoming
+cotangent. Its ledger points to that host callback. The runner verifies
+that exactly the original forward ran on the frozen side, versus one
+combined VTC launch returning the value and input gradient.
+The complex multiply copies a Python scalar to CUDA and cannot be
+captured. Both sides use eager GPU timing there. Suppress the isolated
+ratio for the two mixed forms because of component extraction on the
+original side. All 218 quick checks in `test_sub.py` and
+`test_sub_backward.py` passed, including complex coefficients,
+broadcasts and nonuniform strided cotangents.
+
+Both shapes passed in FP32, and the real cases also passed FP16 and
+BF16 tails. A nine-case timing smoke verified the scopes and registered
+primitive order. The launch logs are per-decision evidence even when
+the frozen code calls generic primitives such as multiplication.
+
+```bash
+python run-benchmark.py flaggems --op lerp_tensor lerp_head lerp_tail sub sub_st sub_ts --check-only
+python run-benchmark.py flaggems --op sub_complex sub_complex_real sub_real_complex --config dense --check-only
+python run-benchmark.py flaggems --op lerp_tensor sub sub_ts sub_complex --replays 7
 ```

@@ -27,7 +27,8 @@ def test_list_without_site_packages():
 
 
 def test_entries_refer_to_frozen_sources():
-    from .coverage import source_rows
+    import ast
+    from .coverage import host_callbacks, source_rows
 
     sources = {
         f"{r['path'].removeprefix('src/flag_gems/')}:{r['line']}:{r['name']}"
@@ -38,7 +39,21 @@ def test_entries_refer_to_frozen_sources():
         sha = entry["commit"]
         assert re.fullmatch("[0-9a-f]{40}", sha)
         assert set(entry["primal"].split("|")) <= sources
-        assert set(entry["handwritten"].split("|")) <= sources
+        for target in entry["handwritten"].split("|"):
+            if not target.startswith("@"):
+                assert target in sources
+                continue
+            assert target in host_callbacks()
+            assert entry["phase"] == "forward_backward"
+            file, line, name = target[1:].split(":")
+            frozen = HERE.parents[1] / "flaggems-ref" / "src" / "flag_gems" / file
+            if (HERE.parents[1] / "flaggems-ref" / ".git").exists():
+                assert any(
+                    isinstance(n, ast.FunctionDef)
+                    and n.name == name
+                    and n.lineno == int(line)
+                    for n in ast.walk(ast.parse(frozen.read_text()))
+                )
         owners.setdefault(sha, set()).add(tuple(entry["primal"].split("|")))
     # One change owns one kernel. Its isolated comparison can also
     # share a commit with the chain that first connects that kernel.
@@ -526,3 +541,34 @@ def test_nvidia_gelu_precision_diagnostic():
         )
         assert available == {"nvidia_gelu_tanh": dtype, "gelu": dtype}
         assert "erf" in skipped["nvidia_gelu"]
+
+
+def test_joint_alias_no_missing_or_extra_launch():
+    entry = manifest()["sub_ts"]
+    row = dict(
+        op="sub_ts",
+        phase="forward_backward",
+        arm="ref",
+        joint=[launch("sub_func_tensor_scalar_kernel_rank_1")],
+    )
+    verify_dispatch(entry, row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, joint=[]))
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, joint=row["joint"] + [launch("extra")]))
+
+
+def test_registered_primitives_must_follow_the_original_node():
+    entry = manifest()["lerp_tensor"]
+    kernels = [launch(k.split(":")[-1]) for k in entry["handwritten"].split("|")]
+    row = dict(
+        op="lerp_tensor",
+        phase="backward",
+        arm="ref",
+        software={"flaggems_ops": ["mul", "sub", "rsub", "rsub_scalar"]},
+        forward=[launch("lerp_tensor_kernel_kernel_rank_1")],
+        derivative=kernels,
+    )
+    verify_dispatch(entry, row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, derivative=kernels[::-1]))
