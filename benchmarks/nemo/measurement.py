@@ -223,6 +223,17 @@ def after_marker(events):
     raise RuntimeError("No CUDA activity after profiler start marker")
 
 
+def replay_times(events, pattern, replays, start, retained):
+    """Return the phase median and one median per event position in the same window."""
+    if [e.name for e in events] != pattern * replays:
+        raise RuntimeError("CUDA launch sequence changed across replays")
+    width = len(pattern)
+    window = [events[i * width : (i + 1) * width] for i in range(start, start + retained)]
+    phase = median(max(e.time_range.end for e in group) - group[0].time_range.start for group in window)
+    durations = [median(e.time_range.elapsed_us() for e in column) for column in zip(*window, strict=True)]
+    return phase, durations
+
+
 def measure(run, triton_names, expected, precision, compare_kernel):
     """Measure a warmed graph and, where unambiguous, the single Triton kernel."""
     graph = torch.cuda.CUDAGraph()
@@ -241,23 +252,20 @@ def measure(run, triton_names, expected, precision, compare_kernel):
         target = pattern.index(names[0])
     groups, warmups, replays, retained = 3, 5, 59, 17
     start = (replays - retained) // 2
+    event_runs = []
     for _ in range(groups):
         for _ in range(warmups):
             graph.replay()
         events = profile(graph, replays)
-        if [e.name for e in events] != pattern * replays:
-            raise RuntimeError("CUDA launch sequence changed across replays")
-        samples = {key: [] for key in runs}
-        for i in range(start, start + retained):
-            group = events[i * len(pattern) : (i + 1) * len(pattern)]
-            samples["phase"].append(max(e.time_range.end for e in group) - group[0].time_range.start)
-            if "kernel" in runs:
-                samples["kernel"].append(group[target].time_range.elapsed_us())
-        for key, values in samples.items():
-            runs[key].append(median(values))
+        phase, durations = replay_times(events, pattern, replays, start, retained)
+        runs["phase"].append(phase)
+        event_runs.append(durations)
+        if "kernel" in runs:
+            runs["kernel"].append(durations[target])
     check(captured, expected, precision)
     return {
         "events": pattern,
+        "event_runs_us": event_runs,
         "runs_us": runs,
         "profiler_start_markers": PROFILER_START_MARKERS,
         "groups": groups,
