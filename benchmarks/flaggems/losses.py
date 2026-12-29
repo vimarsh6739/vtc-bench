@@ -82,6 +82,38 @@ def make(op, config, rand, generated):
         w = rand(shape[1]).abs() + 0.25
         mean = op == "multi_margin_mean"
         p, reduce = (2, 1) if mean else (1, 0)
+
+        def pullback(xs, ys, dy):
+            if generated:
+                return fg.multi_margin_loss_backward(
+                    dy[0], xs[0], xs[1], p, 1.0, xs[2], reduce
+                )
+            # A vector zero and the target reduction both write the
+            # target slot. A single warp orders those two stores.
+            from importlib import import_module
+
+            m = import_module("flag_gems.ops.multi_margin_loss")
+            a, t, w = xs
+            n, c = a.shape
+            grad = torch.empty_like(a)
+            m._multi_margin_loss_backward_kernel[(min(n, m._MAX_GRID_SIZE),)](
+                dy[0],
+                a,
+                t,
+                w,
+                grad,
+                n,
+                c,
+                1.0,
+                P=p,
+                REDUCTION=reduce,
+                HAS_WEIGHT=True,
+                USE_DEVICE_ASSERT=m._USE_DEVICE_ASSERT,
+                BLOCK_C=m._block_c(c),
+                num_warps=1,
+            )
+            return grad
+
         return Case(
             {"scores": x, "labels": labels, "weights": w},
             ("scores",),
@@ -89,9 +121,7 @@ def make(op, config, rand, generated):
             lambda a, b, c: F.multi_margin_loss(
                 a, b, p, 1.0, c, reduction="mean" if mean else "none"
             ),
-            lambda xs, ys, dy: fg.multi_margin_loss_backward(
-                dy[0], xs[0], xs[1], p, 1.0, xs[2], reduce
-            ),
+            pullback,
             generated_launches=2 if mean else 1,
         )
 

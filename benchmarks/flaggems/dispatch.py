@@ -27,6 +27,11 @@ def verify_dispatch(entry, row):
     primal = primals[0]
     handwritten = {s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")}
     generated = row["arm"] == "vtc"
+    if not generated and row["op"] in ("multi_margin", "multi_margin_mean"):
+        if [k["warps"] for k in row["derivative"]] != [1]:
+            raise RuntimeError(
+                "The multi-margin reference requires one warp for store ordering"
+            )
     if row["phase"] == "forward_backward":
         manual = [
             x.rsplit(":", 1)[-1]

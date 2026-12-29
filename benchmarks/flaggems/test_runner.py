@@ -586,3 +586,18 @@ def test_preserve_byte_mask_output():
     ):
         with pytest.raises(AssertionError, match="Wrong discrete output"):
             check({"mask": replacement}, expected, torch.float32)
+
+
+def test_multi_margin_reference_uses_ordered_stores():
+    row = dict(
+        op="multi_margin",
+        arm="ref",
+        phase="backward",
+        forward=[dict(kernel="_multi_margin_loss_kernel")],
+        derivative=[dict(kernel="_multi_margin_loss_backward_kernel", warps=1)],
+    )
+    entry = manifest()["multi_margin"]
+    verify_dispatch(entry, row)
+    row["derivative"][0]["warps"] = 4
+    with pytest.raises(RuntimeError, match="one warp"):
+        verify_dispatch(entry, row)
