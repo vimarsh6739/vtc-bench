@@ -35,6 +35,7 @@ Installing FlagGems would introduce a second copy of the operators.
   and std_mean_full_half use FP16 to exercise their intended dispatch.
   The three cuDNN-compatible cases ending in `_double` use FP64. Those
   are the only FP64 profiles. That family has no BF16 path.
+  Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
   An explicit `--op all --dtype fp32` reports these exclusions in the
   JSON `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components
@@ -85,8 +86,8 @@ A replay must still produce correct results.
   For half-precision baddbmm autograd reduces the expanded bias. Both
   cases suppress the isolated kernel timing because it omits required work.
 * `backward_gpu` is the sum of GPU event durations in an eager backward.
-  Both arms use this scope for `diag_embed` and `diag_embed_view`, where
-  the original backward copies shape metadata from pageable host memory
+  Both arms use this scope for `diag_embed`, `diag_embed_view` and `as_strided_scatter`, where
+  one backward copies shape metadata from pageable host memory
   and cannot be graphed. This includes GPU copies and excludes host gaps.
   Check `timing_mode` in the results before comparing across cases.
 * `forward_jvp` measures both value and tangent. FlagGems computes the value

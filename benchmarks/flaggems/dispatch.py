@@ -68,6 +68,22 @@ def verify_dispatch(entry, row):
         if forward[: len(expected_prefix)] != expected_prefix:
             raise RuntimeError(f"Missing preparation of saved means {forward}")
         forward = forward[len(expected_prefix) :]
+    if row["op"] == "put_source" and forward != [
+        "put_flat_copy_kernel",
+        "put_scatter_kernel",
+    ]:
+        raise RuntimeError(f"Unexpected initialization or scatter {forward}")
+    if row["op"] == "as_strided_scatter":
+        if forward != [
+            "_copy_storage_kernel",
+            "_as_strided_owner_kernel",
+            "_as_strided_scatter_kernel",
+        ]:
+            raise RuntimeError(f"Wrong strided write path {forward}")
+        if generated and [definition(k) for k in row["recomputation"]] != [
+            "_as_strided_owner_kernel"
+        ]:
+            raise RuntimeError("Missing replay of the passive ownership calculation")
     if row["op"] in ("diagflat_complex", "diagflat_scatter"):
         if forward != ["_diagflat_zero_kernel", "_diagflat_scatter_kernel"]:
             raise RuntimeError(f"Wrong diagonal initialization {forward}")

@@ -249,3 +249,12 @@ def test_inference_and_training_precision_routes():
     assert select_dtypes(ops, None) == (dict(zip(ops, ("fp32", "fp64"))), {})
     assert select_dtypes(ops, "fp64")[0] == {ops[1]: "fp64"}
     assert select_dtypes(ops, "bf16")[0] == {}
+
+
+def test_staged_put_requires_bfloat():
+    from .benchmark import select_dtypes
+
+    ops = ["put_add", "put_bfloat"]
+    assert select_dtypes(ops, None)[0] == {"put_add": "fp32", "put_bfloat": "bf16"}
+    assert select_dtypes(ops, "bf16")[0] == {"put_bfloat": "bf16"}
+    assert select_dtypes(ops, "fp16")[0] == {"put_add": "fp16"}

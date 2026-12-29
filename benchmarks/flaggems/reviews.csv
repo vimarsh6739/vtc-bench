@@ -156,9 +156,9 @@ ops/aminmax.py:496:aminmax_kernel_2,stage,family,ops/aminmax.py:144:_write_grad|
 ops/aminmax.py:521:aminmax_kernel,selection,family,ops/aminmax.py:144:_write_grad|ops/aminmax.py:185:aminmax_backward_kernel,
 ops/angle.py:135:angle_func,complex,unique,ops/angle.py:42:angle_backward_kernel,The real specialization has a zero derivative away from discontinuities.
 ops/angle.py:147:angle_float_and_int,single,unique,ops/angle.py:42:angle_backward_kernel,The real specialization has a zero derivative away from discontinuities.
-ops/as_strided_scatter.py:219:_copy_storage_kernel,auxiliary,none,,Ownership and overlap checks precede the write.
-ops/as_strided_scatter.py:226:_as_strided_owner_kernel,auxiliary,none,,Ownership and overlap checks precede the write.
-ops/as_strided_scatter.py:254:_as_strided_scatter_kernel,multiple,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,Ownership and overlap checks precede the write.
+ops/as_strided_scatter.py:219:_copy_storage_kernel,single,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,Only source activity matches the defining operation in the frozen backward.
+ops/as_strided_scatter.py:226:_as_strided_owner_kernel,auxiliary,none,,Only source activity matches the defining operation in the frozen backward.
+ops/as_strided_scatter.py:254:_as_strided_scatter_kernel,multiple,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,Only source activity matches the defining operation in the frozen backward.
 ops/asin.py:127:asin_kernel,single,unique,ops/asin.py:40:asin_backward_kernel,
 ops/asinh.py:143:_higher_product_kernel,derivative,none,,Higher-order product and arithmetic entries support differentiation of the backward.
 ops/asinh.py:166:_asinh_ad_flat,derivative,none,,Higher-order product and arithmetic entries support differentiation of the backward.
@@ -316,6 +316,8 @@ ops/cumsum.py:902:normed_cumsum_kernel,auxiliary,none,,
 ops/cumsum.py:925:block_cumsum_kernel,auxiliary,none,,
 ops/cumsum.py:994:block_update_kernel,auxiliary,none,,
 ops/deg2rad.py:30:deg2rad_kernel,single,unique,ops/deg2rad_backward.py:50:_deg2rad_backward_kernel,
+ops/diag.py:28:diag_1d_to_2d_kernel,single,explicit,ops/diag.py:49:diag_2d_to_1d_kernel,Each direction serves as the other's transpose on square matrices.
+ops/diag.py:49:diag_2d_to_1d_kernel,single,explicit,ops/diag.py:28:diag_1d_to_2d_kernel,Each direction serves as the other's transpose on square matrices.
 ops/diag_embed.py:31:copy_func,stage,unique,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,
 ops/diag_embed.py:36:_diag_embed_dense,single,unique,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,
 ops/diagflat.py:110:_diagflat_fill_diag_kernel,stage,unique,ops/diagflat.py:224:_diagflat_gather_kernel,
@@ -768,9 +770,9 @@ ops/prod.py:651:prod_kernel_result,stage,family,ops/prod.py:242:_product_grad_sc
 ops/prod.py:679:prod_dim_kernel_non_inner,single,family,ops/prod.py:242:_product_grad_scan|ops/prod.py:321:_product_gradient,
 ops/prod.py:723:prod_dim_kernel_inner,single,family,ops/prod.py:242:_product_grad_scan|ops/prod.py:321:_product_gradient,
 ops/prod.py:763:prod_kernel,single,family,ops/prod.py:242:_product_grad_scan|ops/prod.py:321:_product_gradient,
-ops/put.py:128:put_scatter_kernel,single,unique,ops/put.py:446:put_backward_kernel,
-ops/put.py:212:put_flat_copy_kernel,auxiliary,none,,
-ops/put.py:223:put_narrow_cast_kernel,auxiliary,none,,
+ops/put.py:128:put_scatter_kernel,single,unique,ops/put.py:446:put_backward_kernel,Include the initial copy for base activity. BF16 accumulation uses FP32 staging.
+ops/put.py:212:put_flat_copy_kernel,multiple,unique,ops/put.py:446:put_backward_kernel,Include the initial copy for base activity. BF16 accumulation uses FP32 staging.
+ops/put.py:223:put_narrow_cast_kernel,multiple,unique,ops/put.py:446:put_backward_kernel,Include the initial copy for base activity. BF16 accumulation uses FP32 staging.
 ops/rad2deg.py:38:rad2deg_func,single,unique,ops/rad2deg.py:49:rad2deg_backward_kernel,
 ops/random_.py:106:_random_u32_kernel,random,unique,ops/random_backward_.py:51:random_backward_kernel,
 ops/random_.py:208:_random_u64_kernel,random,unique,ops/random_backward_.py:51:random_backward_kernel,
@@ -866,10 +868,10 @@ ops/segment_reduce.py:311:_segment_reduce_uniform_inner1_forward_kernel,single,e
 ops/segment_reduce.py:373:_segment_reduce_uniform_forward_kernel,single,explicit,ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel|ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,
 ops/segment_reduce.py:615:_lengths_to_offsets_kernel,auxiliary,none,,
 ops/segment_reduce.py:637:_segment_reduce_forward_kernel,single,explicit,ops/segment_reduce.py:729:_segment_reduce_backward_kernel,
-ops/select_scatter.py:115:_dense_select_forward,multiple,host,@ops/select_scatter.py:217:select_scatter_backward|@ops/select_scatter.py:232:_make_select_backward|@ops/select_scatter.py:317:_once_backward|@ops/select_scatter.py:267:backward|@ops/select_scatter.py:309:backward,
-ops/select_scatter.py:38:copy_storage_kernel,auxiliary,none,,
-ops/select_scatter.py:45:stripe_kernel,stage,host,@ops/select_scatter.py:217:select_scatter_backward|@ops/select_scatter.py:232:_make_select_backward|@ops/select_scatter.py:317:_once_backward|@ops/select_scatter.py:267:backward|@ops/select_scatter.py:309:backward,
-ops/select_scatter.py:99:assign_kernel,stage,host,@ops/select_scatter.py:217:select_scatter_backward|@ops/select_scatter.py:232:_make_select_backward|@ops/select_scatter.py:317:_once_backward|@ops/select_scatter.py:267:backward|@ops/select_scatter.py:309:backward,
+ops/select_scatter.py:115:_dense_select_forward,single,unique,ops/select_scatter.py:45:stripe_kernel,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
+ops/select_scatter.py:38:copy_storage_kernel,multiple,unique,ops/select_scatter.py:45:stripe_kernel,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
+ops/select_scatter.py:45:stripe_kernel,derivative,none,,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
+ops/select_scatter.py:99:assign_kernel,multiple,unique,ops/select_scatter.py:45:stripe_kernel,The dense path is a single kernel. A storage copy or logical assignment precedes strided updates.
 ops/sgn.py:31:sgn_real_kernel,discrete,host,@ops/sgn.py:336:sgn_backward|@ops/sgn.py:427:backward,
 ops/sgn.py:60:sgn_complex_kernel,complex,family,ops/sgn.py:136:sgn_backward_kernel|ops/sgn.py:202:_sgn_backward_tile,
 ops/sgn_.py:45:sgn_kernel_,inplace,family,ops/sgn.py:136:sgn_backward_kernel|ops/sgn.py:202:_sgn_backward_tile,
@@ -894,10 +896,10 @@ ops/sinh.py:137:_higher_product_kernel,derivative,none,,
 ops/sinh.py:167:_higher_flat,derivative,none,,
 ops/sinh.py:235:_pointwise_flat,derivative,none,,
 ops/sinh.py:256:sinh_kernel,single,family,ops/sinh.py:127:_sinh_backward_kernel|ops/sinh.py:137:_higher_product_kernel|ops/sinh.py:167:_higher_flat|ops/sinh.py:235:_pointwise_flat,
-ops/slice_scatter.py:181:slice_scatter_kernel,stage,host,@ops/slice_scatter.py:119:slice_scatter_backward|@ops/slice_scatter.py:358:_once_backward|@ops/slice_scatter.py:164:backward|@ops/slice_scatter.py:351:backward,
-ops/slice_scatter.py:249:_copy_storage,auxiliary,none,,
-ops/slice_scatter.py:256:assign_kernel,stage,host,@ops/slice_scatter.py:119:slice_scatter_backward|@ops/slice_scatter.py:358:_once_backward|@ops/slice_scatter.py:164:backward|@ops/slice_scatter.py:351:backward,
-ops/slice_scatter.py:48:stripe_kernel,stage,host,@ops/slice_scatter.py:119:slice_scatter_backward|@ops/slice_scatter.py:358:_once_backward|@ops/slice_scatter.py:164:backward|@ops/slice_scatter.py:351:backward,
+ops/slice_scatter.py:181:slice_scatter_kernel,single,unique,ops/slice_scatter.py:48:stripe_kernel,Invertible strides use one launch. Irregular views copy then update.
+ops/slice_scatter.py:249:_copy_storage,multiple,unique,ops/slice_scatter.py:48:stripe_kernel,Invertible strides use one launch. Irregular views copy then update.
+ops/slice_scatter.py:256:assign_kernel,multiple,unique,ops/slice_scatter.py:48:stripe_kernel,Invertible strides use one launch. Irregular views copy then update.
+ops/slice_scatter.py:48:stripe_kernel,derivative,none,,Invertible strides use one launch. Irregular views copy then update.
 ops/slogdet.py:104:_slogdet_blocked_kernel,factorization,host,@ops/slogdet.py:425:backward,
 ops/slogdet.py:201:_slogdet_complex_kernel,complex,host,@ops/slogdet.py:425:backward,
 ops/slogdet.py:37:_slogdet_register_kernel,factorization,host,@ops/slogdet.py:425:backward,

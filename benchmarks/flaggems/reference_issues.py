@@ -339,6 +339,50 @@ def dot_cancellation():
         torch.testing.assert_close(got.cpu(), want.float(), rtol=1e-6, atol=1e-7)
 
 
+def strided_base_mask():
+    from importlib import import_module
+    import torch
+
+    mod = import_module("flag_gems.ops.as_strided_scatter")
+    x = torch.arange(8, dtype=torch.float64, requires_grad=True)
+    src = torch.arange(3, dtype=torch.float64, requires_grad=True)
+    seed = torch.arange(1, 9, dtype=torch.float64)
+    args = (x, src, (3,), (2,), 1)
+    out = torch.as_strided_scatter(*args)
+    separate = x.clone()
+    separate.as_strided(*args[2:]).copy_(src)
+    torch.testing.assert_close(out, separate)
+    native = torch.autograd.grad(out, (x, src), seed)
+    exact = torch.autograd.grad(separate, (x, src), seed)
+    a, b = x.detach().cuda().requires_grad_(), src.detach().cuda().requires_grad_()
+    y = mod.as_strided_scatter(a, b, *args[2:])
+    torch.testing.assert_close(y.cpu(), out)
+    from compat import explicit_tuples
+
+    backward = explicit_tuples(
+        mod.as_strided_scatter_backward, "as_strided_scatter_backward_kernel"
+    )
+    ref = backward(seed.cuda(), a, b, *args[2:])
+    print(
+        "as_strided_scatter base",
+        ref[0].cpu().tolist(),
+        "native",
+        native[0].tolist(),
+        "clone and copy",
+        exact[0].tolist(),
+    )
+    for i in range(x.numel()):
+        # Independent central difference for a unit perturbation of a linear map.
+        e = torch.zeros_like(x)
+        e[i] = 1
+        delta = torch.as_strided_scatter(x + e, *args[1:]) - torch.as_strided_scatter(
+            x - e, *args[1:]
+        )
+        torch.testing.assert_close((delta @ seed) / 2, exact[0][i])
+    for ds in (ref[1].cpu(), native[1]):
+        torch.testing.assert_close(ds, exact[1])
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -359,3 +403,4 @@ if __name__ == "__main__":
     tiny_instance()
     centered_batch_statistics()
     dot_cancellation()
+    strided_base_mask()

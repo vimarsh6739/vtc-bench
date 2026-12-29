@@ -53,31 +53,13 @@ OPS = (
 
 
 def frozen_mul_backward():
-    """Pass the original constant tuples to Triton as explicit constexpr.
+    from flag_gems.ops.mul import mul_backward
 
-    The frozen helpers read shape.value and strides.value. A plain tuple
-    no longer has .value on the pinned Triton. Keep the original JIT
-    kernels and launch them with these host metadata values wrapped.
-    """
-    import triton.language as tl
-    from types import FunctionType
-    from flag_gems.ops.mul import _mul_backward_kernel, mul_backward
-
-    class ExplicitTuples:
-        def __getitem__(self, grid):
-            def launch(*args, **kwargs):
-                kwargs = {
-                    k: tl.constexpr(v) if isinstance(v, tuple) else v
-                    for k, v in kwargs.items()
-                }
-                return _mul_backward_kernel.jit_function[grid](*args, **kwargs)
-
-            return launch
-
-    env = dict(mul_backward.__globals__, _mul_backward_kernel=ExplicitTuples())
-    return FunctionType(
-        mul_backward.__code__, env, mul_backward.__name__, mul_backward.__defaults__
-    )
+    if __package__:
+        from .compat import explicit_tuples
+    else:
+        from compat import explicit_tuples
+    return explicit_tuples(mul_backward, "_mul_backward_kernel")
 
 
 def make(op, config, rand, generated):

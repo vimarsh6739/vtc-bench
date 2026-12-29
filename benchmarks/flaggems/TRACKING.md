@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 328 FP32, 7 FP16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 271 one-to-one backward comparisons
-are the primary group. 65 comparisons include more than one backward
+The current checkpoint contains 342 FP32, 7 FP16, 1 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 278 one-to-one backward comparisons
+are the primary group. 73 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 332 distinct differentiated
+Counting shared primals once, the cases exercise 345 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,146 definitions
-in 370 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,148 definitions
+in 371 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 332 | Actual differentiated source exercised against FP64 |
-| comparator | 213 | Handwritten side of a validated comparison |
+| validated | 345 | Actual differentiated source exercised against FP64 |
+| comparator | 220 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 170 | Review queue of potential additional pairs |
-| separate | 22,536 | Other roles or blockers documented per definition |
+| candidate | 165 | Review queue of potential additional pairs |
+| separate | 22,521 | Other roles or blockers documented per definition |
 
-The provisional worklist of 514 includes 332 validated definitions and
+The provisional worklist of 522 includes 345 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-170 leads, 58 look like direct pairs, 77 need launch accounting, 35
+165 leads, 55 look like direct pairs, 75 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1320,4 +1320,50 @@ python run-benchmark.py flaggems --op cudnn_bn_eval_double --op cudnn_bn_train_d
 python run-benchmark.py flaggems --op diag_embed --op diag_embed_view --op diagonal_copy --op diagonal_scatter --op diagflat_tile --op batch_stats --replays 7
 python run-benchmark.py flaggems --op batch_elemt --op batch_stats_multi --op reshape_as --op to_copy --op diagflat_scatter --op diagflat_fill --dtype fp16 --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{batch_norm_stats,batch_norm_elemt,batch_norm_backward_reduce,batch_norm_backward_elemt,diag,diag_embed,diag_embed_backward,diagonal_copy,diagonal_scatter_backward,diagflat,reshape_as,to_copy}.py)
+```
+
+## Indexed assignment and unpooling
+
+* `select_scatter` and `slice_scatter` have single-primal dense cases.
+  On strided or expanded inputs, reverse each of the actual copy and
+  assignment launches in order. Use the original storage offset when
+  binding the private shadow and independent logical positions for
+  expanded tensors. Full backward accounting includes view gradients.
+  The irregular slice base uses size (2, 3, N) and strides (3, 2, 8).
+* The 2D and 3D unpooling pullbacks use the saved index tensor, a zero
+  point and the forward tuner's selected launch. The two 3D cases have
+  different manual gathers. Indices come from disjoint pooling windows.
+  A conflicting-index forward has no deterministic output to compare.
+* `as_strided_scatter` compares **source activity only**. With a base
+  of eight entries, a length-three write at stride two and offset one
+  and seed [1, 2, 3, 4, 5, 6, 7, 8], native PyTorch and the frozen
+  backward both give base gradient [0, 2, 0, 4, 0, 6, 0, 0]. The
+  clone-and-assign definition, finite differences and generated VJP
+  instead keep [1, 0, 3, 0, 5, 0, 7, 8]. The source gradients agree.
+  The full-coverage case differentiates a plain copy. Partial writes
+  replay the passive owner kernel without keeping its storage-sized
+  result. Their metadata allocation requires eager GPU timing. The
+  fork tests check both gradients against differentiable assignment.
+* The strided backward helpers in `as_strided_scatter` and `put` access
+  tuple metadata with `.value`. A raw tuple on the pinned Triton raises
+  AttributeError. Pass those arguments as explicit constexpr on the
+  fork. For the frozen comparator this host wrapping is needed only for
+  as_strided_scatter, using the same adapter as mul in compat.py.
+* `put_source` differentiates the scatter only. `put` and `put_complex`
+  include the initial copy. Use unique indices in overwrite mode. Use
+  repeated indices with atomic accumulation in `put_add`. `put_bfloat`
+  includes both copies, the FP32 scatter, the narrowing kernel and
+  autograd of the existing promotion casts. Test negative indexing and
+  non-contiguous seeds and verify no seed or input is modified.
+* With `--quick`, the select and slice suites passed 200 tests with
+  one skip, unpooling 80 with seven skips and strided scatter all 24.
+  Put passed 215, excluding 24 out-of-range device trap subprocesses.
+  Both FP32 shapes and supported FP16 tail cases passed, as did the BF16
+  staged variant at both sizes. A six-case timing check also passed.
+
+```bash
+python benchmarks/flaggems/reference_issues.py
+python run-benchmark.py flaggems --op put_source --op put_add --op put_complex --op select_scatter --op slice_scatter --config dense --check-only
+python run-benchmark.py flaggems --op as_strided_scatter --op put --op put_bfloat --op max_unpool3d --op select_storage --op slice_storage --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{select_scatter,select_scatter_backward,slice_scatter,slice_scatter_backward,max_unpool2d,max_unpool3d,as_strided_scatter,put}.py -k 'not index_out_of_range')
 ```

@@ -33,6 +33,7 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "put_complex",
     "diagflat_complex",
     "instance_eval",
     "std_mean_full",
@@ -67,7 +68,14 @@ def select_dtypes(ops, requested):
     available = {}
     skipped = {}
     for op in ops:
-        if op in FP64_ONLY:
+        if op == "put_bfloat":
+            if requested not in (None, "bf16"):
+                skipped[op] = "BF16 uses a separate accumulator and cast kernel"
+            else:
+                available[op] = "bf16"
+        elif requested == "bf16" and op == "put_add":
+            skipped[op] = "Use put_bfloat for staged BF16 accumulation"
+        elif op in FP64_ONLY:
             if requested not in (None, "fp64"):
                 skipped[op] = "This kernel dispatch requires FP64"
             else:

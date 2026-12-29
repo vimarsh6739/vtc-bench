@@ -996,10 +996,10 @@ ops/as_strided_copy.py:42:_as_strided_copy_1d_kernel,generic,entry,forward,unpai
 ops/as_strided_copy.py:58:_as_strided_copy_2d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/as_strided_copy.py:82:_as_strided_copy_3d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/as_strided_scatter.py:29:_logical_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/as_strided_scatter.py:219:_copy_storage_kernel,generic,entry,forward,auxiliary,separate,none,,,Ownership and overlap checks precede the write.
-ops/as_strided_scatter.py:226:_as_strided_owner_kernel,generic,entry,forward,auxiliary,separate,none,,,Ownership and overlap checks precede the write.
-ops/as_strided_scatter.py:254:_as_strided_scatter_kernel,generic,entry,forward,multiple,candidate,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,,Ownership and overlap checks precede the write.
+ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,generic,entry,backward,derivative,comparator,none,,as_strided_full|as_strided_scatter,
+ops/as_strided_scatter.py:219:_copy_storage_kernel,generic,entry,forward,single,validated,observed,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,as_strided_full,
+ops/as_strided_scatter.py:226:_as_strided_owner_kernel,generic,entry,forward,auxiliary,separate,none,,,Only source activity matches the defining operation in the frozen backward.
+ops/as_strided_scatter.py:254:_as_strided_scatter_kernel,generic,entry,forward,multiple,validated,observed,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,as_strided_scatter,
 ops/asin.py:29:_logical_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/asin.py:40:asin_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/asin.py:127:asin_kernel,generic,pointwise,forward,single,blocked,unique,ops/asin.py:40:asin_backward_kernel,,no reverse derivative for external function __nv_asinf
@@ -1481,8 +1481,8 @@ ops/deg2rad_backward.py:50:_deg2rad_backward_kernel,generic,entry,backward,deriv
 ops/dequantize.py:26:dequantize_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/detach_copy.py:29:_detach_copy_flat,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/detach_copy.py:38:_detach_copy_strided,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/diag.py:28:diag_1d_to_2d_kernel,generic,entry,forward,unpaired,validated,observed,ops/diag.py:49:diag_2d_to_1d_kernel,diag_matrix|diag_vector,
-ops/diag.py:49:diag_2d_to_1d_kernel,generic,entry,forward,unpaired,validated,observed,ops/diag.py:28:diag_1d_to_2d_kernel,diag_matrix|diag_vector,
+ops/diag.py:28:diag_1d_to_2d_kernel,generic,entry,forward,single,validated,observed,ops/diag.py:49:diag_2d_to_1d_kernel,diag_matrix|diag_vector,
+ops/diag.py:49:diag_2d_to_1d_kernel,generic,entry,forward,single,validated,observed,ops/diag.py:28:diag_1d_to_2d_kernel,diag_matrix|diag_vector,
 ops/diag_embed.py:31:copy_func,generic,pointwise,forward,stage,validated,observed,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,diag_embed_view,
 ops/diag_embed.py:36:_diag_embed_dense,generic,entry,forward,single,validated,observed,ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,diag_embed,
 ops/diag_embed_backward.py:54:_diag_embed_backward_kernel,generic,entry,backward,derivative,comparator,none,,diag_embed|diag_embed_view,
@@ -2475,11 +2475,11 @@ ops/max_pool2d_with_indices.py:67:max_pool2d_forward_kernel,generic,entry,forwar
 ops/max_pool2d_with_indices.py:157:max_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/max_pool3d_with_indices.py:77:max_pool3d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/max_pool3d_with_indices_backward.py:82:max_pool3d_with_indices_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
 ops/max_pool3d_with_indices_backward.py:82:max_pool3d_with_indices_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/max_unpool2d.py:34:max_unpool2d_kernel,generic,entry,forward,single,candidate,unique,ops/max_unpool2d.py:192:max_unpool2d_backward_kernel,,Unique indices are required for a race-free primal scatter.
-ops/max_unpool2d.py:192:max_unpool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/max_unpool3d.py:24:max_unpool3d_kernel,generic,entry,forward,single,candidate,family,ops/max_unpool3d.py:214:max_unpool3d_backward_staged_kernel|ops/max_unpool3d.py:252:max_unpool3d_backward_kernel,,Duplicate indices can overwrite one destination.
-ops/max_unpool3d.py:214:max_unpool3d_backward_staged_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/max_unpool3d.py:252:max_unpool3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/max_unpool2d.py:34:max_unpool2d_kernel,generic,entry,forward,single,validated,observed,ops/max_unpool2d.py:192:max_unpool2d_backward_kernel,max_unpool2d,
+ops/max_unpool2d.py:192:max_unpool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,max_unpool2d,
+ops/max_unpool3d.py:24:max_unpool3d_kernel,generic,entry,forward,single,validated,observed,ops/max_unpool3d.py:214:max_unpool3d_backward_staged_kernel|ops/max_unpool3d.py:252:max_unpool3d_backward_kernel,max_unpool3d|max_unpool3d_staged,
+ops/max_unpool3d.py:214:max_unpool3d_backward_staged_kernel,generic,entry,backward,derivative,comparator,none,,max_unpool3d_staged,
+ops/max_unpool3d.py:252:max_unpool3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,max_unpool3d,
 ops/maximum.py:29:_maximum_values,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/maximum.py:38:maximum_kernel,generic,pointwise,forward,selection,candidate,family,ops/maximum.py:75:maximum_backward_kernel|ops/maximum.py:83:maximum_backward_self_kernel|ops/maximum.py:89:maximum_backward_other_kernel|ops/maximum.py:104:_maximum_backward_flat_kernel,,"Check ties, saved indices and exact subgradient semantics"
 ops/maximum.py:44:maximum_kernel_tensor_scalar,generic,pointwise,forward,selection,candidate,family,ops/maximum.py:75:maximum_backward_kernel|ops/maximum.py:83:maximum_backward_self_kernel|ops/maximum.py:89:maximum_backward_other_kernel|ops/maximum.py:104:_maximum_backward_flat_kernel,,"Check ties, saved indices and exact subgradient semantics"
@@ -2874,10 +2874,10 @@ ops/prod.py:679:prod_dim_kernel_non_inner,generic,entry,forward,single,validated
 ops/prod.py:723:prod_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/prod.py:321:_product_gradient,prod_inner,
 ops/prod.py:763:prod_kernel,generic,entry,forward,single,validated,observed,ops/prod.py:321:_product_gradient,prod_rows,
 ops/put.py:97:_trap_if,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/put.py:128:put_scatter_kernel,generic,entry,forward,single,candidate,unique,ops/put.py:446:put_backward_kernel,,"Check launch, activities and independent math"
-ops/put.py:212:put_flat_copy_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/put.py:223:put_narrow_cast_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/put.py:446:put_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/put.py:128:put_scatter_kernel,generic,entry,forward,single,validated,observed,ops/put.py:446:put_backward_kernel,put|put_add|put_bfloat|put_complex|put_source,
+ops/put.py:212:put_flat_copy_kernel,generic,entry,forward,multiple,validated,observed,ops/put.py:446:put_backward_kernel,put|put_add|put_bfloat|put_complex,
+ops/put.py:223:put_narrow_cast_kernel,generic,entry,forward,multiple,validated,observed,ops/put.py:446:put_backward_kernel,put_bfloat,
+ops/put.py:446:put_backward_kernel,generic,entry,backward,derivative,comparator,none,,put|put_add|put_bfloat|put_complex|put_source,
 ops/put_.py:62:put_stage_widen_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/put_.py:149:put_stage_narrow_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/put_.py:248:_trap_if,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3106,10 +3106,10 @@ ops/select_backward.py:27:_select_backward_kernel,generic,entry,backward,derivat
 ops/select_copy.py:31:_select_copy_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/select_copy.py:52:_select_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/select_scatter.py:29:offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/select_scatter.py:38:copy_storage_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/select_scatter.py:45:stripe_kernel,generic,entry,forward,stage,separate,host,@ops/select_scatter.py:217:select_scatter_backward|@ops/select_scatter.py:232:_make_select_backward|@ops/select_scatter.py:317:_once_backward|@ops/select_scatter.py:267:backward|@ops/select_scatter.py:309:backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/select_scatter.py:99:assign_kernel,generic,entry,forward,stage,separate,host,@ops/select_scatter.py:217:select_scatter_backward|@ops/select_scatter.py:232:_make_select_backward|@ops/select_scatter.py:317:_once_backward|@ops/select_scatter.py:267:backward|@ops/select_scatter.py:309:backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/select_scatter.py:115:_dense_select_forward,generic,entry,forward,multiple,candidate,host,@ops/select_scatter.py:217:select_scatter_backward|@ops/select_scatter.py:232:_make_select_backward|@ops/select_scatter.py:317:_once_backward|@ops/select_scatter.py:267:backward|@ops/select_scatter.py:309:backward,,Account for the complete launch chain
+ops/select_scatter.py:38:copy_storage_kernel,generic,entry,forward,multiple,validated,observed,ops/select_scatter.py:45:stripe_kernel,select_storage,
+ops/select_scatter.py:45:stripe_kernel,generic,entry,backward,derivative,comparator,none,,select_expand|select_scatter|select_storage,
+ops/select_scatter.py:99:assign_kernel,generic,entry,forward,multiple,validated,observed,ops/select_scatter.py:45:stripe_kernel,select_expand|select_storage,
+ops/select_scatter.py:115:_dense_select_forward,generic,entry,forward,single,validated,observed,ops/select_scatter.py:45:stripe_kernel,select_scatter,
 ops/selection_radix.py:20:_rank_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/selection_radix.py:44:_write,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/selection_radix.py:58:_hist,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3173,10 +3173,10 @@ ops/slice_copy.py:64:slice_copy_kernel,generic,entry,forward,unpaired,separate,n
 ops/slice_copy.py:108:slice_copy_kernel_inner1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/slice_copy.py:146:slice_copy_kernel_step1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/slice_scatter.py:39:offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/slice_scatter.py:48:stripe_kernel,generic,entry,forward,stage,separate,host,@ops/slice_scatter.py:119:slice_scatter_backward|@ops/slice_scatter.py:358:_once_backward|@ops/slice_scatter.py:164:backward|@ops/slice_scatter.py:351:backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/slice_scatter.py:181:slice_scatter_kernel,generic,entry,forward,stage,separate,host,@ops/slice_scatter.py:119:slice_scatter_backward|@ops/slice_scatter.py:358:_once_backward|@ops/slice_scatter.py:164:backward|@ops/slice_scatter.py:351:backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/slice_scatter.py:249:_copy_storage,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/slice_scatter.py:256:assign_kernel,generic,entry,forward,stage,separate,host,@ops/slice_scatter.py:119:slice_scatter_backward|@ops/slice_scatter.py:358:_once_backward|@ops/slice_scatter.py:164:backward|@ops/slice_scatter.py:351:backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/slice_scatter.py:48:stripe_kernel,generic,entry,backward,derivative,comparator,none,,slice_scatter|slice_storage,
+ops/slice_scatter.py:181:slice_scatter_kernel,generic,entry,forward,single,validated,observed,ops/slice_scatter.py:48:stripe_kernel,slice_scatter,
+ops/slice_scatter.py:249:_copy_storage,generic,entry,forward,multiple,validated,observed,ops/slice_scatter.py:48:stripe_kernel,slice_storage,
+ops/slice_scatter.py:256:assign_kernel,generic,entry,forward,multiple,validated,observed,ops/slice_scatter.py:48:stripe_kernel,slice_storage,
 ops/slogdet.py:37:_slogdet_register_kernel,generic,entry,forward,factorization,separate,host,@ops/slogdet.py:425:backward,,Implicit derivative through a solver or factorization
 ops/slogdet.py:104:_slogdet_blocked_kernel,generic,entry,forward,factorization,separate,host,@ops/slogdet.py:425:backward,,Implicit derivative through a solver or factorization
 ops/slogdet.py:201:_slogdet_complex_kernel,generic,entry,forward,complex,separate,host,@ops/slogdet.py:425:backward,,Complex or conjugate gradient contract
