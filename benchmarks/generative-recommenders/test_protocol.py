@@ -1,12 +1,14 @@
 """CPU checks for the protocol and the frozen inventory."""
 
 import ast
+import json
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from benchmark import NAME, ROOT, git, pair, select
+from benchmark import NAME, ROOT, git, package_build, pair, select
 from registry import OPS
 from compat import PORTS, ReferencePorts, prepare
 
@@ -16,6 +18,26 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(select(["jagged-reverse"], []), [("jagged-reverse", "default")])
         self.assertEqual(len(select(["all"], [])), len(OPS))
         self.assertRaises(ValueError, select, ["jagged-reverse"], ["unknown"])
+
+    def test_build_id(self):
+        with patch("benchmark.distribution") as dist:
+            direct = dist.return_value.read_text
+            direct.return_value = None
+            self.assertEqual(package_build("vtc"), {})
+            direct.return_value = json.dumps(
+                {
+                    "url": "https://example.invalid/private.whl?token=hidden",
+                    "archive_info": {"hashes": {"sha256": "digest"}},
+                }
+            )
+            self.assertEqual(package_build("triton"), {"sha256": "digest"})
+            direct.return_value = json.dumps(
+                {"url": "file:///editable%20path", "dir_info": {"editable": True}}
+            )
+            with patch("benchmark.Path.exists", return_value=True), patch("benchmark.git") as repo:
+                repo.side_effect = ["123abc", " M file"]
+                self.assertEqual(package_build("vtc"), {"editable": True, "commit": "123abc", "dirty": True})
+                self.assertEqual(repo.call_args.args[0], Path("/editable path"))
 
     def test_scope(self):
         for name, spec in OPS.items():

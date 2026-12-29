@@ -109,6 +109,10 @@ The primary run used Python 3.13.13, CUDA 12.9, PyTorch
 Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
 JSON includes package versions, GPU UUID, driver, Python, revision IDs,
 dirty flags, input and seed fingerprints, error norms and launch metadata.
+It also records the benchmark's two gitlinks, the effective PTX assembler
+version and SHA-256 and, when available, the direct-install wheel hashes
+or editable Git revisions of Triton, VTC and Enzyme. The dirty flag
+includes a submodule that has moved away from the recorded pin.
 Each warmed Triton launch records the grid, constexpr arguments (including
 selected tiles), warps, CTAs, stages, register count, spills, shared and
 global scratch bytes and cubin hash. See `comparisons[].vtc_over_handwritten`

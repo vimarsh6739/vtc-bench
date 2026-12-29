@@ -2,7 +2,8 @@
 
 import argparse
 from datetime import datetime, timezone
-from importlib.metadata import version
+import hashlib
+from importlib.metadata import distribution, version
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import unquote, urlsplit
 
 from compat import NEEDS, ReferencePorts
 from registry import OPS
@@ -36,6 +38,33 @@ def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
 
+def package_build(name):
+    """Identify local development installs and wheels without exposing private URLs."""
+    source = json.loads(distribution(name).read_text("direct_url.json") or "{}")
+    result = {}
+    archive = source.get("archive_info", {}).get("hashes", {}).get("sha256")
+    if archive:
+        result["sha256"] = archive
+    vcs = source.get("vcs_info", {})
+    if "commit_id" in vcs:
+        result["commit"] = vcs["commit_id"]
+    if source.get("dir_info", {}).get("editable"):
+        result["editable"] = True
+        uri = urlsplit(source["url"])
+        path = Path(unquote(uri.path))
+        if uri.scheme == "file" and (path / ".git").exists():
+            result["commit"] = git(path, "rev-parse", "HEAD")
+            result["dirty"] = bool(git(path, "--no-optional-locks", "status", "--porcelain"))
+    return result
+
+
+def assembler(ptxas):
+    # Triton can use a bundled assembler or an override. Record the binary
+    # that this process resolved, independently of the requested path.
+    with Path(ptxas.path).open("rb") as binary:
+        return dict(version=ptxas.version, sha256=hashlib.file_digest(binary, "sha256").hexdigest())
+
+
 def worker(arm, request, result):
     checkout = ROOT / f"{NAME}-{arm}"
     if not (checkout / ".git").exists():
@@ -51,6 +80,7 @@ def worker(arm, request, result):
     sys.path.insert(0, str(checkout))
     import generative_recommenders
     import torch
+    import triton
     from measurement import evaluate
 
     if Path(generative_recommenders.__file__).resolve().parent.parent != checkout.resolve():
@@ -63,6 +93,8 @@ def worker(arm, request, result):
             name: version(name)
             for name in ("torch", "triton", "vtc", "enzyme-ad", "numpy", "gin-config", "einops")
         },
+        builds={name: package_build(name) for name in ("triton", "vtc", "enzyme-ad")},
+        ptxas=assembler(triton.knobs.nvidia.ptxas),
         python=platform.python_version(),
         torch_commit=torch.version.git_version,
         driver=subprocess.check_output(
@@ -215,8 +247,20 @@ def main():
         schema=1,
         timestamp=datetime.now(timezone.utc).isoformat(),
         benchmark_commit=git(ROOT, "rev-parse", "HEAD"),
+        submodule_pins={arm: git(ROOT, "rev-parse", f"HEAD:{NAME}-{arm}") for arm in ("ref", "vtc")},
         benchmark_dirty=bool(
-            git(ROOT, "status", "--porcelain", "--", f"benchmarks/{NAME}", "run-benchmark.py")
+            git(
+                ROOT,
+                "status",
+                "--porcelain",
+                "--",
+                f"benchmarks/{NAME}",
+                "run-benchmark.py",
+                ".gitmodules",
+                "requirements.txt",
+                f"{NAME}-ref",
+                f"{NAME}-vtc",
+            )
         ),
         request=request,
         comparisons=rows,
