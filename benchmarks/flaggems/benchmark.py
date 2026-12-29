@@ -32,6 +32,7 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "instance_eval",
     "std_mean_full",
     *(k for k in OPS if k.startswith("std_mean_") and k.endswith("_complex")),
     "hadamard_1d",

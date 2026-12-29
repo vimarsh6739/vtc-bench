@@ -42,6 +42,9 @@ def autograd_case(inputs, active, forward, oracle, **kwargs):
         return forward(*args)
 
     def backward(xs, ys, dy):
-        return torch.autograd.grad(ys, [xs[i] for i in indices], dy, retain_graph=True)
+        outputs = tuple(ys[i] for i in kwargs.get("differentiable", (0,)))
+        return torch.autograd.grad(
+            outputs, [xs[i] for i in indices], dy, retain_graph=True
+        )
 
     return Case(inputs, active, primal, oracle, backward, **kwargs)

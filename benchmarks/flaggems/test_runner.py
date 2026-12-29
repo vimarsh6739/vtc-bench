@@ -223,3 +223,18 @@ def test_scale_must_match_when_comparing_scaled_cotangents():
     arm = dict.fromkeys(keys.split(), "same")
     with pytest.raises(RuntimeError, match="cotangent_scale"):
         compare(dict(arm, cotangent_scale=1), dict(arm, cotangent_scale=32))
+
+
+def test_autograd_excludes_passive_statistics():
+    from .contracts import autograd_case
+    import torch
+
+    x = torch.tensor([1.0, 2.0])
+
+    def forward(x):
+        return x.square(), x.detach().mean()
+
+    case = autograd_case({"x": x}, ("x",), forward, forward)
+    ys = case.forward(x)
+    (dx,) = case.backward((x,), ys, (torch.tensor([-1.0, 2.0]),))
+    torch.testing.assert_close(dx, torch.tensor([-2.0, 8.0]))

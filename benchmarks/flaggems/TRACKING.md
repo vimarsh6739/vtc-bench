@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 272 FP32 and 7 FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 230 one-to-one backward comparisons
-are the primary group. 47 comparisons include more than one backward
+The current checkpoint contains 294 FP32 and 7 FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 245 one-to-one backward comparisons
+are the primary group. 54 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 288 distinct differentiated
+Counting shared primals once, the cases exercise 299 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 288 | Actual differentiated source exercised against FP64 |
-| comparator | 179 | Handwritten side of a validated comparison |
+| validated | 299 | Actual differentiated source exercised against FP64 |
+| comparator | 190 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 193 | Review queue of potential additional pairs |
-| separate | 22,591 | Other roles or blockers documented per definition |
+| candidate | 182 | Review queue of potential additional pairs |
+| separate | 22,580 | Other roles or blockers documented per definition |
 
-The provisional worklist of 493 includes 288 validated definitions and
+The provisional worklist of 493 includes 299 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-193 leads, 62 look like direct pairs, 96 need launch accounting, 35
+182 leads, 62 look like direct pairs, 85 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1163,4 +1163,55 @@ python benchmarks/flaggems/welford_probe.py
 python benchmarks/flaggems/reference_issues.py
 python run-benchmark.py flaggems --op var_mean_full --op std_full --op std_mean_non_inner_complex --op std_mean_full_half --config dense --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{var,var_mean,var_mean_backward,std,std_backward,std_mean,std_mean_correction}.py)
+```
+
+### Layer, residual, group and instance normalization
+
+The three layer kernels, two fused residual kernels, two group kernels
+and four instance kernels have 22 checked configurations. All passed both
+FP32 shapes. Tests exercise passive, missing, input-only and joint affine
+parameters where supported. Compare the single generated launch with
+either a small backward or the full manual sequence. In particular the
+large group cases have four manual stages. Residual addition in the
+manual path returns the seed directly.
+
+* Preserve the original forward choices, including the selected tiles.
+  Specialize loop extents where needed for bounded AD scratch. Reuse
+  actual mean and inverse standard deviation when available and the
+  specialization matches. On a wider accumulation path, generate combined
+  reverse and write any passive outputs into fresh scratch. The VJP of
+  additive bias and residual arguments is independent of their original
+  value. Use zeros at replay when the forward did not retain them.
+  Never differentiate or replay the instance running-state update.
+* Generic group normalization originally masks channels against the
+  whole tensor, so padded lanes can read the next group. On arange(30)
+  viewed as (1, 6, 5), two groups give means [12.667, 22] in the snapshot
+  and [7, 22] in FP64. Maximum output error is 1.445. The fork also
+  bounds the lane within the group. Both sides use power-of-two group
+  widths for comparisons. The regression includes six and eight channels.
+* The independent rsqrt probe isolates the missing external
+  `__nv_rsqrtf` rule. The native Triton rsqrt and reciprocal of sqrt
+  pass. The group primal uses the native operation. Consider lowering
+  the external call before AD where the numerical contract allows.
+* **The instance_eval comparator is the frozen fixed-statistics batch
+  VJP.** The original instance backward always applies training terms.
+  For seed 802, (2, 3, 11) in evaluation, dX relative L2 is 0.5912.
+  Parameter gradients agree. The library's fixed-statistics batch kernel
+  computes the same evaluation map and has dX relative error 3.59e-8.
+  The evaluated forward and VTC primal are the instance kernel on both
+  sides. The reproducer checks the error and the alternative independently.
+* A separate random two-element training test failed once in the legacy
+  backward. A fixed input reproduces an absolute dX error of 0.000387
+  against FP64 at the upstream 0.0002 absolute tolerance. Keep this
+  cancellation case separate from the evaluation issue. The frozen
+  quick suite passed 9 on a new random draw. The fork rerun including
+  TE passed 29 with 6 skips. The layer, group and fused residual suites
+  passed 179, 106 and 53 respectively, with 361 layer skips.
+
+```bash
+python benchmarks/flaggems/reference_issues.py
+python benchmarks/flaggems/rsqrt_probe.py libdevice
+python benchmarks/flaggems/rsqrt_probe.py triton
+python run-benchmark.py flaggems --op layer_loop --op group_norm_large --op post_layer_norm --op instance_eval --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{layer_norm_backward,group_norm,post_layer_norm_residual,instance_norm}.py)
 ```

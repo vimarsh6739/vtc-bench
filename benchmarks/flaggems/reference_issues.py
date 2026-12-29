@@ -178,6 +178,109 @@ def std_mean_quantization():
         )
 
 
+def padded_group():
+    import torch
+    from flag_gems.ops.groupnorm import group_norm
+
+    for channels in (6, 8):
+        x = torch.arange(channels * 5, device="cuda", dtype=torch.float32).view(
+            1, channels, 5
+        )
+        y, m, _ = group_norm(x, None, None, 1, channels, 5, 2, 1e-5)
+        ref, mu, _ = torch.native_group_norm(
+            x.cpu().double(), None, None, 1, channels, 5, 2, 1e-5
+        )
+        print(
+            "Channels",
+            channels,
+            "frozen mean",
+            m.tolist(),
+            "FP64",
+            mu.tolist(),
+            "output max error",
+            (y.cpu() - ref).abs().max().item(),
+        )
+        assert torch.allclose(m.cpu(), mu.float()) == (channels == 8)
+
+
+def tiny_instance():
+    import torch
+    from flag_gems.fused.instance_norm import instance_norm
+
+    x = torch.tensor(
+        [
+            -0.42379650473594666,
+            -0.4080934524536133,
+            2.041978120803833,
+            0.14847253262996674,
+        ],
+        dtype=torch.float32,
+    ).view(2, 1, 2, 1)
+    weight = torch.tensor([-1.0901578664779663], dtype=x.dtype)
+    bias = torch.tensor([-1.2264976501464844], dtype=x.dtype)
+    g = torch.tensor(
+        [
+            0.07044950872659683,
+            -1.748374581336975,
+            0.38813549280166626,
+            1.4463247060775757,
+        ],
+        dtype=x.dtype,
+    ).view_as(x)
+    a = x.double().requires_grad_()
+    r = torch.nn.functional.instance_norm(
+        a, None, None, weight.double(), bias.double(), True, 0.1, 1e-5
+    )
+    (ref,) = torch.autograd.grad(r, a, g.double())
+    b = x.cuda().requires_grad_()
+    y = instance_norm(b, weight.cuda(), bias.cuda())
+    (dx,) = torch.autograd.grad(y, b, g.cuda())
+    err = (dx.cpu().double() - ref).abs()
+    print("Two-element instance dX max error", err.max().item(), flush=True)
+    assert not torch.allclose(dx.cpu().double(), ref, rtol=1.3e-6, atol=2e-4)
+
+
+def eval_instance():
+    import torch
+    from flag_gems.fused.instance_norm import instance_norm
+    from flag_gems.ops.batch_norm import native_batch_norm_backward
+
+    torch.manual_seed(802)
+    x = torch.randn(2, 3, 11, dtype=torch.float32)
+    w, b, rm, rv = (torch.randn(3) for i in range(4))
+    rv = rv.abs() + 0.5
+    r = [a.double().requires_grad_() for a in (x, w, b)]
+    target = torch.nn.functional.instance_norm(
+        r[0], rm.double(), rv.double(), r[1], r[2], False, 0.1, 1e-4
+    )
+    vals = [a.cuda().requires_grad_() for a in (x, w, b)]
+    y = instance_norm(*vals, rm.cuda(), rv.cuda(), False, 0.1, 1e-4)
+    g = torch.randn_like(x)
+    expect = torch.autograd.grad(target, r, g.double())
+    got = torch.autograd.grad(y, vals, g.cuda())
+    fixed = native_batch_norm_backward(
+        g.cuda(),
+        vals[0],
+        vals[1],
+        rm.cuda(),
+        rv.cuda(),
+        train=False,
+        eps=1e-4,
+        output_mask=(True, True, True),
+    )
+    torch.testing.assert_close(y.cpu(), target.float(), rtol=1e-5, atol=1e-6)
+    for name, actual in (("instance", got), ("fixed-statistics batch", fixed)):
+        norms = [
+            float((v.cpu().double() - z).norm() / z.norm())
+            for v, z in zip(actual, expect)
+        ]
+        print(name, "relative L2", norms, flush=True)
+        if name == "instance":
+            assert norms[0] > 1e-2 and max(norms[1:]) < 3e-6
+        else:
+            assert max(norms) < 3e-6
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -193,3 +296,6 @@ if __name__ == "__main__":
     margin_at_zero(flag_gems)
     product_rounding()
     std_mean_quantization()
+    padded_group()
+    eval_instance()
+    tiny_instance()

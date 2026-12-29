@@ -73,6 +73,18 @@ def verify_dispatch(entry, row):
         if forward[: len(prep)] != prep:
             raise RuntimeError(f"Missing saved mask and count preparation {forward}")
         forward = forward[len(prep) :]
+    if not generated and row["op"] in (
+        "instance_multiline_affine",
+        "instance_row_affine",
+        "instance_loop_affine",
+        "group_norm_large",
+        "native_group_norm_large",
+        "layer_row_large",
+        "post_layer_norm_loop_all",
+    ):
+        expected = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
+        if derivatives != expected:
+            raise RuntimeError(f"Wrong normalization stages {derivatives}")
     if not generated and row["op"].startswith("linear"):
         expected = [
             "mm_kernel_general",

@@ -274,13 +274,13 @@ fused/gelu_and_mul.py:42:gelu_none_and_mul_grad_kernel,generic,pointwise,backwar
 fused/gelu_and_mul.py:67:gelu_tanh_and_mul_kernel,generic,pointwise,forward,single,validated,observed,fused/gelu_and_mul.py:84:gelu_tanh_and_mul_grad_kernel,gelu_tanh_mul,
 fused/gelu_and_mul.py:84:gelu_tanh_and_mul_grad_kernel,generic,pointwise,backward,derivative,comparator,none,,gelu_tanh_mul,
 fused/instance_norm.py:33:prev_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-fused/instance_norm.py:44:instance_norm_persistent_kernel,generic,entry,forward,multiple,candidate,family,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,,Differentiate the normalization output. Statistics updates also mutate running buffers.
-fused/instance_norm.py:94:instance_norm_persistent_kernel_multiline,generic,entry,forward,multiple,candidate,family,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,,Differentiate the normalization output. Statistics updates also mutate running buffers.
-fused/instance_norm.py:148:instance_norm_loop_kernel,generic,entry,forward,multiple,candidate,family,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,,Differentiate the normalization output. Statistics updates also mutate running buffers.
-fused/instance_norm.py:240:instance_norm_use_running_stats_kernel,generic,entry,forward,multiple,candidate,family,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,,Differentiate the normalization output. Statistics updates also mutate running buffers.
+fused/instance_norm.py:44:instance_norm_persistent_kernel,generic,entry,forward,multiple,validated,observed,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,instance_row|instance_row_affine,
+fused/instance_norm.py:94:instance_norm_persistent_kernel_multiline,generic,entry,forward,multiple,validated,observed,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,instance_multiline|instance_multiline_affine,
+fused/instance_norm.py:148:instance_norm_loop_kernel,generic,entry,forward,multiple,validated,observed,fused/instance_norm.py:337:instance_norm_backward_kernel|fused/instance_norm.py:404:weight_bias_backward_kernel,instance_loop|instance_loop_affine,
+fused/instance_norm.py:240:instance_norm_use_running_stats_kernel,generic,entry,forward,multiple,validated,observed,ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel,instance_eval,
 fused/instance_norm.py:284:update_running_stats_kernel,generic,entry,forward,auxiliary,separate,none,,,Differentiate the normalization output. Statistics updates also mutate running buffers.
-fused/instance_norm.py:337:instance_norm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-fused/instance_norm.py:404:weight_bias_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+fused/instance_norm.py:337:instance_norm_backward_kernel,generic,entry,backward,derivative,comparator,none,,instance_loop|instance_loop_affine|instance_multiline|instance_multiline_affine|instance_row|instance_row_affine,
+fused/instance_norm.py:404:weight_bias_backward_kernel,generic,entry,backward,derivative,comparator,none,,instance_loop_affine|instance_multiline_affine|instance_row_affine,
 fused/matmul_bias_activation.py:44:matmul_bias_activation_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 fused/matmul_bias_activation.py:107:fused_mba_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 fused/matmuladd.py:48:matmuladd_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -288,8 +288,8 @@ fused/moe_load_balance_loss.py:55:_topk_count_kernel,generic,entry,forward,unpai
 fused/moe_load_balance_loss.py:117:_loss_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 fused/outer.py:29:_outer_dense,generic,entry,forward,multiple,validated,observed,ops/mv.py:39:mv_kernel,outer,
 fused/post_layer_norm_residual.py:30:_prev_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-fused/post_layer_norm_residual.py:36:post_layer_norm_residual_one_pass_kernel,generic,entry,forward,multiple,candidate,family,ops/layernorm.py:45:_small|ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:305:_layer_norm_backward_zero_affine_kernel,,Reuses the shared layer-normalization backward. The residual is a second active input.
-fused/post_layer_norm_residual.py:85:post_layer_norm_residual_loop_kernel,generic,entry,forward,multiple,candidate,family,ops/layernorm.py:45:_small|ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:305:_layer_norm_backward_zero_affine_kernel,,Reuses the shared layer-normalization backward. The residual is a second active input.
+fused/post_layer_norm_residual.py:36:post_layer_norm_residual_one_pass_kernel,generic,entry,forward,multiple,validated,observed,ops/layernorm.py:45:_small,post_layer_norm,
+fused/post_layer_norm_residual.py:85:post_layer_norm_residual_loop_kernel,generic,entry,forward,multiple,validated,observed,ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:45:_small,post_layer_norm_loop|post_layer_norm_loop_all,
 fused/reglu.py:34:dreglu_kernel,generic,entry,backward,derivative,comparator,none,,reglu,
 fused/reglu.py:90:reglu_kernel,generic,entry,forward,single,validated,observed,fused/reglu.py:34:dreglu_kernel,reglu,
 fused/reshape_and_cache_flash.py:32:reshape_and_cache_flash_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1050,7 +1050,7 @@ ops/baddbmm.py:511:baddbmm_kernel,generic,entry,forward,multiple,validated,obser
 ops/bartlett_window.py:28:bartlett_window_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/batch_norm.py:36:linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/batch_norm.py:50:_fused,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel,generic,entry,backward,derivative,comparator,none,,instance_eval,
 ops/batch_norm.py:494:batch_norm_forward_kernel,generic,entry,forward,multiple,candidate,family,ops/batch_norm.py:50:_fused|ops/batch_norm.py:225:_native_batch_norm_native_batch_norm_batch_norm_backward_kernel|ops/batch_norm.py:626:_bn_bwd_contig_kernel|ops/batch_norm.py:737:_bn_bwd_strided_kernel|ops/batch_norm.py:839:_bn_bwd_tile_kernel|ops/batch_norm.py:933:_bn_bwd_finalize_kernel|ops/batch_norm_backward_elemt.py:43:batch_norm_backward_elemt_kernel|ops/batch_norm_backward_reduce.py:43:batch_norm_backward_reduce_kernel,,"Training, evaluation, partial statistics and running state have different contracts."
 ops/batch_norm.py:626:_bn_bwd_contig_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/batch_norm.py:737:_bn_bwd_strided_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -1861,13 +1861,13 @@ ops/grouped_mm_backward.py:54:_dmat1_tma_kernel,generic,entry,backward,derivativ
 ops/grouped_mm_backward.py:112:_dmat1_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/grouped_mm_backward.py:200:_dmat2_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/groupnorm.py:28:linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/groupnorm.py:42:_small,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/groupnorm.py:157:_channel_sums,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/groupnorm.py:188:_group_coeff,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/groupnorm.py:229:_group_dx,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/groupnorm.py:266:_group_affine,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/groupnorm.py:42:_small,generic,entry,backward,derivative,comparator,none,,group_norm|group_norm_x|native_group_norm|native_group_norm_none,
+ops/groupnorm.py:157:_channel_sums,generic,entry,backward,derivative,comparator,none,,group_norm_large|native_group_norm_large,
+ops/groupnorm.py:188:_group_coeff,generic,entry,backward,derivative,comparator,none,,group_norm_large|native_group_norm_large,
+ops/groupnorm.py:229:_group_dx,generic,entry,backward,derivative,comparator,none,,group_norm_large|native_group_norm_large,
+ops/groupnorm.py:266:_group_affine,generic,entry,backward,derivative,comparator,none,,group_norm_large|native_group_norm_large,
 ops/groupnorm.py:296:_group_dx_hw1_fp64,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/groupnorm.py:550:group_norm_kernel,generic,entry,forward,multiple,candidate,family,ops/groupnorm.py:42:_small|ops/groupnorm.py:157:_channel_sums|ops/groupnorm.py:188:_group_coeff|ops/groupnorm.py:229:_group_dx|ops/groupnorm.py:266:_group_affine|ops/groupnorm.py:296:_group_dx_hw1_fp64|ops/groupnorm.py:608:group_norm_backward_kernel|ops/groupnorm.py:675:weight_bias_backward_kernel,,Distinguish data-only gradients from parameter reductions and statistics preparation.
+ops/groupnorm.py:550:group_norm_kernel,generic,entry,forward,multiple,validated,observed,ops/groupnorm.py:157:_channel_sums|ops/groupnorm.py:188:_group_coeff|ops/groupnorm.py:229:_group_dx|ops/groupnorm.py:266:_group_affine|ops/groupnorm.py:42:_small,group_norm|group_norm_large|group_norm_x,
 ops/groupnorm.py:608:group_norm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/groupnorm.py:675:weight_bias_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/gru.py:38:_copy_hx_slice_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2017,13 +2017,13 @@ ops/l1_loss.py:30:_l1_loss_elementwise_kernel,generic,pointwise,forward,unpaired
 ops/l1_loss.py:35:_l1_loss_partial_sum_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/l1_loss.py:53:_l1_loss_sum_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/layernorm.py:37:copy_tensor,generic,pointwise,forward,auxiliary,separate,none,,,"Persistent, multiline and loop paths are separate. Statistics and affine gradients require a matching launch contract."
-ops/layernorm.py:45:_small,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/layernorm.py:186:_layer_norm_backward_dx_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/layernorm.py:45:_small,generic,entry,backward,derivative,comparator,none,,layer_loop|layer_multiline|layer_multiline_none|layer_row|post_layer_norm|post_layer_norm_loop,
+ops/layernorm.py:186:_layer_norm_backward_dx_kernel,generic,entry,backward,derivative,comparator,none,,layer_loop_x|layer_row_large|post_layer_norm_loop_all,
+ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel,generic,entry,backward,derivative,comparator,none,,layer_row_large|post_layer_norm_loop_all,
 ops/layernorm.py:305:_layer_norm_backward_zero_affine_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/layernorm.py:488:layer_norm_persistent_kernel,generic,entry,forward,multiple,candidate,family,ops/layernorm.py:45:_small|ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:305:_layer_norm_backward_zero_affine_kernel,,"Persistent, multiline and loop paths are separate. Statistics and affine gradients require a matching launch contract."
-ops/layernorm.py:540:layer_norm_persistent_kernel_multiline,generic,entry,forward,multiple,candidate,family,ops/layernorm.py:45:_small|ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:305:_layer_norm_backward_zero_affine_kernel,,"Persistent, multiline and loop paths are separate. Statistics and affine gradients require a matching launch contract."
-ops/layernorm.py:595:layer_norm_loop_kernel,generic,entry,forward,multiple,candidate,family,ops/layernorm.py:45:_small|ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:305:_layer_norm_backward_zero_affine_kernel,,"Persistent, multiline and loop paths are separate. Statistics and affine gradients require a matching launch contract."
+ops/layernorm.py:488:layer_norm_persistent_kernel,generic,entry,forward,multiple,validated,observed,ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:254:_layer_norm_backward_weight_bias_kernel|ops/layernorm.py:45:_small,layer_row|layer_row_large,
+ops/layernorm.py:540:layer_norm_persistent_kernel_multiline,generic,entry,forward,multiple,validated,observed,ops/layernorm.py:45:_small,layer_multiline|layer_multiline_none,
+ops/layernorm.py:595:layer_norm_loop_kernel,generic,entry,forward,multiple,validated,observed,ops/layernorm.py:186:_layer_norm_backward_dx_kernel|ops/layernorm.py:45:_small,layer_loop|layer_loop_x,
 ops/lcm.py:14:_ctz,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/lcm.py:19:_binary_gcd,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/lcm.py:47:lcm_kernel_i32,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2683,7 +2683,7 @@ ops/narrow_copy.py:137:narrow_copy_kernel,generic,entry,forward,single,validated
 ops/native_channel_shuffle.py:28:_native_channel_shuffle_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/native_dropout_backward.py:26:_dropout_backward_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/native_dropout_backward.py:39:_dropout_backward_strided_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/native_group_norm.py:45:_native_group_norm_kernel,generic,entry,forward,multiple,candidate,family,ops/groupnorm.py:42:_small|ops/groupnorm.py:157:_channel_sums|ops/groupnorm.py:188:_group_coeff|ops/groupnorm.py:229:_group_dx|ops/groupnorm.py:266:_group_affine|ops/groupnorm.py:296:_group_dx_hw1_fp64|ops/groupnorm.py:608:group_norm_backward_kernel|ops/groupnorm.py:675:weight_bias_backward_kernel,,Account for the complete launch chain
+ops/native_group_norm.py:45:_native_group_norm_kernel,generic,entry,forward,multiple,validated,observed,ops/groupnorm.py:157:_channel_sums|ops/groupnorm.py:188:_group_coeff|ops/groupnorm.py:229:_group_dx|ops/groupnorm.py:266:_group_affine|ops/groupnorm.py:42:_small,native_group_norm|native_group_norm_large|native_group_norm_none,
 ops/native_norm.py:32:_native_norm_l2_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ne.py:37:ne_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ne.py:56:ne_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
