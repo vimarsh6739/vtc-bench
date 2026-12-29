@@ -109,7 +109,7 @@ are counted once. These are mappings, not additional training targets.
   cover padded recomputation, both gate orders and saved-statistic integrity.
 - **LayerNorm** passes the three pointer heuristics directly at both
   launch sites to put the existing autotuner directly over the JIT
-  function. Its body is unchanged. Autograd retains the input, optional
+  function. Its normal forward uses zero affine row stride. Autograd retains the input, optional
   residual and second input by reference in place of the accumulated
   residual. This can keep more input storage alive. It reuses forward
   RNG seeds, mean and reciprocal standard deviation. Tests cover parallel
@@ -224,6 +224,12 @@ are counted once. These are mappings, not additional training targets.
   128-wide case covers one-sided and two-sided gradients, residual
   addition and exact repeats. The default mode keeps the original
   layout.
+- **Parallel LayerNorm determinism** uses [per-row affine copies](https://github.com/vimarsh6739/mamba/commit/b93efec5d)
+  for both branches. Repeating a 321×256 pullback showed differences
+  of up to 4.96e−5 in shared parameter adjoints. The same inputs now
+  give exact repeats. Both modes pass 12 fork cases covering plain,
+  parallel, dropout, row scaling, linear recomputation and FP16 input
+  with FP32 residual.
 
 ## Compiler observations
 
