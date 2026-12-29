@@ -159,3 +159,13 @@ frozen per-sequence primal to construct the saved state before the
 timed handwritten packed kernels because this Triton release removed
 block pointers. [The inventory](TRACKING.md#flashattention) gives the
 layouts, launch ordering, causal alignment and original primal defects.
+
+### Explicit NVIDIA dispatch
+
+The NVIDIA and Hopper cases name the implementation directly. For
+`hopper_sqrt` the runner imports FlagGems in dedicated workers with
+`ARCH=9` so LibTuner reads the original Hopper configurations.
+`software.flaggems_arch` records the selector. The device field always
+identifies the physical GPU. The frozen exact NVIDIA GELU requires FP32
+for the paired profile. To reproduce its low-precision libdevice
+failure see [the NVIDIA notes](TRACKING.md#explicit-nvidia-specializations).

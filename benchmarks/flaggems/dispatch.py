@@ -73,6 +73,7 @@ def verify_dispatch(entry, row):
     if (
         row["op"].startswith(
             (
+                "conv_tbc_",
                 "cudnn_residual_",
                 "cudnn_relu_",
                 "thnn_",
@@ -98,6 +99,8 @@ def verify_dispatch(entry, row):
         ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != ordered:
             raise RuntimeError(f"Wrong convolution backward order {derivatives}")
+    if row["op"].startswith("conv_tbc_") and forward != primals:
+        raise RuntimeError(f"Wrong time-major convolution grid {forward}")
     if row["op"].startswith("rnn_tanh_packed_"):
         count = 3 if row["op"].endswith("_ragged") else 1
         if forward != ["rnn_tanh_copy_3d_kernel"] + [primal] * count:
@@ -240,7 +243,11 @@ def verify_dispatch(entry, row):
         initial = []
         if row["op"].startswith("masked_select") and row["op"] != "masked_select":
             passive = ["mask_part_sum_kernel"]
-        if row["op"] in ("masked_scatter_rows", "masked_scatter_sparse"):
+        if row["op"] in (
+            "masked_scatter_rows",
+            "masked_scatter_sparse",
+            "masked_scatter_checked_rows",
+        ):
             passive = ["_masked_scatter_tile_counts", "scan_part_sum_kernel"]
         if row["op"] in ("masked_scatter_small", "masked_scatter_sparse"):
             initial = ["_copy_value"]

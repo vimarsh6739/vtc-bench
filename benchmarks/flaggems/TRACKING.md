@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 719 FP32, 27 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 551 one-to-one backward comparisons
-are the primary group. 240 comparisons include more than one backward
+The current checkpoint contains 734 FP32, 27 FP16, 2 BF16 and 51 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 562 one-to-one backward comparisons
+are the primary group. 247 comparisons include more than one backward
 launch on at least one side. 3 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 616 distinct differentiated
-definitions. These include 614 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 626 distinct differentiated
+definitions. These include 624 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,25 +68,24 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,201 definitions
-in 393 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,205 definitions
+in 397 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 616 | Actual differentiated source exercised against FP64 |
-| comparator | 427 | Handwritten side of a validated comparison |
+| validated | 626 | Actual differentiated source exercised against FP64 |
+| comparator | 432 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 4 | Review queue of potential additional pairs |
-| separate | 22,191 | Other roles or blockers documented per definition |
+| candidate | 0 | Review queue of potential additional pairs |
+| separate | 22,180 | Other roles or blockers documented per definition |
 
-The provisional worklist of 647 includes 616 validated definitions and
-27 [reproduced blockers](blockers.csv). Of the
-4 leads, 2 look like direct pairs, 2 need launch accounting, 0
-have index or tie semantics and 0 need an independent entry point to
-respect the existing API. These counts are provisional until the real
-dispatch and differentiated ABI have been checked. A single definition
+The reviewed comparison set of 653 includes 626 validated definitions,
+27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
+matching generic and CUDA entry points. Separately tracked stages, device
+helpers, unpaired entries and other backends can yield more comparisons
+when their contracts and dispatch are established. A single definition
 can serve both roles. For example GLU backward is also the primal of
 a JVP. Such a row counts once as validated.
 
@@ -3534,4 +3533,102 @@ python benchmarks/flaggems/conditional_probe.py loop
 python benchmarks/flaggems/margin_probe.py bounded
 python benchmarks/flaggems/margin_probe.py mask
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_flash_attn_varlen_func.py tests/test_flash_attention.py -k 'flash_attn_varlen_func or vtc or test__flash_attention_forward or splitkv or gqa_alibi_softcap or flash_fwd_dropout or nonsquare_qk or foward_swa')
+```
+
+The frozen FlashAttention CPU-oracle group also passed all 48 selected
+tests at the reference revision. To rerun, set `PYTHONPATH=$PWD/src` in
+`flaggems-ref` and pass `-k test_flash_attention_backward_cpu_oracle` to
+`python -m pytest -q --quick tests/test_flash_attention_backward.py`.
+
+### Packed LU and time-major convolution
+
+* `lu_lower` and `lu_upper` use the two original extraction JITs. In
+  each isolated comparison the original fused unpack gradient receives
+  only the matching output cotangent. The joint `lu_unpack` uses two
+  independent seeds and one packed gradient. The VJPs run at separate
+  zero points, since the entries selected by the two triangular masks
+  depend only on the row, column and matrix sizes. Only the first launch
+  can assume a zero gradient. Leave the pivot and permutation paths
+  passive. The output masks skip missing gradients. Both rectangular
+  orientations and the joint comparison passed in FP32 and FP64 on
+  both profiles. There were 242 frozen and 248 fork passes in
+  `tests/test_lu_unpack.py` with the matching CUDA solver libraries.
+* The original `conv_tbc` start and end indices now live in one shared
+  host function. The fast full-row interior grid and the masked boundary
+  grid keep their respective primal loads, stores and dot products.
+  Use `conv_tbc_boundary_bias` or `conv_tbc_interior_bias` for one
+  kernel per side. Activating input, weight and bias invokes three
+  original products. In `conv_tbc_joint` the boundary and interior
+  launches write disjoint output positions but their input windows
+  overlap. Reverse both grids into shared gradients with a zero guarantee
+  only on the first. Use FP32 work buffers for low-precision arguments
+  and cast once after both contributions. Count these casts separately.
+* With the original dynamic trip count both convolution reverses failed
+  with `'memref.alloc' op cannot prove a constant upper bound for Triton tape length`.
+  For the pullback only, pass the same trip count as a constexpr, the
+  kernel width times the number of channel blocks. Use channel tiles
+  of at most 32 and one pipeline stage to fit the joint reverse. The
+  ordinary forward keeps its dynamic bound and original scheduling.
+  Reducing specialization and shared-memory pressure on such loops is
+  a compiler opportunity. See the isolated dynamic and bounded tile
+  probes below. No explicit user tape is passed. All 24 selected tests
+  in `test_conv_tbc.py` and `test_conv_tbc_backward.py` passed, as did
+  the five launch comparisons in FP32, FP16 and BF16, plus dense FP32.
+
+```bash
+python run-benchmark.py flaggems --op lu_lower lu_upper lu_unpack lu_lower_double lu_upper_double lu_unpack_double --check-only
+python run-benchmark.py flaggems --op conv_tbc_interior conv_tbc_boundary conv_tbc_joint conv_tbc_interior_bias conv_tbc_boundary_bias --dtype bf16 --check-only
+python benchmarks/flaggems/conv_probe.py joint
+python benchmarks/flaggems/conv_probe.py static
+```
+
+### Explicit NVIDIA specializations
+
+Invoke the source modules directly. The GeForce test GPU does not choose
+these Hopper entries through ordinary dispatch. This validates the kernel
+code on CUDA and leaves native Hopper performance open.
+
+* Both NVIDIA GELU definitions retain the original autograd node.
+  In the exact path use native `tl.erf`. The approximate path expands
+  the constant square as a product. Share the FP32 promotion across
+  low-precision uses and retain the FP64 outer value for large inputs.
+  The frozen exact primal calls CUDA libdevice erf directly on half and
+  bfloat16, which have no matching symbol. The generated path passes
+  both, and the paired exact profile uses FP32. The tanh comparison
+  passed all three. The GELU quick run passed 20, with 412 skips.
+* The NVIDIA vector addition entry and generic `add_backward` with
+  unit alpha agree for equal contiguous floating vectors. The latter
+  aliases the seed for self and computes other. The generated launch
+  receives independent zero points and shadows. The add quick run
+  passed 153 with four skips.
+* The NVIDIA checked scatter handles a source shorter than the output,
+  with enough elements for every true mask entry. Both activities
+  are checked against the generic masked fill and the two original
+  source launches. Recompute the count and prefix only for multiple
+  tiles. The mask, bounds assertion, unused source positions and the
+  original grid remain intact. The focused test run passed 32 with two
+  skips. Both paths passed paired FP32, FP16 and BF16 and dense FP32.
+* `hopper_softmax` explicitly runs the original single-tail autograd
+  class for widths 2049 and 4097. The VTC entry takes the logits and
+  the matching probabilities. Ordinary zero propagation is important.
+  With `strong_zero=True`, an all-negative-infinity row produced zero
+  instead of NaN under a zero seed. Disabling that optional policy
+  restores PyTorch behavior. Three tests passed, with three hardware
+  skips. The added tests also check ties, a dominant final lane and
+  noncontiguous cotangents directly on the CUDA implementation.
+* `hopper_sqrt` uses the original Hopper YAML through FlagGems'
+  `ARCH=9` selector in a dedicated worker. Otherwise this checkout
+  supplies no configurations on the test GPU and fails with a missing
+  `BLOCK_SIZE`. The reverse retains LibTuner, the 512, 1024 and 2048
+  element configurations, align32 strategy and trial parameters,
+  and resets its input gradient for every trial. Reuse the output
+  at the original point. The public output-only schemas of both
+  sqrt and softmax remain independent. The generated cases bind
+  directly to the VTC entry, with no extra state on those nodes.
+
+```bash
+python run-benchmark.py flaggems --op nvidia_add nvidia_gelu nvidia_gelu_tanh masked_scatter_checked masked_scatter_checked_rows hopper_sqrt hopper_softmax --check-only
+python benchmarks/flaggems/precision_issues.py --op nvidia_gelu --arm ref --dtype fp16
+python benchmarks/flaggems/precision_issues.py --op nvidia_gelu --arm vtc --dtype fp16
+(cd flaggems-vtc && ARCH=9 PYTHONPATH="$PWD/src" python -m pytest -q --quick tests/test_sqrt.py -k vtc_hopper)
 ```

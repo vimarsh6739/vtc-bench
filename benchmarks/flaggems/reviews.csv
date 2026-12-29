@@ -1195,8 +1195,12 @@ runtime/backend/_nvidia/hopper/ops/mul.py:384:mul_scalar_kernel,specialized,none
 runtime/backend/_nvidia/hopper/ops/mul.py:442:mul_broadcast_2d_kernel,specialized,none,,
 runtime/backend/_nvidia/hopper/ops/mul.py:557:_head_mul,specialized,none,,
 runtime/backend/_nvidia/hopper/ops/mul.py:565:_plane_mul,specialized,none,,
+runtime/backend/_nvidia/hopper/ops/softmax.py:29:_single_tail_softmax,independent,explicit,ops/softmax.py:416:softmax_backward_row_kernel,FP32 single tail. Call the implementation directly for an isolated comparison.
+runtime/backend/_nvidia/hopper/ops/sqrt.py:37:sqrt_kernel,independent,explicit,ops/sqrt.py:37:_sqrt_backward_kernel,Original saved-output API. Requires Hopper tuning configurations.
+runtime/backend/_nvidia/ops/add.py:25:add_kernel,single,explicit,ops/add.py:67:_add_backward_kernel,Flat same-dtype vector addition uses the generic affine pullback with unit scale.
 runtime/backend/_nvidia/ops/cudnn_batch_norm.py:117:_train_finish,specialized,none,,
 runtime/backend/_nvidia/ops/cudnn_batch_norm.py:37:_train_fused,specialized,none,,
 runtime/backend/_nvidia/ops/cudnn_batch_norm.py:92:_train_partial,specialized,none,,
-runtime/backend/_nvidia/ops/gelu.py:32:gelu_none,specialized,none,,
-runtime/backend/_nvidia/ops/gelu.py:40:gelu_tanh,specialized,none,,
+runtime/backend/_nvidia/ops/gelu.py:32:gelu_none,single,explicit,runtime/backend/_nvidia/ops/gelu.py:49:gelu_backward_none,
+runtime/backend/_nvidia/ops/gelu.py:40:gelu_tanh,single,explicit,runtime/backend/_nvidia/ops/gelu.py:64:gelu_backward_tanh,
+runtime/backend/_nvidia/ops/masked_scatter.py:33:_checked_dense,multiple,family,ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,Compare a tight source with the generic masked fill and compacted source VJP.

@@ -16,6 +16,8 @@ OPS = (
     "masked_select_scan",
     "masked_scatter",
     "masked_scatter_rows",
+    "masked_scatter_checked",
+    "masked_scatter_checked_rows",
     "masked_scatter_small",
     "masked_scatter_sparse",
     "masked_scatter_pair",
@@ -53,8 +55,18 @@ def make(op, config, rand, generated):
             capture_graph=False,
         )
     if op.startswith("masked_scatter"):
-        mod = import_module("flag_gems.ops.masked_scatter")
-        small = op in ("masked_scatter", "masked_scatter_small", "masked_scatter_pair")
+        checked = op.startswith("masked_scatter_checked")
+        mod = import_module(
+            "flag_gems.runtime.backend._nvidia.ops.masked_scatter"
+            if checked
+            else "flag_gems.ops.masked_scatter"
+        )
+        small = op in (
+            "masked_scatter_checked",
+            "masked_scatter",
+            "masked_scatter_small",
+            "masked_scatter_pair",
+        )
         n = (3389 if tail else 4096) if small else (49313 if tail else 65536)
         sparse = op in (
             "masked_scatter_small",
@@ -62,7 +74,7 @@ def make(op, config, rand, generated):
             "masked_scatter_pair",
         )
         mask = rand(n) > 0.5
-        k = n // 2 if sparse else n
+        k = n // 2 if sparse or checked else n
         if mask.sum().item() > k:
             raise ValueError("Mask exceeds source length")
         args = {"x": rand(n), "mask": mask, "source": rand(k)}

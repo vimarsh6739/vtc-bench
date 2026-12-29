@@ -27,6 +27,9 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "lu_unpack_double",
+    "lu_upper_double",
+    "lu_lower_double",
     "matrix_exp_staged_double",
     "matrix_exp_sum_double",
     "matrix_exp_product_double",
@@ -102,6 +105,10 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "hopper_softmax",
+    "lu_unpack",
+    "lu_upper",
+    "lu_lower",
     "ctc_rolling",
     "ctc_full",
     "cudnn_ctc",
@@ -331,6 +338,11 @@ def select_dtypes(ops, requested, config="tail"):
                 "Frozen BF16 tail dx fails FP64. See precision_issues.py --op bce_logits_both"
             )
             continue
+        if op == "nvidia_gelu" and requested in ("fp16", "bf16"):
+            skipped[op] = (
+                "Frozen CUDA erf expects FP32 or FP64. See precision_issues.py --op nvidia_gelu"
+            )
+            continue
         if op == "sinc" and requested in ("fp16", "bf16"):
             skipped[op] = (
                 "Frozen sinc backward exceeds FP64 limits. See precision_issues.py"
@@ -369,7 +381,14 @@ def git(path, *args):
     return subprocess.check_output(["git", *args], text=True, cwd=path).strip()
 
 
+# These modules get their Triton configurations only when the NVIDIA
+# package selects its Hopper YAML. Use an isolated process for that import.
+HOPPER_CONFIGS = {"hopper_sqrt"}
+
+
 def run(op, arm, args):
+    if op in HOPPER_CONFIGS:
+        os.environ["ARCH"] = "9"
     checkout = ROOT / f"flaggems-{arm}"
     if not (checkout / ".git").exists():
         raise RuntimeError(
@@ -380,7 +399,10 @@ def run(op, arm, args):
         sys.path.insert(0, src)
         # Avoid sharing generated modules and tuning databases between variants.
         cache = Path(os.environ.get("FLAGGEMS_CACHE_DIR", Path.home() / ".flaggems"))
-        os.environ["FLAGGEMS_CACHE_DIR"] = str(cache / "vtc-bench" / arm)
+        cache = cache / "vtc-bench" / arm
+        if op in HOPPER_CONFIGS:
+            cache = cache / "hopper"
+        os.environ["FLAGGEMS_CACHE_DIR"] = str(cache)
     import torch
     import flag_gems
 
@@ -416,6 +438,7 @@ def run(op, arm, args):
             ),
             software=dict(
                 python=sys.version,
+                flaggems_arch=os.environ.get("ARCH"),
                 torch=str(torch.__version__),
                 cuda=torch.version.cuda,
                 matmul_precision=torch.get_float32_matmul_precision(),
@@ -561,7 +584,11 @@ def main():
         with worker() as pool:
             for op in ops:
                 try:
-                    row = run_case(pool, op, arm, args)
+                    if op in HOPPER_CONFIGS:
+                        with worker() as tuned_pool:
+                            row = run_case(tuned_pool, op, arm, args)
+                    else:
+                        row = run_case(pool, op, arm, args)
                     results[op][arm] = row
                     error = max(e["l2"] for e in row["errors"].values())
                     print(

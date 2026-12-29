@@ -34,6 +34,7 @@ OPS = (
     "clamp_min",
     "clamp_max",
     "add",
+    "nvidia_add",
     "rsub",
     "rsub_scalar",
     "where",
@@ -49,6 +50,19 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op == "nvidia_add":
+        from importlib import import_module
+
+        mod = import_module("flag_gems.runtime.backend._nvidia.ops.add")
+        n = 3257 if config == "tail" else 65536
+        pullback = mod.add_vjp if generated else fg.add_backward
+        return Case(
+            {"x": rand(n), "y": rand(n)},
+            ("x", "y"),
+            mod.add,
+            torch.add,
+            lambda xs, ys, dy: pullback(dy[0]),
+        )
     if op.startswith("xlogy") or op == "special_xlogy":
         n = 2057 if config == "tail" else 16384
         x = rand(n)

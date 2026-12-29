@@ -6,6 +6,10 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "hopper_sqrt",
+    "hopper_softmax",
+    "nvidia_gelu",
+    "nvidia_gelu_tanh",
     "rrelu_plain",
     "rrelu_draws",
     "ndtri",
@@ -56,7 +60,67 @@ OPS = (
 )
 
 
+def _nvidia_gelu(op, config, rand):
+    from flag_gems.runtime.backend._nvidia.ops.gelu import Gelu
+    import torch
+
+    form = "tanh" if op.endswith("_tanh") else "none"
+    m, n = (67, 73) if config == "tail" else (512, 1024)
+    return autograd_case(
+        dict(x=rand(m, n)),
+        ("x",),
+        lambda x: Gelu.apply(x, form),
+        lambda x: torch.nn.functional.gelu(x, approximate=form),
+    )
+
+
+def _hopper_softmax(op, config, rand, generated):
+    import torch
+    from importlib import import_module
+
+    mod = import_module("flag_gems.runtime.backend._nvidia.hopper.ops.softmax")
+    m, n = (19, 2049) if config == "tail" else (128, 4097)
+    x = rand(m, n)
+    x[0, -1] = 7
+    x[1, -1] = -torch.inf
+    x[2, 0] = x[2, -1] = 9
+    x[3, ::4] = -torch.inf
+    ref = lambda a: torch.softmax(a, -1)
+    if generated:
+        return Case(
+            {"x": x},
+            ("x",),
+            mod._TailSoftmax.apply,
+            ref,
+            lambda xs, ys, dy: mod.single_tail_vjp(dy[0], xs[0], ys[0]),
+        )
+    return autograd_case({"x": x}, ("x",), mod._TailSoftmax.apply, ref)
+
+
+def _hopper_sqrt(op, config, rand, generated):
+    import torch
+    from importlib import import_module
+
+    mod = import_module("flag_gems.runtime.backend._nvidia.hopper.ops.sqrt")
+    x = rand(4391 if config == "tail" else 65536).abs() + 0.25
+    if generated:
+        return Case(
+            {"x": x},
+            ("x",),
+            mod.sqrt,
+            torch.sqrt,
+            lambda xs, ys, dy: mod.sqrt_primal_vjp(dy[0], xs[0], ys[0]),
+        )
+    return autograd_case({"x": x}, ("x",), mod.sqrt, torch.sqrt)
+
+
 def make(op, config, rand, generated):
+    if op == "hopper_sqrt":
+        return _hopper_sqrt(op, config, rand, generated)
+    if op == "hopper_softmax":
+        return _hopper_softmax(op, config, rand, generated)
+    if op.startswith("nvidia_gelu"):
+        return _nvidia_gelu(op, config, rand)
     import flag_gems as fg
     import torch
 

@@ -6,6 +6,11 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "conv_tbc_boundary",
+    "conv_tbc_boundary_bias",
+    "conv_tbc_interior",
+    "conv_tbc_interior_bias",
+    "conv_tbc_joint",
     "cudnn_residual_epilogue",
     "cudnn_residual_chain",
     "cudnn_conv_filter",
@@ -123,10 +128,66 @@ OPS = (
 )
 
 
+def _tbc(op, config, rand, generated):
+    import torch
+    import flag_gems as fg
+
+    tail = config == "tail"
+    bias = op.endswith("_bias")
+    joint = op == "conv_tbc_joint"
+    if "boundary" in op:
+        t, b, p = (17, 3, 1) if tail else (32, 4, 1)
+    elif joint:
+        t, b, p = (131, 2, 1) if tail else (128, 4, 1)
+    else:
+        t, b, p = (66, 2, 0) if tail else (130, 4, 0)
+    ci, co = (11, 13) if tail else (16, 32)
+    inputs = dict(
+        x=rand(t, b, ci) * 0.25, weight=rand(3, ci, co) * 0.25, bias=rand(co) * 0.25
+    )
+
+    def forward(x, w, b):
+        return fg.conv_tbc(x, w, b, p)
+
+    def reference(x, w, b):
+        return torch.nn.functional.conv1d(
+            x.permute(1, 2, 0), w.permute(2, 1, 0), b, padding=p
+        ).permute(2, 0, 1)
+
+    def backward(xs, ys, dy):
+        if not bias:
+            return fg.conv_tbc_backward(dy[0], *xs, p)
+        if generated:
+            from flag_gems.ops.conv_tbc import conv_tbc_vjp
+
+            return conv_tbc_vjp(dy[0], *xs, p, needs=(False, False, True))[2]
+        from flag_gems.ops.conv_tbc_backward import _triton_col_sum
+
+        return _triton_col_sum(dy[0].reshape(-1, co))
+
+    copies = (
+        ("_copy_value_kernel_rank_1",) if inputs["x"].dtype != torch.float32 else ()
+    )
+    active = ("bias",) if bias else tuple(inputs)
+    return Case(
+        inputs,
+        active,
+        forward,
+        reference,
+        backward,
+        handwritten_launches=1 if bias else 3,
+        generated_launches=2 if joint else 1,
+        preprocess=copies * 4,
+        postprocess=copies * len(active),
+    )
+
+
 def make(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv2d
 
+    if op.startswith("conv_tbc_"):
+        return _tbc(op, config, rand, generated)
     if op.startswith("cudnn_residual_"):
         return _residual(op, config, rand, generated)
 

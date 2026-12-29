@@ -870,7 +870,7 @@ ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,gener
 ops/add.py:35:add_func,generic,pointwise,forward,single,validated,observed,ops/add.py:67:_add_backward_kernel,add,
 ops/add.py:43:add_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
 ops/add.py:51:add_func_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
-ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,comparator,none,,add|matrix_exp_sum|matrix_exp_sum_double,
+ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,comparator,none,,add|matrix_exp_sum|matrix_exp_sum_double|nvidia_add,
 ops/addbmm.py:31:_addbmm_kernel,generic,entry,forward,single,validated,observed,ops/addbmm.py:144:addbmm_backward_kernel,addbmm,
 ops/addbmm.py:144:addbmm_backward_kernel,generic,entry,backward,derivative,comparator,none,,addbmm,
 ops/addcdiv.py:31:_div_rn_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1281,10 +1281,10 @@ ops/conv_depthwise3d_backward.py:350:_sum_splits,generic,helper,device,helper,se
 ops/conv_depthwise3d_backward.py:361:_dw3d_gw_reduce_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_joint|depthwise3d_weight,
 ops/conv_depthwise3d_backward.py:393:_dw3d_gb_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_bias|depthwise3d_joint,
 ops/conv_depthwise3d_backward.py:433:_dw3d_gb_reduce_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_bias|depthwise3d_joint,
-ops/conv_tbc.py:53:_conv_tbc_interior,generic,entry,forward,multiple,candidate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
-ops/conv_tbc.py:145:_conv_tbc_boundary,generic,entry,forward,multiple,candidate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
-ops/conv_tbc_backward.py:45:_mm_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/conv_tbc_backward.py:98:_mm_at_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/conv_tbc.py:53:_conv_tbc_interior,generic,entry,forward,multiple,validated,observed,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,conv_tbc_interior|conv_tbc_interior_bias|conv_tbc_joint,
+ops/conv_tbc.py:145:_conv_tbc_boundary,generic,entry,forward,multiple,validated,observed,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,conv_tbc_boundary|conv_tbc_boundary_bias|conv_tbc_joint,
+ops/conv_tbc_backward.py:45:_mm_kernel,generic,entry,backward,derivative,comparator,none,,conv_tbc_boundary|conv_tbc_boundary_bias|conv_tbc_interior|conv_tbc_interior_bias|conv_tbc_joint,
+ops/conv_tbc_backward.py:98:_mm_at_kernel,generic,entry,backward,derivative,comparator,none,,conv_tbc_boundary|conv_tbc_interior|conv_tbc_joint,
 ops/conv_transpose1d.py:80:conv_transpose1d_forward_kernel,generic,entry,forward,single,validated,observed,ops/convolution_backward.py:1722:_weight_gradient_compact|ops/convolution_backward.py:1783:_bias_gradient_compact|ops/convolution_backward.py:1878:_combined_gradients|ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,transpose1d_bias|transpose1d_input|transpose1d_joint|transpose1d_weight,
 ops/conv_transpose2d.py:390:_conv_transpose2d_direct_kernel,generic,entry,forward,single,validated,observed,ops/convolution_backward.py:1598:_input_gradient_vector_compact,transpose2d_direct,
 ops/conv_transpose2d.py:512:_conv_transpose2d_stride2_pad1_3x3_kernel,generic,entry,forward,single,validated,observed,ops/convolution_backward.py:1598:_input_gradient_vector_compact,transpose2d_stride2,
@@ -2416,9 +2416,9 @@ ops/lt_.py:28:lt_func,generic,pointwise,forward,unpaired,separate,none,,,No pair
 ops/lt_.py:43:lt_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/lu_unpack.py:30:lu_unpack_p_kernel_small,generic,entry,forward,auxiliary,separate,none,,,Permutations are discrete and triangular factors share one derivative.
 ops/lu_unpack.py:82:lu_unpack_p_kernel_large,generic,entry,forward,auxiliary,separate,none,,,Permutations are discrete and triangular factors share one derivative.
-ops/lu_unpack.py:128:lu_unpack_l_kernel,generic,entry,forward,single,candidate,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,,Permutations are discrete and triangular factors share one derivative.
-ops/lu_unpack.py:178:lu_unpack_u_kernel,generic,entry,forward,single,candidate,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,,Permutations are discrete and triangular factors share one derivative.
-ops/lu_unpack.py:468:lu_unpack_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/lu_unpack.py:128:lu_unpack_l_kernel,generic,entry,forward,single,validated,observed,ops/lu_unpack.py:468:lu_unpack_grad_kernel,lu_lower|lu_lower_double|lu_unpack|lu_unpack_double,
+ops/lu_unpack.py:178:lu_unpack_u_kernel,generic,entry,forward,single,validated,observed,ops/lu_unpack.py:468:lu_unpack_grad_kernel,lu_unpack|lu_unpack_double|lu_upper|lu_upper_double,
+ops/lu_unpack.py:468:lu_unpack_grad_kernel,generic,entry,backward,derivative,comparator,none,,lu_lower|lu_lower_double|lu_unpack|lu_unpack_double|lu_upper|lu_upper_double,
 ops/mT.py:102:_mt_order_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/make_dual_copy.py:42:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/make_dual_copy.py:51:_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2430,7 +2430,7 @@ ops/make_per_tensor_quantized_tensor.py:56:_gather_1d_kernel,generic,entry,forwa
 ops/margin_ranking_loss.py:28:_round_bf16_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/margin_ranking_loss.py:43:_margin_ranking_loss_kernel,generic,entry,forward,single,validated,observed,ops/margin_ranking_loss.py:102:_margin_ranking_loss_backward_kernel,margin_ranking,
 ops/margin_ranking_loss.py:102:_margin_ranking_loss_backward_kernel,generic,entry,backward,derivative,comparator,none,,margin_ranking,
-ops/masked_fill.py:36:masked_fill_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:36:masked_fill_kernel,masked_fill|masked_fill_tensor|masked_scatter|masked_scatter_pair|masked_scatter_rows,
+ops/masked_fill.py:36:masked_fill_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:36:masked_fill_kernel,masked_fill|masked_fill_tensor|masked_scatter|masked_scatter_checked|masked_scatter_checked_rows|masked_scatter_pair|masked_scatter_rows,
 ops/masked_fill.py:44:masked_fill_tensor_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:36:masked_fill_kernel,masked_fill_tensor,
 ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,masked_fill_complex|masked_fill_complex_tensor,
 ops/masked_fill.py:87:masked_fill_complex_tensor_kernel,generic,pointwise,forward,single,validated,observed,ops/masked_fill.py:57:masked_fill_complex_scalar_kernel,masked_fill_complex_tensor,
@@ -2438,8 +2438,8 @@ ops/masked_scatter.py:34:_small_masked_scatter,generic,entry,forward,multiple,va
 ops/masked_scatter.py:49:_masked_scatter_tile_counts,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/masked_scatter.py:65:_masked_scatter,generic,entry,forward,multiple,validated,observed,ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_sparse,
 ops/masked_scatter.py:94:_masked_scatter_dense_out,generic,entry,forward,multiple,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter|masked_scatter_rows,
-ops/masked_scatter_backward.py:52:_msb_count_kernel,generic,entry,backward,derivative,comparator,none,,masked_scatter|masked_scatter_pair|masked_scatter_rows|masked_scatter_small|masked_scatter_sparse,
-ops/masked_scatter_backward.py:92:_msb_write_kernel,generic,entry,backward,derivative,comparator,none,,masked_scatter|masked_scatter_pair|masked_scatter_rows|masked_scatter_small|masked_scatter_sparse,
+ops/masked_scatter_backward.py:52:_msb_count_kernel,generic,entry,backward,derivative,comparator,none,,masked_scatter|masked_scatter_checked|masked_scatter_checked_rows|masked_scatter_pair|masked_scatter_rows|masked_scatter_small|masked_scatter_sparse,
+ops/masked_scatter_backward.py:92:_msb_write_kernel,generic,entry,backward,derivative,comparator,none,,masked_scatter|masked_scatter_checked|masked_scatter_checked_rows|masked_scatter_pair|masked_scatter_rows|masked_scatter_small|masked_scatter_sparse,
 ops/masked_select.py:31:masked_select_single_pass_kernel,generic,entry,forward,single,validated,observed,ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel,masked_select,
 ops/masked_select.py:61:mask_part_sum_kernel,generic,entry,forward,auxiliary,separate,none,,,Recompute integer prefix counts before differentiating the row writer.
 ops/masked_select.py:107:write_back_kernel,generic,entry,forward,multiple,validated,observed,ops/masked_select_backward.py:103:_masked_select_backward_count_kernel|ops/masked_select_backward.py:129:_masked_select_backward_prefix_kernel|ops/masked_select_backward.py:145:_masked_select_backward_scatter_kernel|ops/masked_select_backward.py:34:_masked_select_backward_single_pass_kernel|ops/masked_select_backward.py:55:_masked_select_backward_redundant_prefix_kernel,masked_select_prefix|masked_select_rows|masked_select_scan,
@@ -3208,7 +3208,7 @@ ops/softmax.py:101:prev_multiple_of,generic,helper,device,helper,separate,none,,
 ops/softmax.py:109:softmax_kernel_inner,generic,entry,forward,independent,validated,observed,ops/softmax.py:416:softmax_backward_row_kernel,softmax_inner,
 ops/softmax.py:193:softmax_backward_kernel_non_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:251:softmax_backward_kernel_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softmax.py:416:softmax_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,softmax_inner,
+ops/softmax.py:416:softmax_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,hopper_softmax|softmax_inner,
 ops/softmax.py:450:softmax_backward_split_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:481:softmax_backward_split_apply_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:516:softmax_backward_strided_slab_kernel,generic,entry,backward,derivative,comparator,none,,softmax_non_inner,
@@ -3422,7 +3422,7 @@ ops/split_copy.py:31:_split_copy_contig_kernel,generic,entry,forward,unpaired,se
 ops/split_copy.py:67:_split_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/split_with_sizes_copy.py:28:split_indexed_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/sqrt.py:29:sqrt_func,generic,pointwise,forward,independent,validated,observed,ops/sqrt.py:37:_sqrt_backward_kernel,sqrt,
-ops/sqrt.py:37:_sqrt_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,sqrt,
+ops/sqrt.py:37:_sqrt_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,hopper_sqrt|sqrt,
 ops/square.py:28:square_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/square.py:34:square_func_hp,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/squeeze_copy.py:14:_squeeze_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -21135,15 +21135,15 @@ runtime/backend/_nvidia/hopper/ops/mul.py:442:mul_broadcast_2d_kernel,nvidia,ent
 runtime/backend/_nvidia/hopper/ops/mul.py:557:_head_mul,nvidia,entry,forward,specialized,validated,observed,runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,hopper_mul_head,
 runtime/backend/_nvidia/hopper/ops/mul.py:565:_plane_mul,nvidia,entry,forward,specialized,validated,observed,runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,hopper_mul_plane,
 runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,nvidia,entry,backward,derivative,comparator,none,,hopper_mul_head|hopper_mul_plane,
-runtime/backend/_nvidia/hopper/ops/softmax.py:29:_single_tail_softmax,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-runtime/backend/_nvidia/hopper/ops/sqrt.py:37:sqrt_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+runtime/backend/_nvidia/hopper/ops/softmax.py:29:_single_tail_softmax,nvidia,entry,forward,independent,validated,observed,ops/softmax.py:416:softmax_backward_row_kernel,hopper_softmax,
+runtime/backend/_nvidia/hopper/ops/sqrt.py:37:sqrt_kernel,nvidia,entry,forward,independent,validated,observed,ops/sqrt.py:37:_sqrt_backward_kernel,hopper_sqrt,
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:86:_get_tile,nvidia,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:107:_tle_w8a8_block_fp8_bmm_compute_partition,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:214:_tle_w8a8_block_fp8_bmm_load_partition,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:283:w8a8_block_fp8_bmm_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:417:w8a8_block_fp8_bmm_kernel_splitk,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:529:w8a8_block_fp8_bmm_kernel_general,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-runtime/backend/_nvidia/ops/add.py:25:add_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+runtime/backend/_nvidia/ops/add.py:25:add_kernel,nvidia,entry,forward,single,validated,observed,ops/add.py:67:_add_backward_kernel,nvidia_add,
 runtime/backend/_nvidia/ops/cudnn_batch_norm.py:37:_train_fused,nvidia,entry,forward,specialized,validated,observed,ops/cudnn_batch_norm_backward.py:57:cudnn_batch_norm_backward_kernel,cudnn_bn_nvidia|cudnn_bn_nvidia_loop,
 runtime/backend/_nvidia/ops/cudnn_batch_norm.py:92:_train_partial,nvidia,entry,forward,specialized,validated,observed,ops/cudnn_batch_norm_backward.py:57:cudnn_batch_norm_backward_kernel,cudnn_bn_nvidia_split,
 runtime/backend/_nvidia/ops/cudnn_batch_norm.py:117:_train_finish,nvidia,entry,forward,specialized,validated,observed,ops/cudnn_batch_norm_backward.py:57:cudnn_batch_norm_backward_kernel,cudnn_bn_nvidia_split,
@@ -21153,11 +21153,11 @@ runtime/backend/_nvidia/ops/cudnn_batch_norm_backward.py:95:_backward_apply,nvid
 runtime/backend/_nvidia/ops/embedding_bag_backward.py:33:_validate_max,nvidia,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 runtime/backend/_nvidia/ops/embedding_bag_backward.py:82:max_owned_tiles,nvidia,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 runtime/backend/_nvidia/ops/embedding_bag_backward.py:160:max_shared_tiles,nvidia,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-runtime/backend/_nvidia/ops/gelu.py:32:gelu_none,nvidia,pointwise,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/ops/gelu.py:40:gelu_tanh,nvidia,pointwise,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/ops/gelu.py:49:gelu_backward_none,nvidia,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-runtime/backend/_nvidia/ops/gelu.py:64:gelu_backward_tanh,nvidia,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-runtime/backend/_nvidia/ops/masked_scatter.py:33:_checked_dense,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+runtime/backend/_nvidia/ops/gelu.py:32:gelu_none,nvidia,pointwise,forward,single,validated,observed,runtime/backend/_nvidia/ops/gelu.py:49:gelu_backward_none,nvidia_gelu,
+runtime/backend/_nvidia/ops/gelu.py:40:gelu_tanh,nvidia,pointwise,forward,single,validated,observed,runtime/backend/_nvidia/ops/gelu.py:64:gelu_backward_tanh,nvidia_gelu_tanh,
+runtime/backend/_nvidia/ops/gelu.py:49:gelu_backward_none,nvidia,pointwise,backward,derivative,comparator,none,,nvidia_gelu,
+runtime/backend/_nvidia/ops/gelu.py:64:gelu_backward_tanh,nvidia,pointwise,backward,derivative,comparator,none,,nvidia_gelu_tanh,
+runtime/backend/_nvidia/ops/masked_scatter.py:33:_checked_dense,nvidia,entry,forward,multiple,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_checked|masked_scatter_checked_rows,
 runtime/backend/_nvidia/ops/nonzero.py:33:_count_tiles,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/ops/nonzero.py:42:_write_tiles,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/turing/ops/_safe_softmax.py:27:_safe_softmax_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

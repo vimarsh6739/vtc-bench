@@ -7,6 +7,12 @@ else:
 
 
 OPS = (
+    "lu_lower",
+    "lu_lower_double",
+    "lu_upper",
+    "lu_upper_double",
+    "lu_unpack",
+    "lu_unpack_double",
     "matrix_exp_product",
     "matrix_exp_sum",
     "matrix_exp_staged",
@@ -28,7 +34,61 @@ OPS = (
 )
 
 
+def _lu_unpack(op, config, rand, generated):
+    import torch
+    import triton
+    import flag_gems as fg
+    from flag_gems.ops.lu_unpack import lu_unpack_l_kernel, lu_unpack_u_kernel
+
+    lower = op.startswith("lu_lower")
+    joint = op.startswith("lu_unpack")
+    m, n = (43, 29) if config == "tail" else (256, 128)
+    if not lower:
+        m, n = n, m
+    k = min(m, n)
+    x = rand(2, n, m).transpose(1, 2) if config == "tail" else rand(2, m, n)
+    pivots = torch.arange(1, k + 1, dtype=torch.int32).repeat(2, 1)
+
+    def reference(x, pivots):
+        _, l, u = torch.lu_unpack(x, pivots, unpack_pivots=False)
+        return (l, u) if joint else (l if lower else u)
+
+    def forward(x, pivots):
+        if joint:
+            return fg.lu_unpack(x, pivots, unpack_pivots=False)[1:]
+        rows, width = (m, k) if lower else (k, n)
+        out = x.new_empty((2, rows, width))
+        kernel = lu_unpack_l_kernel if lower else lu_unpack_u_kernel
+        kernel[(2 * rows,)](
+            x,
+            out,
+            m,
+            n,
+            k,
+            *x.stride(),
+            *out.stride(),
+            min(1024, triton.next_power_of_2(width)),
+        )
+        return out
+
+    def backward(xs, ys, dy):
+        l, u = dy if joint else ((dy[0], None) if lower else (None, dy[0]))
+        return fg.lu_unpack_backward(l, u, m, n)
+
+    return Case(
+        dict(lu=x, pivots=pivots),
+        ("lu",),
+        forward,
+        reference,
+        backward,
+        differentiable=(0, 1) if joint else (0,),
+        generated_launches=2 if joint else 1,
+    )
+
+
 def make(op, config, rand, generated):
+    if op.startswith("lu_"):
+        return _lu_unpack(op, config, rand, generated)
     if op.startswith("matrix_exp_"):
         return _matrix_exp(op, config, rand, generated)
 

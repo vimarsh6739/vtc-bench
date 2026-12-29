@@ -515,3 +515,14 @@ def test_flash_packed_setup_and_split_provenance():
     for change in [dict(recomputation=[]), dict(derivative=row["derivative"][::-1])]:
         with pytest.raises(RuntimeError):
             verify_dispatch(entry, dict(row, **change))
+
+
+def test_nvidia_gelu_precision_diagnostic():
+    from .benchmark import select_dtypes
+
+    for dtype in ("fp16", "bf16"):
+        available, skipped = select_dtypes(
+            ["nvidia_gelu", "nvidia_gelu_tanh", "gelu"], dtype
+        )
+        assert available == {"nvidia_gelu_tanh": dtype, "gelu": dtype}
+        assert "erf" in skipped["nvidia_gelu"]
