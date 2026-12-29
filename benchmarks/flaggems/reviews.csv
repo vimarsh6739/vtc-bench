@@ -200,6 +200,8 @@ ops/addmm.py:59:addmm_kernel,single,unique,ops/addmm.py:142:addmm_backward_kerne
 ops/addmv.py:71:addmv_kernel,single,unique,ops/addmv.py:110:addmv_backward_kernel,
 ops/addr.py:35:addr_kernel,single,unique,ops/addr.py:86:addr_backward_kernel,
 ops/affine_grid_generator.py:30:affine_grid_generator_kernel,multiple,family,ops/affine_grid_generator_backward.py:26:_affine_grid_generator_backward_2d_kernel|ops/affine_grid_generator_backward.py:139:_affine_grid_backward_2d_per_elem_kernel|ops/affine_grid_generator_backward.py:214:_affine_grid_generator_backward_3d_kernel,A 2D alternative generates per-element contributions for reduction.
+ops/alpha_dropout.py:53:alpha_dropout_forward_kernel,random,unique,ops/dropout.py:92:dropout_backward_kernel,Same four Philox tiles as the generic dropout sampler. Use its mask derivative with the original affine scale.
+ops/alpha_dropout_.py:52:_alpha_dropout_inplace_kernel,random,unique,ops/dropout.py:92:dropout_backward_kernel,"In-place, same four Philox tiles and affine scale."
 ops/amax.py:193:amax_kernel_1,stage,unique,ops/amax.py:43:amax_backward_kernel,
 ops/amax.py:213:amax_kernel_2,stage,unique,ops/amax.py:43:amax_backward_kernel,
 ops/amax.py:229:amax_kernel,selection,unique,ops/amax.py:43:amax_backward_kernel,
@@ -416,6 +418,7 @@ ops/dot.py:31:dot_kernel,single,unique,ops/dot_backward.py:61:_dot_backward_kern
 ops/dot.py:47:dot_kernel_1,stage,unique,ops/dot_backward.py:61:_dot_backward_kernel,
 ops/dot.py:63:dot_kernel_2,stage,unique,ops/dot_backward.py:61:_dot_backward_kernel,
 ops/dropout.py:34:dropout_forward_kernel,random,unique,ops/dropout.py:92:dropout_backward_kernel,RNG counter and mask must match the original launch without advancing the counter.
+ops/dropout_.py:34:dropout_inplace_kernel,random,unique,ops/dropout.py:92:dropout_backward_kernel,Replay the exact counter on a private read/write point and seed.
 ops/dstack.py:112:_dstack_token_kernel,host,host,@ops/dstack.py:315:backward,Backward uses slices of the seed.
 ops/dstack.py:91:_dstack_copy_kernel,host,host,@ops/dstack.py:315:backward,Backward uses slices of the seed.
 ops/elu.py:30:elu_forward_kernel,single,family,ops/elu.py:42:elu_backward_kernel_with_self|ops/elu.py:56:elu_backward_kernel_with_result|ops/elu.py:89:elu_backward_grad_input_kernel|ops/elu.py:186:elu_backward_grad_input_kernel_with_self|ops/elu.py:201:elu_backward_grad_input_kernel_with_result,Saved-result and input-based formulas have different domains.
@@ -432,6 +435,11 @@ ops/exponential_.py:327:_exponential_cuda,random,host,@ops/exponential_.py:353:b
 ops/fake_quantize_per_channel_affine_cachemask.py:39:fake_quantize_per_channel_affine_cachemask_kernel,surrogate,unique,ops/fake_quantize_per_channel_affine_cachemask_backward.py:27:fake_quantize_per_channel_affine_cachemask_backward_kernel,
 ops/fake_quantize_per_tensor_affine_cachemask.py:160:fake_quantize_per_tensor_affine_cachemask_kernel,surrogate,unique,ops/fake_quantize_per_tensor_affine_cachemask_backward.py:59:_cachemask_bwd_kernel,
 ops/fake_quantize_per_tensor_affine_cachemask.py:252:_fq_strided_kernel,surrogate,unique,ops/fake_quantize_per_tensor_affine_cachemask_backward.py:59:_cachemask_bwd_kernel,
+ops/feature_alpha_dropout.py:36:feature_alpha_dropout_mask_kernel,auxiliary,none,,The random boolean channel-mask generator is passive. The application has a strided mask derivative.
+ops/feature_alpha_dropout.py:60:feature_alpha_dropout_apply_kernel,random,explicit,ops/native_dropout_backward.py:39:_dropout_backward_strided_kernel,The random boolean channel-mask generator is passive. The application has a strided mask derivative.
+ops/feature_alpha_dropout_.py:36:feature_alpha_dropout_inplace_mask_kernel,auxiliary,none,,In-place application with passive channel mask.
+ops/feature_alpha_dropout_.py:60:feature_alpha_dropout_inplace_apply_kernel,random,explicit,ops/native_dropout_backward.py:39:_dropout_backward_strided_kernel,In-place application with passive channel mask.
+ops/feature_dropout.py:44:feature_dropout_kernel,random,explicit,ops/native_dropout_backward.py:26:_dropout_backward_flat_kernel,One decision per channel. The hand side must first recover the actual decisions from the mixed seed.
 ops/fill.py:32:fill_scalar_func,host,host,@ops/fill.py:84:backward|@ops/fill.py:107:backward|@ops/fill.py:119:backward|@ops/fill.py:131:backward|@ops/fill.py:142:backward,The tensor value gradient is a reduction. The target itself has zero gradient.
 ops/fill.py:40:fill_tensor_func,multiple,explicit,ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2,The tensor value gradient is a reduction. The target itself has zero gradient.
 ops/flash_kernel.py:1119:flash_fwd_splitkv_combine_kernel,multiple,family,ops/flash_attention_backward.py:146:_flash_attn_bwd_dq_fused|ops/flash_attention_backward.py:374:_flash_attn_bwd_dkv|ops/flash_attention_backward.py:625:_flash_attn_bwd_varlen_dq_fused|ops/flash_attention_backward.py:839:_flash_attn_bwd_varlen_dkv|ops/flash_attention_backward.py:1576:_aten_flash_bwd_dq|ops/flash_attention_backward.py:1703:_aten_flash_bwd_dkv|ops/flash_attention_backward.py:1857:_aten_flash_bwd_small,Match fixed and variable-length contracts. Split-KV also has a combine stage.

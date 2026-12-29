@@ -572,3 +572,17 @@ def test_registered_primitives_must_follow_the_original_node():
     verify_dispatch(entry, row)
     with pytest.raises(RuntimeError):
         verify_dispatch(entry, dict(row, derivative=kernels[::-1]))
+
+
+def test_preserve_byte_mask_output():
+    import torch
+    from .measurement import check
+
+    expected = {"mask": torch.tensor([1, 0, 1], dtype=torch.uint8)}
+    check(expected, expected, torch.float32)
+    for replacement in (
+        expected["mask"].bool(),
+        torch.tensor([1, 1, 1], dtype=torch.uint8),
+    ):
+        with pytest.raises(AssertionError, match="Wrong discrete output"):
+            check({"mask": replacement}, expected, torch.float32)

@@ -28,6 +28,8 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "fused_dropout_1d_double",
+    "fused_dropout_double",
     "experimental_trunc_double",
     "experimental_frac_double",
     "zeta_strided_double",

@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 805 FP32, 27 FP16, 2 BF16 and 55 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 609 one-to-one backward comparisons
-are the primary group. 271 comparisons include more than one backward
+The current checkpoint contains 817 FP32, 27 FP16, 2 BF16 and 57 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 619 one-to-one backward comparisons
+are the primary group. 275 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 686 distinct differentiated
-definitions. These include 684 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 695 distinct differentiated
+definitions. These include 693 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,252 definitions
-in 440 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,260 definitions
+in 446 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 686 | Actual differentiated source exercised against FP64 |
-| comparator | 437 | Handwritten side of a validated comparison |
+| validated | 695 | Actual differentiated source exercised against FP64 |
+| comparator | 442 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,115 | Other roles or blockers documented per definition |
+| separate | 22,101 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 713 includes 686 validated definitions,
+The reviewed comparison set of 722 includes 695 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3948,4 +3948,54 @@ python run-benchmark.py flaggems --op experimental_copy experimental_permute exp
 python run-benchmark.py flaggems --op experimental_log_softmax_backward experimental_log_softmax_interior_backward --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_experimental_layout.py)
 PYTHONPATH=flaggems-ref/src:benchmarks/flaggems python -c 'import flag_gems, reference_issues as r; r.nearest3d_window(flag_gems)'
+```
+
+### Dropout and replay of stochastic activations
+
+Nine training or mask-application definitions have 14 comparisons. The
+runner verifies the realized mask as well as the values and input VJP.
+The CPU oracle distinguishes adjacent Philox counters from interleaved
+words and reproduces the channel hash with integer arithmetic. The fixed
+seed and counter are launch arguments. Reverse never advances a generator.
+
+* For ordinary dropout, the existing backward ABI supplies the mask and
+  scale only. A constexpr branch reads those passive inputs before the
+  same scaled product as in training. A zero point is valid because this
+  map is linear for fixed decisions. Compare the regular, native and
+  experimental explicit derivatives separately. Of the 45 experimental
+  definitions, 40 are integrated, two are comparators and three lack
+  a differentiable input or a defined derivative.
+* Both fused kernels accept a byte mask as a passive saved output in the
+  seeded reverse. A separate case covers the mask-only callback. This
+  callback uses the generic primal's mask-input specialization just as
+  it does for a caller that did not record the seed.
+* The in-place dropout and two alpha dropout launches already know the
+  four-lane counter layout. They return no mask. Compare replay in VTC
+  with the existing dropout forward for recovering the decisions and
+  the explicit scaled backward. Similarly the feature dropout comparator
+  recovers gates from a unit input using the original channel kernel.
+  These four comparisons count both hand launches. The two feature
+  alpha application kernels take their existing channel mask as passive
+  metadata. The native backward reads a broadcast view of those gates.
+
+**Saved Boolean outputs.** A passive Boolean mask written in forward
+should be reusable like a byte mask. On dev32 the 32-lane example below
+raises `saved-output-args requires known pointer accesses` for `bool`
+and passes for `byte`. This appears to be a saved-output pointer analysis
+limitation. The mask-input specialization above preserves the Boolean
+ABI and needs no new storage for decisions. Ordinary and fused training
+still use their original RNG and launch heuristics.
+
+Both arms passed all 12 non-double comparisons at FP32, FP16 and BF16
+and both double cases at FP64. Both shapes passed at default precision.
+The upstream quick runs passed 345 tests per checkout, excluding the
+opt-in large 64-bit case. The fork also passed 29 targeted tests.
+
+```bash
+python run-benchmark.py flaggems --op dropout dropout_native dropout_experimental fused_dropout fused_dropout_1d fused_dropout_mask --check-only
+python run-benchmark.py flaggems --op fused_dropout_double fused_dropout_1d_double --check-only
+python run-benchmark.py flaggems --op dropout_inplace alpha_dropout alpha_dropout_inplace feature_dropout feature_alpha_dropout feature_alpha_dropout_inplace --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_dropout.py)
+python benchmarks/flaggems/saved_bool_probe.py bool
+python benchmarks/flaggems/saved_bool_probe.py byte
 ```
