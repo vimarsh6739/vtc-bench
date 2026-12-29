@@ -222,14 +222,48 @@ on a free GPU in the primary environment. Peak allocated memory was 21 GiB.
 )
 ```
 
-The [position storage test](TRACKING.md#position-embeddings) also ran in
-a separate process, this time using the FBGEMM environment.
+The [position](TRACKING.md#position-embeddings) and
+[jagged BMM](TRACKING.md#jagged-matrix-multiplication) storage tests ran
+separately in the FBGEMM environment. Both compare large tensors in row
+ranges using the original tolerances. We used expandable segments for
+the large BMM assertion.
 
 ```sh
 (
   cd generative-recommenders-vtc
   python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' -q \
     generative_recommenders/ops/tests/position_test.py
+  PYTORCH_ALLOC_CONF=expandable_segments:True python -c \
+    'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' -q \
+    generative_recommenders/ops/tests/jagged_tensors_test.py::JaggedTensorsTest::test_jagged_dense_bmm_broadcast_add_triton_large_tensor
+)
+```
+
+We also verified the AOT wrappers with
+`python -m pytest -q generative_recommenders/tests/test_triton_aot_torch_package.py`
+from the fork root.
+
+### Storage tests above device capacity
+
+[managed.py](repros/managed.py) is an optional correctness helper for
+Linux CUDA hosts that support managed memory oversubscription. It builds
+a temporary allocator using `c++` and the CUDA toolkit at `CUDA_HOME`.
+A PyTorch memory pool uses `cudaMallocManaged` for the test process.
+Autograd runs on the calling thread to keep the backward in that pool.
+This allows the driver to page tensors to host RAM. Use ordinary pytest
+on a sufficiently large GPU. Keep the helper out of all timing runs.
+
+The [eight full packing checks](TRACKING.md#jagged-tensor-api) use
+the primary environment. To run the upstream storage case below,
+use the FBGEMM environment and one process per test.
+
+```sh
+(
+  cd generative-recommenders-vtc
+  export CUDA_HOME=/usr/local/cuda-12.9
+  helper=../benchmarks/generative-recommenders/repros/managed.py
+  tests=generative_recommenders/ops/tests
+  python "$helper" --pytest -x -v "$tests/jagged_tensors_test.py::JaggedTensorsTest::test_concat_2D_jagged_large_tensor"
 )
 ```
 

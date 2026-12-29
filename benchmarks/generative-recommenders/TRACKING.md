@@ -90,8 +90,9 @@ Counts below are test methods unless a row names individual examples.
 |---|---|
 | Fork AD regressions | 65 passed |
 | LayerNorm, RMS, mm, FP8, signatures and HSTU bias | 29 passed. Three need internal Hammer tools, one needs SM100 and one needs A100 with TLX. Two further large-tensor methods passed in separate processes. |
-| Jagged, Helion, multirow and position | 21 passed. The full [position](#position-embeddings) and [BMM](#jagged-matrix-multiplication) storage tests passed separately. The concat storage method is excluded from this count. |
+| Jagged, Helion, multirow and position | 21 passed. The full [position](#position-embeddings), [BMM](#jagged-matrix-multiplication) and [concat](#jagged-tensor-api) storage tests passed separately. Eight additional full packing grids matched FP64 exactly. |
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
+| AOT packaging | One passed, covering all AOT wrapper modules |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
 | Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory. Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
 | Composed preprocessing and attention | 150 examples passed, including all four combinations of recomputing UVQK and the normalized input |
@@ -335,7 +336,7 @@ python benchmarks/generative-recommenders/repros/inline_return.py          # pas
 Both checkouts passed all 11 legacy concat comparisons, including the
 long tile-search configuration. The alternative Helion concat API uses
 the same 47 or 53 as the primal and originally launched 58 for backward.
-Commit `38f2098` routes it to the corresponding generated reverse and
+[Commit `38f2098`](https://github.com/vimarsh6739/generative-recommenders/commit/38f209889ad62d3f081e8ff0805381f9c38f63d7) routes it to the corresponding generated reverse and
 tests both forward choices. This wrapper is not a new Triton definition.
 
 * **50, 51, 56, 57** retain the input and two offset arrays. Helpers 49 and
@@ -354,7 +355,7 @@ tests both forward choices. This wrapper is not a new Triton definition.
   In the fork a masked-out empty side has a private non-null placeholder
   with a correctly shaped empty gradient. Dense offsets that are unused
   are passed as `None`. A fully empty result skips the reverse launch.
-  Commit `7ce32d8` checks all three concat schedules. From the fork run
+  [Commit `7ce32d8`](https://github.com/vimarsh6739/generative-recommenders/commit/7ce32d8ed0127663b05541efb1d39330a546de08) checks all three concat schedules. From the fork run
   `python -m pytest generative_recommenders/ops/tests/vtc_jagged_test.py`.
 
 * **58** differentiates the checked-in Helion-generated Triton kernel.
@@ -412,6 +413,36 @@ python run-benchmark.py generative-recommenders --op tensor-concat --op tensor-c
   --op tensor-split --op tensor-split-multi --check-only
 ```
 
+**Full packing grids.** All eight combinations of concat and split,
+single-row and multirow kernels, and BF16 and FP32 passed an independent
+check of every output and input gradient. The dense left side has
+130 × 32,768 rows. The right side has lengths from 1 to 10, for
+2,181,410,816 elements in the packed tensor. Each sequence is checked
+against FP64 PyTorch autograd, with exact comparisons and random
+cotangents. After checking outputs the script retains the autograd edges
+and releases the output storage. Use `--batch 2` for a small test.
+
+Two cases exceeded the 31.36 GiB device capacity. The ID 69 FP32 check
+used 32.51 GiB, including the private seed copy. The ID 73 FP32 check
+used 40.63 GiB, including private seeds and output storage. The unchanged
+upstream large concat test also passed at 32.51 GiB. That test checks
+execution only. The [validation-only allocator](README.md#storage-tests-above-device-capacity)
+uses CUDA managed memory on this host for those three calls. There is
+no such allocator in the paired runner.
+
+```sh
+p=benchmarks/generative-recommenders/repros
+for op in concat split; do
+  python "$p/long_packing.py" "$op"
+  python "$p/long_packing.py" "$op" --multirow
+done
+python "$p/long_packing.py" concat --fp32
+python "$p/long_packing.py" split --multirow --fp32
+export CUDA_HOME=/usr/local/cuda-12.9
+python "$p/managed.py" "$p/long_packing.py" concat --multirow --fp32
+python "$p/managed.py" "$p/long_packing.py" split --fp32
+```
+
 ### Position embeddings
 
 **84** reuses the original two integer index tensors as passive saved
@@ -459,8 +490,9 @@ A separate check used the full 2,181,038,080-element input with
 nonuniform BF16 seeds and FP32 tables. The reference used FP64 autograd
 one sequence at a time and accumulated the shared parameters across
 sequences. Relative L2 errors were 0.00230 for the output, zero for the
-input gradient, 5.54e-9 for the position table and 3.28e-6 for the time
-table. Peak PyTorch allocation was 20.51 GiB. Use `--batch 2` for a
+input gradient, 5.54e-9 for the position table and 3.82e-6 for the time
+table on the final run. The first time-table measurement was 3.28e-6.
+Both orders of atomic updates passed. Peak allocation was 20.51 GiB. Use `--batch 2` for a
 small check. The upstream tests need [FBGEMM](README.md#upstream-tests).
 
 ```sh
