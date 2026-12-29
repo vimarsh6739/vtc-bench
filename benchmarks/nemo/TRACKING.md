@@ -28,6 +28,8 @@ The [runner](README.md) reports phase ratios for these larger comparisons.
 The [upstream test selection](UPSTREAM.md) passed **766 tests** on the
 [original integration](https://github.com/vimarsh6739/Speech/commit/57ec2135bcf594927696050ad2f0bc85b17d480f). This includes 732 existing cases and 34 new regressions.
 One existing CTC case uses the FP64 gradient oracle explained below.
+The [updated caller](https://github.com/vimarsh6739/Speech/commit/decfc152f0c58c33db817fb6030367cf365ed99c)
+with [dev38](#dev38-validation) passed the same selection, with the same skip.
 The counts below are disjoint. Earlier counts in the per-operator notes refer to
 overlapping test runs during integration.
 
@@ -53,6 +55,10 @@ The dev35 follow-up adds four [larger vocabulary cases](README.md#larger-rnn-t-g
 a 128-lane CTC case and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both arms passed
 all 58 standard comparisons. The three reference diagnostics stay
 outside the timing set.
+
+The [dev38 compiler](#dev38-validation) passes all 58 comparisons with
+each caller at seed 42. The [TF32 check](#tf32-relu-boundary) at
+seed 2027 has one shared numerical failure.
 
 ## Optimization progress
 
@@ -217,9 +223,9 @@ measurements use the same shared-device protocol as the dot trial.
 
 The larger of the two FP32 gradient errors moved from 3.04e-7 to
 3.18e-7 in relative L2. The limit remains 3e-6.
- Two additional CUDA tests exercise
-large shifts, equal maxima, masked tails, a zero seed and the partial
-objective. The partial objective retains all six reductions.
+Two additional CUDA tests exercise large shifts, equal maxima,
+masked tails, a zero seed and the partial objective. The partial objective
+retains all six reductions.
 
 The production projection has a separate opportunity. Its backward
 loop reads a matrix of shifted logits only to exponentiate it again.
@@ -264,7 +270,7 @@ generated forward paths had the same launch geometry and executable
 code. Compare the [timing controls](performance.md#controls) before
 attributing an improvement to the compiler.
 
-### Masked attention trial
+### Masked attention
 
 The previous attention transformation matched a value dot with
 narrowed probabilities in forward mode. NeMo replays this dot in
@@ -284,10 +290,37 @@ for FP16. All four NeMo configurations passed FP64 checks.
 For the 13-frame FP32 case the trial made a 64 × 64 tile fit the
 device. The fallback ladder then did more masked work. Spills went
 from 30 to 240 and the backward phase took 54.35 µs instead of
-42.42 µs. Check that retaining the original code for a loop shorter
-than one tile avoids this regression. Use
+42.42 µs. The final change preserves the earlier code for a provably
+partial FP32 tile. All four cases match the intended builds in both
+FP64 error measurements and native instructions. The short case
+matches dev37 and the other three match the trial. Run
 `python run-benchmark.py nemo --op rel-pos --config all --phase both`
 and compare the event traces as well as phase times.
+
+### Dev38 validation
+
+[VTC dev38](https://github.com/EnzymeAD/vtc/commit/63577cc67a7226302efb44e7ead15c5ba1355f87)
+enables the [attention proof](https://github.com/EnzymeAD/Enzyme-JAX/commit/8541ed3ef74204fa9d8e2dc60545b91bc6394310)
+for fast reverse mode. The [wheel commit](https://github.com/EnzymeAD/Enzyme-JAX/commit/906afc7f36e85f09b6d308b59cc4c7dc35cfbea2)
+changes only the version. Five CUDA regressions check both cotangents,
+repeated accumulation and the case where the log normalizer is
+unmasked. Across all 58 configurations only the three intended
+attention backward kernels changed native instructions from dev37.
+
+Both arms passed all 58 checks at seeds 42 and 123 on the updated
+caller. VTC passed all three frozen-reference diagnostics at seed 42.
+The two early exits, shared barrier, saved reduction and first FP32
+projection tile probes pass. Only the deliberately unbounded loop
+still fails to lower in these compiler probes. For the large-offset
+check the maximum relative L2 error was 2.42e-7 both below and above
+2³¹ position elements.
+
+The 130 Triton compiler tests and 159 raw-launch tests passed. All 192
+VTC tests passed in both the editable and wheel installations with no
+CUDA skips. The 14 JVP cases and 111 Liger cases passed FP64 checks
+on both arms. The [ASR suite](UPSTREAM.md) passed 766 tests, including
+the 21 checks on a non-current GPU. Only the test requiring 64 GiB
+of device memory skipped.
 
 ## Compiler follow-up
 
@@ -296,7 +329,7 @@ and compare the event traces as well as phase times.
 | Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) with `unbounded` still needs a bound on tape length. Reduce the gap between shape-derived scratch bounds and actual lengths. |
 | Replay and storage | CTC and vocabulary projection | The optional saved outputs now compile. Reusing only the final loss or log normalizer leaves intermediate recurrence storage intact. Investigate storing less of the recurrence and replaying only cheap terms. |
 | Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) still compiles three variants with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
-| Resource pressure | Both projections, packed convolution and attention | On dev36 the [FP32 tile probe](repro/chunk_resources.py) asks for 114,688 shared bytes on SM120. Tiling the contraction fits the device. Inspect spills, shared storage and reuse of projected logits. |
+| Resource pressure | Both projections, packed convolution and attention | The [FP32 tile probe](repro/chunk_resources.py) now needs 57,344 shared bytes, down from 114,688. Look at the BF16 production cases next. The plain projection still uses 603,648 bytes of scratch per program. |
 | Deterministic reductions | Packed convolution and attention | The caller replicates inputs for overlapping windows or issues ordered reverse launches. Explore fixed-order reductions with lower temporary storage and more parallelism. |
 | Numerical accuracy | CTC and RNN-T lattice | Keep the independent FP64 checks and mass identities when optimizing recurrence arithmetic. |
 
@@ -537,8 +570,8 @@ gradient atomics per tile and merging tap layouts are worth profiling.
 #### TF32 ReLU boundary
 
 The primary seed is 42. In a second full check at seed 2027, 57/58
-comparisons passed. Both arms failed `subsampling/tf32` on dev37,
-also reproduced on the unchanged dev35 baseline. The weight gradient
+comparisons passed. Both arms failed `subsampling/tf32` on dev37
+and dev38, also reproduced on the unchanged dev35 baseline. The weight gradient
 of the first convolution had relative L2 error 0.002285 and relative
 maximum error 0.006993. Both exceed the original limits of 0.002 and
 0.005. The bias gradient also failed when checked separately.
@@ -611,12 +644,14 @@ before any contribution is committed. For a longer sequence, parallel
 deterministic reductions and reduced scratch per program could avoid
 both the serialized launches and large temporary allocations.
 
-All four comparison cases passed, including bitwise repeats. The ragged
+All four comparison cases passed, including bitwise repeats. On dev35 the ragged
 113-frame, 44-wide FP32 case used four generated launches and reached a
 maximum relative L2 error of 3.69e-7. Each program reserved 50,688 bytes
 of scratch and reported 432 spills. The default 13-frame case needed one
 launch and 8,576 bytes per program. The original used three launches in
-both cases. A separate 256-wide BF16 probe passed FP64 checks with a
+both cases. [Dev38](#masked-attention) cuts the ragged scratch to 16,896
+bytes and spills to 280 with a maximum relative L2 error of 3.57e-7.
+A separate 256-wide BF16 probe passed FP64 checks with a
 maximum relative L2 error of 0.00278.
 
 The two relevant upstream test classes passed 32 tests including dropout
@@ -679,14 +714,15 @@ Three opportunities stand out on the tested RTX 5090.
   initializes gradients explicitly and resets each autotuning trial.
   Separating the optimization from grid specialization could enable both.
 * Run `python benchmarks/nemo/repro/chunk_resources.py`. The first FP32
-  chunk tile (128, 32, 128 with four warps and four stages) requires
-  114,688 shared bytes in reverse, exceeding the 101,376-byte limit.
+  chunk tile (128, 32, 128 with four warps and four stages) needed
+  114,688 shared bytes in reverse on dev36, exceeding the 101,376-byte
+  limit. It now passes on dev38 with 57,344 shared bytes and 258 spills.
   The comparison uses the second (128, 64, 128 with four warps and three
   stages) in both arms. This tile works but reported 4,826 spills on
-  dev35 and 4,464 on dev36 versus 1,190 in the original. Investigate
-  scheduling and register pressure.
+  dev35, 4,464 on dev36 and 274 on dev38 versus 1,190 in the original.
+  Check these two configurations separately when studying register pressure.
 * Run `python run-benchmark.py nemo --op rnnt-joint --config production --check-only`.
-  Both compiler builds used 603,648 bytes of global scratch per program.
+  Dev35 through dev38 used 603,648 bytes of global scratch per program.
   The backward phase peaked at 8,630,784 additional bytes versus
   5,095,424 for NeMo. Explore replaying less of the normalization and
   avoiding physical copies of broadcast inputs.
@@ -735,8 +771,10 @@ The initial BF16 generated reverse reserved 596,736 bytes of global scratch per
 program and the phase used 15,508,992 additional bytes versus 6,008,832
 for the original. The small FP32 chunked variant reported 4,686 spills
 versus 376. The new caller eliminates redundant target projections.
-Scheduling the loop to keep fewer tiles live remains useful. A caller-side improvement would let the two halves of a chunk
-keep their original leading offsets, avoiding a temporary concatenation.
+With the dev38 compiler, the production scratch drops to 299,520 bytes
+per program and the FP32 chunked case reports 28 spills. A caller-side
+improvement would let the two halves of a chunk keep their original
+leading offsets, avoiding a temporary concatenation.
 
 All six paired fixed-tile production tests passed as well. Like the
 six tests for the plain projection, they check every candidate that
