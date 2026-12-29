@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from compat import NEEDS, prepare
+from compat import NEEDS, ReferencePorts
 from registry import OPS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,25 +41,28 @@ def worker(arm, request, result):
     if not (checkout / ".git").exists():
         raise RuntimeError(f"Run git submodule update --init -- {NAME}-ref {NAME}-vtc")
     used_ports = []
-    imports = checkout
     if arm == "ref":
         names = {NEEDS[op] for op, _ in request["pairs"] if op in NEEDS}
         if names:
-            imports = result.parent / "ported-ref"
-            used_ports = prepare(checkout, imports, names)
+            ports = ReferencePorts(checkout, ROOT / "results" / NAME / "reference-ports", names)
+            sys.meta_path.insert(0, ports)
+            used_ports = ports.records
             print(f"Reference uses the Triton 3.9 compatibility port for {sorted(names)}", flush=True)
-    sys.path.insert(0, str(imports))
+    sys.path.insert(0, str(checkout))
     import generative_recommenders
     import torch
     from measurement import evaluate
 
-    if Path(generative_recommenders.__file__).resolve().parent.parent != imports.resolve():
+    if Path(generative_recommenders.__file__).resolve().parent.parent != checkout.resolve():
         raise RuntimeError("Unexpected generative_recommenders import")
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.set_num_threads(2)
     device = torch.cuda.get_device_properties(0)
     stack = dict(
-        packages={name: version(name) for name in ("torch", "triton", "vtc", "enzyme-ad")},
+        packages={
+            name: version(name)
+            for name in ("torch", "triton", "vtc", "enzyme-ad", "numpy", "gin-config", "einops")
+        },
         python=platform.python_version(),
         torch_commit=torch.version.git_version,
         driver=subprocess.check_output(
@@ -124,9 +127,12 @@ def pair(ref, vtc, request):
             "seed",
             "dtype",
             "contract",
+            "single_backward",
         ):
             if a[field] != b[field]:
                 raise ValueError(f"{key} mismatch in {field}")
+        if a.get("dispatch") != b.get("dispatch"):
+            raise ValueError(f"{key} dispatch mismatch")
         ratios = {}
         if request["mode"] != "check":
             if a.get("timer") != b.get("timer") or a["median_us"].keys() != b["median_us"].keys():

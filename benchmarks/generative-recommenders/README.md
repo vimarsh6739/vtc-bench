@@ -8,6 +8,8 @@ reference launches, generated derivatives and unresolved cases.
 From the repository root, use CUDA PyTorch, NumPy and the [pinned VTC
 environment](../../README.md#artifact-evaluation). Leave the two checkouts
 uninstalled. The runner imports one checkout per child process.
+The local [requirements](requirements.txt) extend the VTC pin with
+the exact Triton build and the library's Python dependencies.
 
 ```sh
 git submodule update --init -- generative-recommenders-ref generative-recommenders-vtc
@@ -86,8 +88,8 @@ cuSPARSELt 0.7.1, NVSHMEM 3.4.5 and NCCL 2.32.7. FBGEMM reports a missing
 compatibility-table entry for this pair. The cumsum and jagged round-trip
 checks and upstream numerical tests ran with the registered operators.
 
-Run the following from the fork with `pytest`, `hypothesis` and
-`parameterized` installed. Importing FBGEMM first registers its CUDA ops.
+Run the following from the fork with `pytest==9.0.3`, `hypothesis==6.152.9`
+and `parameterized==0.9.0` installed. Importing FBGEMM first registers its CUDA ops.
 
 ```sh
 cd generative-recommenders-vtc
@@ -102,9 +104,12 @@ python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' 
 ### Reference compatibility
 
 Triton 3.9 removed `tl.make_block_ptr`. For affected reference cases,
-the worker copies the Python package into its temporary directory, applies
-only the corresponding [compatibility patches](compat/) and verifies both source
-and result hashes. The patches spell out pointer arithmetic, boundary masks
+the worker verifies source and result hashes for each required
+[compatibility patch](compat/) in a temporary directory. Only those
+verified modules are imported from the content-addressed directory under
+`results/generative-recommenders/reference-ports/`. All other imports come
+from the pinned submodule. This keeps the source paths in Triton's cache
+keys stable when the selection of operators changes. The patches spell out pointer arithmetic, boundary masks
 and zero padding. The explicit TMA addmm case also spells out the identity
 when its unavailable epilogue helper would produce just one subtile.
 The ports leave the handwritten derivative arithmetic and

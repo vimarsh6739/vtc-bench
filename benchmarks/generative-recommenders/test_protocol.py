@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from benchmark import NAME, ROOT, pair, select
+from benchmark import NAME, ROOT, git, pair, select
 from registry import OPS
-from compat import PORTS, prepare
+from compat import PORTS, ReferencePorts, prepare
 
 
 class ProtocolTest(unittest.TestCase):
@@ -17,11 +17,25 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(len(select(["all"], [])), len(OPS))
         self.assertRaises(ValueError, select, ["jagged-reverse"], ["unknown"])
 
+    def test_scope(self):
+        for name, spec in OPS.items():
+            with self.subTest(op=name):
+                self.assertTrue(spec.configs)
+                self.assertEqual(len(set(spec.configs)), len(spec.configs))
+                self.assertEqual(spec.configs[0], "default")
+                self.assertTrue(dict(spec.alternatives).keys() <= set(spec.configs))
+                for config in spec.configs:
+                    self.assertEqual(spec.single, len(spec.reference(config)) == 1)
+                if spec.contract != "vjp":
+                    self.assertEqual(name, "fp8-addmm-surrogate")
+                    self.assertEqual(spec.contract, "full-precision-surrogate")
+
     def test_pairing(self):
         fields = dict(
             op="example",
             config="a",
             contract="vjp",
+            single_backward=True,
             seed=42,
             dtype="float32",
             inputs="a",
@@ -37,8 +51,12 @@ class ProtocolTest(unittest.TestCase):
         vtc["rows"][0]["contract"] = "full-precision-surrogate"
         self.assertRaises(ValueError, pair, ref, vtc, request)
         vtc["rows"][0]["contract"] = "vjp"
-        vtc["rows"][0]["inputs"] = "different"
-        self.assertRaises(ValueError, pair, ref, vtc, request)
+        for key in ("inputs", "seeds", "layout", "active", "single_backward", "dispatch", "timer"):
+            with self.subTest(field=key):
+                changed = dict(vtc, rows=[{**vtc["rows"][0], key: "different"}])
+                self.assertRaises(ValueError, pair, ref, changed, request)
+        self.assertRaises(ValueError, pair, ref, dict(vtc, stack={"gpu": "different"}), request)
+        self.assertRaises(ValueError, pair, ref, dict(vtc, rows=[]), request)
 
     def test_compatibility(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -50,11 +68,29 @@ class ProtocolTest(unittest.TestCase):
                 ast.parse(text)
                 self.assertNotIn("tl.make_block_ptr(", text)
 
+    def test_port_paths(self):
+        checkout = ROOT / f"{NAME}-ref"
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            one = ReferencePorts(checkout, cache, {"triton_layer_norm"})
+            many = ReferencePorts(checkout, cache, PORTS)
+            for finder in (one, many):
+                self.assertIsNone(finder.find_spec("generative_recommenders.ops.triton.triton_jagged"))
+            name = "generative_recommenders.ops.triton.triton_layer_norm"
+            self.assertEqual(one.paths[name].parts[-2:], ("triton", "triton_layer_norm.py"))
+            self.assertEqual(one.find_spec(name).origin, many.find_spec(name).origin)
+            one.paths[name].write_text("invalid")
+            with self.assertRaisesRegex(RuntimeError, "cached source"):
+                ReferencePorts(checkout, cache, {"triton_layer_norm"})
+
     def test_inventory(self):
         root = ROOT / f"{NAME}-ref" / "generative_recommenders"
         self.assertTrue(root.exists(), "Initialize the reference submodule")
         found = []
-        for path in root.rglob("*.py"):
+        # Search every tracked Python file, including tests and scripts.
+        files = git(root.parent, "ls-files", "--", "*.py").splitlines()
+        for rel in files:
+            path = root.parent / rel
             source = path.read_text()
             if "triton.jit" in source:
                 for node in ast.walk(ast.parse(source)):
@@ -71,3 +107,9 @@ class ProtocolTest(unittest.TestCase):
         cases = {(s.primal, f"ops/{s.source}") for s in OPS.values()}
         self.assertEqual(len(cases), len(OPS))
         self.assertTrue(cases <= sources)
+        for spec in OPS.values():
+            for name in spec.setup:
+                self.assertIn((name, f"ops/{spec.source}"), sources)
+            for config in spec.configs:
+                for name in spec.reference(config):
+                    self.assertIn((name, f"ops/{spec.backward_source or spec.source}"), sources)

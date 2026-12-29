@@ -28,6 +28,20 @@ python run-benchmark.py jvp --op qgdn-pre --check-only
 python run-benchmark.py jvp --op qgdn-pre
 ```
 
+## Generative Recommenders
+
+The [kernel suite](benchmarks/generative-recommenders/) includes paired
+Triton backward timings and separate multi-launch comparisons. See the
+[inventory and limitations](benchmarks/generative-recommenders/TRACKING.md)
+for the training contract of each primal.
+
+```sh
+git submodule update --init -- generative-recommenders-ref generative-recommenders-vtc
+python run-benchmark.py generative-recommenders --list
+python run-benchmark.py generative-recommenders --op jagged-reverse --check-only
+python run-benchmark.py generative-recommenders --op jagged-reverse
+```
+
 ## Artifact evaluation
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev32`](https://github.com/EnzymeAD/vtc/commit/4285e412ddd5d7c96813331fc5f243e957b9c423), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.

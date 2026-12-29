@@ -16,6 +16,8 @@ class Op:
 
     setup: tuple[str, ...] = ()
     contract: str = "vjp"
+    # Some FP8 wrappers call another module's non-quantized derivative.
+    backward_source: str | None = None
 
     def reference(self, config):
         return dict(self.alternatives).get(config, self.backward)
@@ -209,6 +211,7 @@ OPS = {
         ("_weighted_layer_norm_bwd_dx", "_layer_norm_bwd_dwdb"),
         ("default", "tail", "weight-only"),
         single=False,
+        backward_source="triton/triton_layer_norm.py",
     ),
     "fp8-addmm-surrogate": Op(
         "triton/triton_fp8.py",
@@ -224,5 +227,6 @@ OPS = {
         ("_ln_mul_dropout_bwd_dx_du", "_ln_mul_dropout_bwd_dwdb"),
         ("default", "dropout", "concat", "u", "x", "replay"),
         single=False,
+        backward_source="triton/triton_hstu_linear.py",
     ),
 }

@@ -2,9 +2,11 @@
 
 import argparse
 import hashlib
+from importlib.util import spec_from_file_location
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 PACKAGE = "generative_recommenders"
@@ -54,6 +56,37 @@ def prepare(checkout, target, names):
             dict(file=src.name, original_sha256=before, port_sha256=after, patch_sha256=digest(patch))
         )
     return records
+
+
+class ReferencePorts:
+    """Resolve only the specified reference modules in the worker process.
+
+    Triton 3.9 includes the absolute source filename in the tuning and JIT
+    keys. Placing unchanged modules in a temporary tree forces even an
+    unrelated 288-config BMM to tune again for each mixed suite.
+    """
+
+    def __init__(self, checkout, cache, names):
+        self.paths = {}
+        cache.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=cache) as staging:
+            temp = Path(staging)
+            self.records = prepare(checkout, temp, names)
+            for record in self.records:
+                source = temp / PACKAGE / "ops" / "triton" / record["file"]
+                target = cache / record["port_sha256"] / "triton" / record["file"]
+                target.parent.mkdir(exist_ok=True, parents=True)
+                if not target.exists():
+                    source.replace(target)
+                if digest(target) != record["port_sha256"]:
+                    raise RuntimeError(f"Unexpected cached source for {source.name}")
+                self.paths[f"{PACKAGE}.ops.triton.{source.stem}"] = target
+
+    def find_spec(self, fullname, path=None, target=None):
+        source = self.paths.get(fullname)
+        if source is not None:
+            return spec_from_file_location(fullname, source)
+        return None
 
 
 if __name__ == "__main__":

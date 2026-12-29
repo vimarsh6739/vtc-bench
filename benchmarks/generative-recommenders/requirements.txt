@@ -1,0 +1,5 @@
+-r ../../requirements.txt
+triton==3.9.0+git5155a9a3
+numpy==2.4.6
+gin-config==0.5.0
+einops==0.8.2
