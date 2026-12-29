@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 832 FP32, 27 FP16, 2 BF16 and 62 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 639 one-to-one backward comparisons
+The current checkpoint contains 838 FP32, 27 FP16, 2 BF16 and 62 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 645 one-to-one backward comparisons
 are the primary group. 275 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 710 distinct differentiated
-definitions. These include 708 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 716 distinct differentiated
+definitions. These include 714 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,21 +68,21 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,272 definitions
-in 458 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,286 definitions
+in 468 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 710 | Actual differentiated source exercised against FP64 |
+| validated | 716 | Actual differentiated source exercised against FP64 |
 | comparator | 443 | Handwritten side of a validated comparison |
-| blocked | 27 | Reproduced a limitation on the actual primal |
+| blocked | 35 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,085 | Other roles or blockers documented per definition |
+| separate | 22,071 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 737 includes 710 validated definitions,
-27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
+The reviewed comparison set of 751 includes 716 validated definitions,
+35 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
 when their contracts and dispatch are established. A single definition
@@ -4045,4 +4045,46 @@ python run-benchmark.py flaggems --op log_inplace log1p_inplace logit_inplace ha
 python run-benchmark.py flaggems --op arctanh_inplace_double atanh_inplace_double asinh_inplace_double hardtanh_inplace_double sgn_inplace_double --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_overwrites.py)
 for mode in runtime static cast select; do python benchmarks/flaggems/overwrite_probe.py "$mode"; done
+```
+
+### Alternate inverse-hyperbolic definitions
+
+Six additional VJPs passed their FP32, FP16 and BF16 comparisons and the
+dense FP32 case. The upstream quick files gave 633 passes and 43 skips
+on each checkout. All 20 additional tests passed, including a forced
+two-program grid for both even and masked tile counts.
+
+* At x = −4096 the frozen arcsinh and arcsinh_ both evaluate
+  `log(x + sqrt(1+x*x))` as −∞. CPU double gives −9.01091336218.
+  The fork evaluates the same logarithm on the magnitude, restores
+  the sign, uses the identity below 1e−4 and the large-input asymptote
+  above 1e10. The original negative sample stays in the regression test.
+  Both launch pairs use ordinary inputs including zero.
+* Launch arccosh's portable definition explicitly. At the default
+  settings on NVIDIA the wrapper chooses the separate external call.
+  The portable kernel's reverse specialization uses Triton square root
+  and log and compensates for the rounding of 1+s in log1p. Test
+  adjacent-to-one and large finite samples. The external-call kernel
+  itself remains blocked.
+* The rank-generic arccosh_ program is a direct launch of its pointwise
+  fallback. The dense and gapped persistent programs keep the grid cap
+  and use a constexpr bound on the original stride loop. For dense
+  validation call the same JIT specialization directly because the
+  wrapper caches a raw driver launch that bypasses launch_metadata.
+  Timings cover backward. The strided pair constructs the same gapped
+  point in both steps and the generated shadow keeps those strides.
+* Eight more aliases are in [blockers.csv](blockers.csv). Six reach
+  external acos, asin, atan, atan2 or acosh without a reverse rule.
+  The two arctanh programs first fail on `scf.while`. The independent
+  atanh probe fails even without a loop. The corresponding built-in
+  reverse rules and support for grid-stride loops would keep these
+  original single-function definitions intact.
+
+```bash
+python run-benchmark.py flaggems --op arcsinh arcsinh_inplace arccosh_stable arccosh_rank arccosh_flat arccosh_strided --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_inverse_hyperbolic.py)
+PYTHONPATH=flaggems-ref/src:benchmarks/flaggems python -c 'import flag_gems, reference_issues as r; r.arcsinh_cancellation(flag_gems)'
+python benchmarks/flaggems/external_calls.py all
+for fn in acos asin atan atan2 acosh atanh; do python benchmarks/flaggems/reproduce.py "$fn"; done
+python benchmarks/flaggems/while_probe.py grid
 ```

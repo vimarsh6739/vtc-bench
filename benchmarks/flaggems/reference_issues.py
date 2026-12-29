@@ -428,6 +428,22 @@ def nearest3d_window(fg):
     assert not actual.any()
 
 
+def arcsinh_cancellation(fg):
+    """Negative values can cancel completely in the frozen log formula."""
+    import torch
+    from importlib import import_module
+
+    x = torch.tensor([-4096.0, 4096.0], device=fg.device)
+    ref = x.cpu().double().asinh()
+    assert torch.isfinite(ref).all()
+    for name in ("arcsinh", "arcsinh_"):
+        fn = getattr(import_module("flag_gems.ops." + name), name)
+        raw = fn(x.clone()).cpu()
+        print(name, "frozen", raw.tolist(), "FP64", ref.tolist())
+        assert torch.isneginf(raw[0])
+        torch.testing.assert_close(raw[1], ref[1].float())
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -451,3 +467,4 @@ if __name__ == "__main__":
     strided_base_mask()
     condensed_tail(flag_gems)
     nearest3d_window(flag_gems)
+    arcsinh_cancellation(flag_gems)

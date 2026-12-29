@@ -846,10 +846,10 @@ ops/absolute.py:28:_absolute_kernel,generic,entry,forward,unpaired,separate,none
 ops/absolute.py:41:_absolute_complex_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/acos.py:31:acos_kernel,generic,pointwise,forward,single,blocked,unique,ops/acos.py:38:_acos_backward_kernel,,no reverse derivative for external function __nv_acosf
 ops/acos.py:38:_acos_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/acos_.py:28:acos_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/acos_.py:28:acos_kernel,generic,pointwise,forward,inplace,blocked,unique,ops/acos.py:38:_acos_backward_kernel,,no reverse derivative for external function __nv_acosf
 ops/acosh.py:30:acosh_func,generic,pointwise,forward,single,validated,observed,ops/acosh.py:55:_acosh_backward_kernel,acosh,
 ops/acosh.py:35:_acosh_forward,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/acosh.py:55:_acosh_backward_kernel,generic,entry,backward,derivative,comparator,none,,acosh|acosh_inplace,
+ops/acosh.py:55:_acosh_backward_kernel,generic,entry,backward,derivative,comparator,none,,acosh|acosh_inplace|arccosh_flat|arccosh_rank|arccosh_stable|arccosh_strided,
 ops/acosh.py:142:_acosh_inplace_autograd_func,generic,pointwise,forward,inplace,validated,observed,ops/acosh.py:55:_acosh_backward_kernel,acosh_inplace,
 ops/adaptive_avg_pool2d.py:29:_adaptive_pool_windows,generic,entry,forward,single,validated,observed,ops/_adaptive_avg_pool2d_backward.py:34:_adaptive_avg_pool2d_backward_kernel,adaptive_avg_pool2d,
 ops/adaptive_avg_pool3d_backward.py:74:_flat_body,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -938,20 +938,20 @@ ops/any.py:97:any_kernel_2,generic,entry,forward,unpaired,separate,none,,,No pai
 ops/any.py:150:_dense_logic_reduction,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/any.py:183:_dense_logic_rows,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/arange.py:84:arange_func,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arccos.py:28:arccos_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arccosh.py:31:arccosh_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arccosh.py:52:arccosh_stable_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arccosh_.py:71:arccosh_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/arccos.py:28:arccos_kernel,generic,pointwise,forward,single,blocked,unique,ops/acos.py:38:_acos_backward_kernel,,no reverse derivative for external function __nv_acosf
+ops/arccosh.py:31:arccosh_kernel,generic,entry,forward,single,blocked,explicit,ops/acosh.py:55:_acosh_backward_kernel,,no reverse derivative for external function __nv_acoshf
+ops/arccosh.py:52:arccosh_stable_kernel,generic,entry,forward,single,validated,observed,ops/acosh.py:55:_acosh_backward_kernel,arccosh_stable,
+ops/arccosh_.py:71:arccosh_func,generic,pointwise,forward,inplace,validated,observed,ops/acosh.py:55:_acosh_backward_kernel,arccosh_rank,
 ops/arccosh_.py:81:_acosh_vec,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/arccosh_.py:108:_arccosh_flat,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arccosh_.py:141:_arccosh_strided,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arcsin.py:29:arcsin_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arcsinh.py:28:arcsinh_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arcsinh_.py:28:arcsinh_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arctan2.py:16:arctan2_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arctan_.py:29:arctan_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arctanh.py:67:_arctanh_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/arctanh.py:106:_arctanh_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/arccosh_.py:108:_arccosh_flat,generic,entry,forward,inplace,validated,observed,ops/acosh.py:55:_acosh_backward_kernel,arccosh_flat,
+ops/arccosh_.py:141:_arccosh_strided,generic,entry,forward,inplace,validated,observed,ops/acosh.py:55:_acosh_backward_kernel,arccosh_strided,
+ops/arcsin.py:29:arcsin_kernel,generic,pointwise,forward,single,blocked,unique,ops/asin.py:40:asin_backward_kernel,,no reverse derivative for external function __nv_asinf
+ops/arcsinh.py:28:arcsinh_kernel,generic,entry,forward,single,validated,observed,ops/asinh.py:54:_asinh_backward_kernel,arcsinh,
+ops/arcsinh_.py:28:arcsinh_kernel_,generic,entry,forward,inplace,validated,observed,ops/asinh.py:54:_asinh_backward_kernel,arcsinh_inplace,
+ops/arctan2.py:16:arctan2_kernel,generic,pointwise,forward,single,blocked,explicit,ops/atan2.py:99:_atan2_backward,,no reverse derivative for external function __nv_atan2f
+ops/arctan_.py:29:arctan_func,generic,pointwise,forward,inplace,blocked,unique,ops/atan.py:58:_unary_backward_kernel,,no reverse derivative for external function __nv_atanf
+ops/arctanh.py:67:_arctanh_kernel,generic,entry,forward,single,blocked,unique,ops/atanh.py:54:_atanh_backward_kernel,,could not compute the adjoint for scf.while
+ops/arctanh.py:106:_arctanh_strided_kernel,generic,entry,forward,single,blocked,unique,ops/atanh.py:54:_atanh_backward_kernel,,could not compute the adjoint for scf.while
 ops/arctanh_.py:28:arctanh_kernel_,generic,entry,forward,inplace,validated,observed,ops/atanh.py:54:_atanh_backward_kernel,arctanh_inplace|arctanh_inplace_double,
 ops/argmax.py:33:argmax_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/argmax.py:56:argmax_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1004,7 +1004,7 @@ ops/asin.py:29:_logical_offset,generic,helper,device,helper,separate,none,,,Devi
 ops/asin.py:40:asin_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/asin.py:127:asin_kernel,generic,pointwise,forward,single,blocked,unique,ops/asin.py:40:asin_backward_kernel,,no reverse derivative for external function __nv_asinf
 ops/asinh.py:31:_asinh_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/asinh.py:54:_asinh_backward_kernel,generic,entry,backward,derivative,comparator,none,,asinh|asinh_inplace|asinh_inplace_double,
+ops/asinh.py:54:_asinh_backward_kernel,generic,entry,backward,derivative,comparator,none,,arcsinh|arcsinh_inplace|asinh|asinh_inplace|asinh_inplace_double,
 ops/asinh.py:143:_higher_product_kernel,generic,pointwise,backward,derivative,separate,none,,,Higher-order product and arithmetic entries support differentiation of the backward.
 ops/asinh.py:166:_asinh_ad_flat,generic,entry,backward,derivative,separate,none,,,Higher-order product and arithmetic entries support differentiation of the backward.
 ops/asinh.py:310:_asinh_fp64_unavailable,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

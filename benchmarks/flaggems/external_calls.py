@@ -15,6 +15,15 @@ CASES = {
     "_erfc_kernel": "special_erfc",
     "special_erfcx_func": "special_erfcx",
     "acos_kernel": "acos",
+    "acos_inplace": "acos_",
+    "arccos_kernel": "arccos",
+    "arcsin_kernel": "arcsin",
+    "arctan_func": "arctan_",
+    "arctan2_kernel": "arctan2",
+    "_arctanh_kernel": "arctanh",
+    "_arctanh_strided_kernel": "arctanh",
+    "arccosh_kernel": "arccosh",
+    "arccosh_stable_kernel": "arccosh",
     "asin_kernel": "asin",
     "atan_kernel": "atan",
     "_atan_dense": "atan",
@@ -33,11 +42,15 @@ def probe(name):
     from flag_gems.utils.vtc import pointwise_vjp
 
     op = CASES[name]
+    if name == "acos_inplace":
+        name = "acos_kernel"
     fn = getattr(import_module("flag_gems.ops." + op), name)
     x = torch.linspace(0.1, 0.85, 137, device="cuda")
+    if op == "arccosh":
+        x = x + 1.0
     y = x.flip((0,)).contiguous() + 0.5
     seed = torch.linspace(-1.0, 1.0, 137, device="cuda")
-    if name in ("atan2_kernel", "pow_func", "angle_func"):
+    if name in ("arctan2_kernel", "atan2_kernel", "pow_func", "angle_func"):
         args = (x, y)
     elif name == "pow_func_tensor_scalar":
         args = (x, 1.25)
@@ -56,25 +69,43 @@ def probe(name):
         else (
             getattr(torch.special, op.removeprefix("special_"))(*ref)
             if op.startswith("special_")
-            else getattr(torch, op)(*ref)
+            else getattr(torch, op.rstrip("_"))(*ref)
         )
     )
     expected = torch.autograd.grad(gold, [ref[i] for i in active], seed.cpu().double())
-    if name == "_atan_dense":
+    if name in (
+        "_atan_dense",
+        "_arctanh_kernel",
+        "_arctanh_strided_kernel",
+        "arccosh_kernel",
+        "arccosh_stable_kernel",
+    ):
         out = torch.empty_like(x)
-        fn[(2,)](x, out, x.numel(), False, 128)
+        launch = {
+            "_atan_dense": (False, 128),
+            "_arctanh_kernel": (False, False, False, 128),
+            "_arctanh_strided_kernel": (128, 1, 1, 1, x.numel(), 1, 1, 1, 1),
+            "arccosh_kernel": (128,),
+            "arccosh_stable_kernel": (128,),
+        }[name]
+        fn[(2,)](x, out, x.numel(), *launch)
     else:
         out = fn(*args)
     torch.testing.assert_close(out.cpu(), gold.float(), rtol=3e-6, atol=1e-7)
-    if name == "_atan_dense":
+    if name in (
+        "_atan_dense",
+        "_arctanh_kernel",
+        "_arctanh_strided_kernel",
+        "arccosh_kernel",
+        "arccosh_stable_kernel",
+    ):
         dx = torch.zeros_like(x)
-        reverse = vtc.autodiff(fn, fast_math=True, zeroed_grad_args=("A",))
+        reverse = vtc.autodiff(fn, fast_math=True, zeroed_grad_args=(fn.arg_names[0],))
         reverse[(2,)](
             vtc.Duplicated(x, dx),
             vtc.DuplicatedNoNeed.from_seed(seed),
             x.numel(),
-            False,
-            128,
+            *launch,
         )
         actual = (dx,)
     else:
@@ -91,6 +122,9 @@ if __name__ == "__main__":
         try:
             probe(name)
         except RuntimeError as exc:
+            if "scf.while" in str(exc) and selection == "all":
+                print(name, "could not reverse scf.while", flush=True)
+                continue
             if "no reverse derivative for external function" not in str(exc):
                 raise
             print(name, str(exc).splitlines()[-1], flush=True)

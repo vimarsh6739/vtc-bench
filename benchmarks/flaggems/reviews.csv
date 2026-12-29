@@ -180,6 +180,7 @@ ops/_weight_norm.py:246:_wn_fwd_mid_kernel,single,explicit,ops/_weight_norm.py:4
 ops/_weight_norm.py:53:_wn_fwd_first_kernel,single,explicit,ops/_weight_norm.py:294:_wn_bwd_first_kernel,
 ops/abs.py:30:abs_func,single,unique,ops/abs.py:36:_abs_backward_kernel,
 ops/acos.py:31:acos_kernel,single,unique,ops/acos.py:38:_acos_backward_kernel,
+ops/acos_.py:28:acos_kernel,inplace,unique,ops/acos.py:38:_acos_backward_kernel,Distinct scalar libdevice definition with an overwritten result.
 ops/acosh.py:142:_acosh_inplace_autograd_func,inplace,unique,ops/acosh.py:55:_acosh_backward_kernel,
 ops/acosh.py:30:acosh_func,single,unique,ops/acosh.py:55:_acosh_backward_kernel,
 ops/adaptive_avg_pool2d.py:29:_adaptive_pool_windows,single,unique,ops/_adaptive_avg_pool2d_backward.py:34:_adaptive_avg_pool2d_backward_kernel,
@@ -213,6 +214,19 @@ ops/aminmax.py:496:aminmax_kernel_2,stage,family,ops/aminmax.py:144:_write_grad|
 ops/aminmax.py:521:aminmax_kernel,selection,family,ops/aminmax.py:144:_write_grad|ops/aminmax.py:185:aminmax_backward_kernel,
 ops/angle.py:135:angle_func,complex,unique,ops/angle.py:42:angle_backward_kernel,The real specialization has a zero derivative away from discontinuities.
 ops/angle.py:147:angle_float_and_int,single,unique,ops/angle.py:42:angle_backward_kernel,The real specialization has a zero derivative away from discontinuities.
+ops/arccos.py:28:arccos_kernel,single,unique,ops/acos.py:38:_acos_backward_kernel,Same input derivative as acos.
+ops/arccosh.py:31:arccosh_kernel,single,explicit,ops/acosh.py:55:_acosh_backward_kernel,Separate vendor-selected external and portable definitions.
+ops/arccosh.py:52:arccosh_stable_kernel,single,explicit,ops/acosh.py:55:_acosh_backward_kernel,Separate vendor-selected external and portable definitions.
+ops/arccosh_.py:108:_arccosh_flat,inplace,explicit,ops/acosh.py:55:_acosh_backward_kernel,Differentiate the rank fallback and persistent dense and gapped launches separately.
+ops/arccosh_.py:141:_arccosh_strided,inplace,explicit,ops/acosh.py:55:_acosh_backward_kernel,Differentiate the rank fallback and persistent dense and gapped launches separately.
+ops/arccosh_.py:71:arccosh_func,inplace,explicit,ops/acosh.py:55:_acosh_backward_kernel,Differentiate the rank fallback and persistent dense and gapped launches separately.
+ops/arcsin.py:29:arcsin_kernel,single,unique,ops/asin.py:40:asin_backward_kernel,Same input derivative as asin.
+ops/arcsinh.py:28:arcsinh_kernel,single,explicit,ops/asinh.py:54:_asinh_backward_kernel,Launch the explicit asinh VJP on the identical input.
+ops/arcsinh_.py:28:arcsinh_kernel_,inplace,explicit,ops/asinh.py:54:_asinh_backward_kernel,Differentiate at the original point.
+ops/arctan2.py:16:arctan2_kernel,single,explicit,ops/atan2.py:99:_atan2_backward,Both operands active without broadcast reduction.
+ops/arctan_.py:29:arctan_func,inplace,unique,ops/atan.py:58:_unary_backward_kernel,Alias with a distinct scalar libdevice call.
+ops/arctanh.py:106:_arctanh_strided_kernel,single,unique,ops/atanh.py:54:_atanh_backward_kernel,Two grid-stride programs using the external atanh call.
+ops/arctanh.py:67:_arctanh_kernel,single,unique,ops/atanh.py:54:_atanh_backward_kernel,Two grid-stride programs using the external atanh call.
 ops/arctanh_.py:28:arctanh_kernel_,inplace,unique,ops/atanh.py:54:_atanh_backward_kernel,Distinct overwriting logarithmic formula. The derivative is the atanh VJP.
 ops/as_strided_scatter.py:219:_copy_storage_kernel,single,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,Only source activity matches the defining operation in the frozen backward.
 ops/as_strided_scatter.py:226:_as_strided_owner_kernel,auxiliary,none,,Only source activity matches the defining operation in the frozen backward.

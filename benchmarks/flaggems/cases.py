@@ -17,6 +17,7 @@ if __package__:
         experimental_layout,
         stochastic,
         overwrites,
+        inverse_hyperbolic,
         sparse,
         order_statistics,
         distances,
@@ -38,7 +39,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import sparse_reductions, overwrites, stochastic, experimental_layout, experimental, flash, alignments, attentions, recurrence, bags, linalg, convolutions, sparse_products, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import sparse_reductions, inverse_hyperbolic, overwrites, stochastic, experimental_layout, experimental, flash, alignments, attentions, recurrence, bags, linalg, convolutions, sparse_products, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -92,6 +93,7 @@ OPS = (
     *experimental_layout.OPS,
     *stochastic.OPS,
     *overwrites.OPS,
+    *inverse_hyperbolic.OPS,
     *sparse.OPS,
     *order_statistics.OPS,
     *distances.OPS,
@@ -165,6 +167,7 @@ def make_case(op, config, dtype, generated):
         experimental_layout,
         stochastic,
         overwrites,
+        inverse_hyperbolic,
         sparse,
         order_statistics,
         distances,

@@ -21,6 +21,8 @@ def external(x, y, FN: tl.constexpr):
         result = libdevice.pow(value, 2.0)
     elif FN == "acos":
         result = libdevice.acos(value)
+    elif FN == "acosh":
+        result = libdevice.acosh(value)
     elif FN == "asin":
         result = libdevice.asin(value)
     elif FN == "atan":
@@ -160,6 +162,7 @@ def main():
             "exp",
             "pow",
             "acos",
+            "acosh",
             "asin",
             "atan",
             "atan2",
@@ -196,6 +199,8 @@ def main():
     x = torch.randn(128, device="cuda")
     if fn in ("acos", "asin", "atanh", "tan", "log1p"):
         x = x.tanh() * 0.875
+    elif fn == "acosh":
+        x = x.abs() + 1.25
     elif fn in ("lgamma", "log"):
         x = x.abs() + 0.5
     y, dx = torch.empty_like(x), torch.zeros_like(x)
