@@ -105,7 +105,7 @@ explicit IEEE mode. The regular training default enables TF32. See the
 
 The primary run used Python 3.13.13, CUDA 12.9, PyTorch
 `2.12.0a0+git0d62256`, Triton `3.9.0+git5155a9a3`, VTC
-`0.1.0.dev32` and `enzyme-ad==0.0.10+vtc.0ad2f3d54.716ea82b7`.
+`0.1.0.dev33` and `enzyme-ad==0.0.10+vtc.fae117104.716ea82b7`.
 Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
 JSON includes package versions, GPU UUID, driver, Python, revision IDs,
 dirty flags, input and seed fingerprints, error norms and launch metadata.

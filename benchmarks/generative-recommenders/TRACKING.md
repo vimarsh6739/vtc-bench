@@ -49,8 +49,8 @@ a compiler change to run the integrated case on the validation host.
 | [Passive casts](#fp8-side-outputs-and-training-precision) | 10, 11 | A dead FP8 side output crashes reverse compilation. Check whether the passive cast can be removed before AD. |
 | [Loop replay](#hstu-attention) | 22, 23 | Moving a guard into the loads eliminated over 1 MiB of scratch per program for 22. Investigate reloading immutable tiles through control flow and the persistent loop. |
 | [Loop bounds and scheduling](#matrix-product-constraints) | 1, 4, 41, 89 | A runtime K can exceed the tape offset range. A valid forward tile can require more shared memory than the GPU provides in reverse. |
-| [Pointer and descriptor activity](#persistent-gemm-investigation) | 4, 44, 73 | An omitted output can still be used through a [loop](#validation-and-limitations), a [pointer selection](#jagged-tensor-api) or a descriptor. Test eliminating the remaining pointer uses. |
-| [External function rules](#normalization-and-math-primitives) | 22, 23, 37, 75, 80 | Reverse rules are missing for three libdevice calls and approximate division. Native Triton forms work. |
+| [Pointer and descriptor activity](#persistent-gemm-investigation) | 4, 44, 73 | Host descriptors cannot carry activity. Device descriptor output omission works on dev33. A [loop](#validation-and-limitations) or [pointer selection](#jagged-tensor-api) can still keep an omitted output live. |
+| [External function rules](#normalization-and-math-primitives) | 22, 23, 37, 75, 80 | Two fast libdevice functions and approximate division still need reverse rules. External reciprocal square root now works in dev33. |
 | [Early returns](#jagged-packing) | 46, 49, 52, 55 | Inlined returns leave operations that fail to parse. Test structured lowering of early exits. |
 | [Accumulation precision](#normalization-and-math-primitives) | 1, 29, 30, 34, 37, 41, 44, 75, 80 | Shared gradients can require wider accumulation or fewer separately rounded partials. See the [BF16 projection](#full-hstu-output-projection) for the effect on a downstream cotangent. |
 
@@ -65,7 +65,7 @@ when interpreting correctness failures.
 | ID | Source | Case | Handwritten backward | Status | Scope |
 |---:|---|---|---|---|---|
 | 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | tested ([`cc7c946`](https://github.com/vimarsh6739/generative-recommenders/commit/cc7c9462ba11cb470e9ef5d48ddc0d88439c4448), projection [`329ae96`](https://github.com/vimarsh6739/generative-recommenders/commit/329ae96bbf050068c8ffa82d1ecfca656cfd2b27)) | Generic tiled GEMM. Matrix and vector bias. |
-| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f)) | SM100 descriptor path, warp specialization. |
+| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f), waves [`9ca849e`](https://github.com/vimarsh6739/generative-recommenders/commit/9ca849e57e657dc51a33b184c3bb17b45a01666f), dev33 [`e1bf1b8`](https://github.com/vimarsh6739/generative-recommenders/commit/e1bf1b839167211f27fee079146de88b7acabc87)) | SM100 descriptor path, warp specialization. |
 | 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
@@ -76,7 +76,7 @@ when interpreting correctness failures.
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
-| 37 | [`_helion_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2626) | `helion-dropout` | 38 + 39 | tested ([`fb7298f`](https://github.com/vimarsh6739/generative-recommenders/commit/fb7298f7471dcc9972cd006db01278cea41c127a)) | Checked-in Triton generated by Helion. |
+| 37 | [`_helion_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2626) | `helion-dropout` | 38 + 39 | tested ([`fb7298f`](https://github.com/vimarsh6739/generative-recommenders/commit/fb7298f7471dcc9972cd006db01278cea41c127a), dev33 [`f8e2597`](https://github.com/vimarsh6739/generative-recommenders/commit/f8e25973e5ae772c3e63c6e9c906dbecdf7e8861)) | Checked-in Triton generated by Helion. |
 | 41 | [`jagged_dense_bmm_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L370) | `jagged-bmm` | 41 + 42 or 43 | tested ([`d99a089`](https://github.com/vimarsh6739/generative-recommenders/commit/d99a08981c6102e5774772a20f93940dfda42dcc)) | With or without bias. Some backward paths also reduce split-K partials. |
 | 44 | [`jagged_dense_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L875) | `broadcast-add` | 45 + identity | tested ([`94d3e65`](https://github.com/vimarsh6739/generative-recommenders/commit/94d3e6504ee653cb45bfd4da50379e01c20b36be)) | Broadcast with per-segment reductions. |
 | 47 | [`concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1540) | `concat` | 50 | tested ([`5671cb8`](https://github.com/vimarsh6739/generative-recommenders/commit/5671cb8a13bc920a64125b1f3d33a85d8887d987)) | Single row, optional dense side or replace. |
@@ -96,7 +96,7 @@ when interpreting correctness failures.
 | 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | tested ([`0d2b2a5`](https://github.com/vimarsh6739/generative-recommenders/commit/0d2b2a53e1f6323460b663456460c6b9f063ff60), tracing [`a5f53e4`](https://github.com/vimarsh6739/generative-recommenders/commit/a5f53e40b9476307cd68a96d8ee9b7bbae441eb8)) | Separate jagged_tensors single-row implementation. |
 | 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested ([`93bc51f`](https://github.com/vimarsh6739/generative-recommenders/commit/93bc51f2574c51ebc4b97efa14e3cd3e0617116b), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067)) | Two outputs, explicit totals. |
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | tested ([`225052b`](https://github.com/vimarsh6739/generative-recommenders/commit/225052b05ad84c7a82dc3dc7a244e9be5b38635e)) | No affine parameters. |
-| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested ([`3229218`](https://github.com/vimarsh6739/generative-recommenders/commit/32292187ba4a61559b44e67cf5bef4cb50d7810c), accumulation [`532885f`](https://github.com/vimarsh6739/generative-recommenders/commit/532885f8a1823011ed2f673668f3739eeca13bd8)) | Swish is a specialization. Reductions and saved statistics. |
+| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested ([`3229218`](https://github.com/vimarsh6739/generative-recommenders/commit/32292187ba4a61559b44e67cf5bef4cb50d7810c), accumulation [`532885f`](https://github.com/vimarsh6739/generative-recommenders/commit/532885f8a1823011ed2f673668f3739eeca13bd8), dev33 [`448f2fe`](https://github.com/vimarsh6739/generative-recommenders/commit/448f2fe9f263cef861f576b59f121fb2cea8caae)) | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | tested ([`41609cd`](https://github.com/vimarsh6739/generative-recommenders/commit/41609cdf4e4febdda524aaa06e597a392042035c)) | SiLU and per-head striding are configurations. |
 | 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested ([`bc2f622`](https://github.com/vimarsh6739/generative-recommenders/commit/bc2f6221d1ebea86d50f0707940d0c7590c6536b), tracing [`ddaf6af`](https://github.com/vimarsh6739/generative-recommenders/commit/ddaf6af0dc1cdab2aa3c9345763712edd5fe6585)) | Two sorted index streams, two shared tables. |
 | 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | tested ([`c798bab`](https://github.com/vimarsh6739/generative-recommenders/commit/c798bababbaf555207bd0c05915c954c9d2f73b3)) | Separate Triton source in triton_aot. |
@@ -171,7 +171,8 @@ when interpreting correctness failures.
 
 ## Validation and limitations
 
-Testing uses a shared RTX 5090 (SM120), VTC dev32 and the pinned Enzyme wheel.
+Testing uses a shared RTX 5090 (SM120), VTC dev33 and the [pinned Enzyme wheel](README.md#reproducing-the-validation-environment).
+We repeated the standalone compiler probes when the suite moved from dev32 to dev33.
 Run the commands below from the benchmark root after [setup](README.md).
 
 * **67** keeps the original gather and block selection. The fork retains the
@@ -360,9 +361,10 @@ calls `_split_n_2D`, imported as `None`. The missing helper is the
 identity in this configuration. The public VTC binder also rejects
 active host-created tensor descriptors as scalars. A standalone device
 descriptor copy differentiates with ordinary duplicated output storage.
-The derivative still uses the original descriptor base when the output
-is omitted and raises `RequiredPrimal`. Eliminating those uses could save
-a private buffer and a seed copy. **5 and 6** require TLX local memory,
+On dev32, omitting the output raised `RequiredPrimal`. The same
+standalone copy and actual persistent multiplication now support
+`DuplicatedNoNeed.from_seed` on dev33. The fork no longer allocates
+a private output or clones a contiguous seed. **5 and 6** require TLX local memory,
 asynchronous tasks and barriers on datacenter Blackwell. Without the
 extension the unmodified forward cannot execute. On a TLX-enabled target, the
 training wrapper for 6 would still use the VTC pullback for 1 on this
@@ -372,7 +374,7 @@ of the TLX launch. The explicit API for 5 is forward-only.
 ```sh
 python benchmarks/generative-recommenders/repros/descriptor.py          # primal passes, reverse rejects src
 python benchmarks/generative-recommenders/repros/descriptor.py --device # both pass for one tile
-python benchmarks/generative-recommenders/repros/descriptor.py --device --omit # expected RequiredPrimal
+python benchmarks/generative-recommenders/repros/descriptor.py --device --omit # succeeds with dev33
 python -c 'import triton.language.extra.tlx'  # absent on this stack
 ```
 
@@ -390,9 +392,11 @@ descriptors. Its bounded reverse specialization masks only the excess
 programs in the final wave. The matrix and vector cases use partial tiles
 and the 1541 × 320 output spans 245 reverse tiles on 170 SMs. All three
 passed in FP32. The architecture-selected path remains untested on SM100.
-The default generated descriptor reverse requires 37,888 bytes of
-global scratch per program on SM120. This is specific to the reverse
-launch and its tile. See the JSON launch metadata when sizing a grid.
+The default generated descriptor reverse used 37,888 bytes of global
+scratch per program in the earlier dev32 run with an active output.
+With dev33 and the omitted output we observed 768 bytes on the default
+case and 50,048 bytes on the multi-tile case. The amount depends on
+the schedule and shape. See the JSON launch metadata when sizing a grid.
 
 ### Matrix product constraints
 
@@ -455,15 +459,17 @@ code uses two PyTorch matrix multiplications and an optional sum.
   relative L2 below 7e-8. The fork tests include interleaved forwards
   and a zero-row batch. The upstream layer-norm tests only exercise affine
   variants.
-* **75, 80, 22, 23, 37**, missing external rules. A pointwise reduction
-  of the problem to 128 independent values reproduces
+* **80, 22 and 23**, missing external rules. A pointwise reduction
+  to 128 independent values reproduces
   `no reverse derivative for external function` for
-  `__nv_rsqrtf`, `__nv_fast_fdividef` and `__nv_fast_expf`.
-  `tl.fdiv(approx=True)` instead fails on `tt.approx_divf`.
+  `__nv_fast_fdividef` and `__nv_fast_expf`.
+  `tl.fdiv(approx=True)` fails on `tt.approx_divf`.
   Native Triton reciprocal square root, division and exponential all
   differentiate and pass an FP64 oracle. A compiler rewrite or derivative
   rule could remove the need to express the same math using other APIs.
-  The first four commands fail in reverse after a correct primal.
+  The commands for `divide`, `exp` and `approx` fail after a correct primal.
+  The external `__nv_rsqrtf` failed on dev32 and passes on dev33.
+  That allowed us to restore the original primal calls in 37 and 75.
 
 ```sh
 p=benchmarks/generative-recommenders/repros/libdevice.py
@@ -478,7 +484,7 @@ python "$p" native-exp
 
 * **75** covers affine normalization, the Swish gate (raw X times
   sigmoid of the affine result), traceable Swish and the large-row API.
-  It replaces the external reciprocal square root with `tl.rsqrt`.
+  It uses the original `libdevice_rsqrt`.
   All six paired configurations passed. The large-row case uses 8193
   rows and checks that the reference selects 78 followed by 79.
 * **80** uses native division for SiLU. The original RMS forward
@@ -775,8 +781,8 @@ python -m pytest -q --hypothesis-seed=42 "$tests/hstu_compute_test.py::HSTUCompu
 ```
 
 **37** differentiates the checked-in Helion-generated Triton source.
-The one-warp forward uses native `tl.rsqrt` in place of the external
-libdevice call. It uses the original fast division for the passive
+The one-warp forward retains `libdevice.rsqrt` and the original fast
+division for the passive
 dropout scale and retains both Philox counter conventions. The fork
 checks the public autograd wrapper and low-level API with padded seeds.
 All five paired cases, including reconstruction of Y, passed. There is
@@ -799,6 +805,18 @@ backward with a nonuniform dY. For paired reconstruction we observe Y
 during both calls. A fork test also checks a complete projection that
 omits Y in forward and reconstructs it in backward.
 
+* **11, rounding of the side result.** With seed 42 the strict code
+  comparison found two different bytes for BF16 `concat`, the same two
+  for BF16 `replay` and one for FP16 `x` in each checkout. The real
+  quotients land on E4M3FN rounding boundaries at 54, 42 and −50.
+  FP32 reciprocal and multiply round to 53.999996, 42.000004 and
+  −50.000004 respectively. The encoded values become 52, 44 and −52.
+  An independent CPU calculation using the FP64 activation and the
+  staged FP32 operations predicted all 38,982 codes per checkout in
+  these three cases. The runner retains its strict mathematical
+  comparison and exits nonzero on these examples. The active result
+  and all gradients passed. Reproduce the byte comparison with
+  `fp8_rounding.py` below.
 * **Passive FP8 conversion.** Even the library-free square in
   `passive_fp8.py` segfaulted in the Enzyme pass pipeline when an extra
   passive result was cast to E4M3FN. This happens with and without
@@ -833,6 +851,7 @@ python -X faulthandler "$p/passive_fp8.py" --saved --reduce
 python "$p/passive_fp8.py" --saved --reduce --fp32
 for arm in ref vtc; do
   python "$p/fp8_stride.py" "$arm"
+  python "$p/fp8_rounding.py" "$arm"
   python "$p/dropout_counters.py" "$arm"
 done
 ```
