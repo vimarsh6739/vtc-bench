@@ -31,7 +31,16 @@ def check(actual, expected, precision):
         ref = expected[key]
         if y.shape != ref.shape or ref.dtype != torch.float64:
             raise AssertionError(f"{key} needs a matching FP64 oracle")
-        diff = y.detach().double().cpu() - ref
+        value = y.detach().double().cpu()
+        # Packed lattices encode missing scores as -inf. The CPU oracle
+        # specifies every sentinel. A different mask or any NaN must fail.
+        if key in ("target", "blank") and torch.isneginf(ref).any():
+            missing = torch.isneginf(ref)
+            if not torch.equal(torch.isneginf(value), missing):
+                raise AssertionError(f"{key} has an incorrect pruned-lattice mask")
+            ref = ref.masked_fill(missing, 0)
+            value = value.masked_fill(missing, 0)
+        diff = value - ref
         l2 = float(diff.norm() / ref.norm().clamp_min(1e-30))
         linf = float(diff.abs().max() / ref.abs().max().clamp_min(1e-30))
         limits = LIMITS[precision]
@@ -156,7 +165,7 @@ def evaluate(case, generated, seed, phases):
         else:
             names = [case.primal, *names]
             run = step
-        timings[phase] = measure(run, names, expected, case.precision)
+        timings[phase] = measure(run, names, expected, case.precision, case.compare_kernel)
     if before != fingerprint(observed):
         raise AssertionError("An input or cotangent was modified")
     signature = {
@@ -170,6 +179,7 @@ def evaluate(case, generated, seed, phases):
         "active": list(case.active),
         "precision": case.precision,
         "deterministic": case.deterministic,
+        "compare_kernel": case.compare_kernel,
         "limits": list(LIMITS[case.precision]),
     }
     return {
@@ -196,7 +206,7 @@ def profile(graph, repeats):
     )
 
 
-def measure(run, triton_names, expected, precision):
+def measure(run, triton_names, expected, precision, compare_kernel):
     """Measure a warmed graph and, where unambiguous, the single Triton kernel."""
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
@@ -209,7 +219,7 @@ def measure(run, triton_names, expected, precision):
         raise RuntimeError(f"Unexpected CUDA trace {pattern}, expected Triton calls {triton_names}")
 
     runs = {"phase": []}
-    if len(names) == 1:
+    if compare_kernel and len(names) == 1:
         runs["kernel"] = []
         target = pattern.index(names[0])
     for _ in range(3):

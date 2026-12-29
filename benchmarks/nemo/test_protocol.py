@@ -25,6 +25,21 @@ class TestProtocol(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check(bad, expected, "fp32")
 
+    def test_missing_lattice_scores(self):
+        ref = torch.tensor([-torch.inf, -1.0, -2.0], dtype=torch.float64)
+        expected = {"target": ref}
+        self.assertEqual(check(expected, expected, "fp32")["target"]["l2"], 0)
+        for bad in (
+            [0, -1, -2],
+            [-torch.inf, -torch.inf, -2],
+            [-torch.inf, torch.nan, -2],
+            [-torch.inf, -1, -3],
+        ):
+            with self.assertRaises(AssertionError):
+                check({"target": torch.tensor(bad)}, expected, "fp32")
+        with self.assertRaises(AssertionError):
+            check({"d_hidden": ref}, {"d_hidden": ref}, "fp32")
+
     def test_fingerprint(self):
         x = torch.ones(2, 2)
         self.assertEqual(fingerprint([x]), fingerprint([x.clone()]))

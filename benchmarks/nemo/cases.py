@@ -1,6 +1,7 @@
 """NeMo training cases. All random tensors and FP64 oracles originate on CPU."""
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 # The first configuration is the default for each operator.
@@ -13,6 +14,7 @@ CONFIGS = {
     "subsampling": ("fp32", "causal", "tf32", "bf16", "fp16"),
     "packed-depthwise": ("fp32", "causal", "bf16", "fp16", "width32"),
     "rel-pos": ("fp32", "ragged", "bf16", "fp16"),
+    "rnnt-joint": ("atomic", "chunked", "chunks", "packed", "bf16", "fp16", "production"),
 }
 
 
@@ -36,10 +38,12 @@ class Case:
     dyadic_seeds: bool = False
     deterministic: bool = False
     reverse_count: Callable | None = None
+    compare_kernel: bool = True
+    settings: Callable = nullcontext
 
 
 def configure_tuning(module, autotune):
-    """Match the upstream fast subsampling fixture unless a full search is requested."""
+    """Pin one upstream candidate unless a full search is requested."""
     from triton.runtime.autotuner import Autotuner
 
     kernels = {name: obj for name, obj in vars(module).items() if isinstance(obj, Autotuner)}
@@ -440,5 +444,10 @@ def make_case(op, config, autotune=False):
             deterministic=True,
             reverse_count=reverse_count,
         )
+
+    if op == "rnnt-joint":
+        from joint import make_joint
+
+        return make_joint(config, dtype, precision, autotune)
 
     raise ValueError(op)

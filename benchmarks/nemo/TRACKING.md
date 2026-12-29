@@ -32,7 +32,7 @@ are additional work and must be accounted for separately.
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/66663d580a8e16a28d583b103444029c7987e35e). Two launches. Overlapping windows and shared parameter reductions. |
 | packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8892d04834e92233ff8275b76e05738446a39ab4). Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Determinism is required. |
 | rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/e8605ba812ee463be8eb9f0f57149b620fca9878). Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
-| rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Testing. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
+| rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/c9b31ae3a99660fc50930ea44077be682e6285cd). One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
 | rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Testing. Same two schedules with paired teacher and student and detached KL targets. |
 
 `k2/rnnt_logprobs_triton.py` is a compatibility wrapper. The log-probability
@@ -293,3 +293,66 @@ The two relevant upstream test classes passed 32 tests including dropout
 mask parity, CUDA graphs, non-current devices, tile retries and a production
 batch with more than 83,000 tokens. The 64-bit offset stress test skipped
 on the 32 GiB GPU because its test fixture requires 64 GiB.
+
+### Fused RNN-T vocabulary projection
+
+Both modes differentiate the same projection, streamed vocabulary
+normalization and score selection. The public forward keeps its original
+log-sum-exp store. Reverse skips the store and recomputes the reduction,
+so the caller no longer retains this output. The optional saved-output
+path hit the same nested-loop pointer analysis error as CTC. A chunk
+offset and a packed/dense switch let the original primal select rows for
+backward-only pruning. Unused rows are masked before replaying the dot.
+An explicit BF16 dot option preserves operand rounding when widening
+active inputs for gradient accumulation.
+
+* **Atomic** activates hidden states, weight and bias in one generated
+  reverse. Each has a freshly zeroed gradient in the requested precision.
+* **Chunked** replays the primal with the bias broadcast over the rows
+  of a chunk. Only this argument is active. Its uncontracted VJP is
+  the per-row logit cotangent for the caller's existing projection
+  GEMMs. The caller sums the bias broadcast. No expanded tensor lives
+  across forward and backward. The 128 MiB budget counts both FP32
+  copies and any BF16 cast, with NeMo's minimum of 256 rows. The
+  original tile candidates remain available, including descriptors.
+  The old fixed group size for distributing vocabulary tiles across
+  the grid no longer applies to the loop within a program.
+
+All 300 projection, pruning and integration tests passed. Six additional
+production tests exercised fixed tiles at 640 hidden channels and 1,025
+classes. All seven runner cases passed both arms, including the forced
+three chunks (256, 256 and 232 rows). The largest VTC relative L2 error
+was 2.65e-7 or less for FP32 and 0.00248 for the BF16 production shape.
+
+Three opportunities stand out on the tested RTX 5090.
+
+* Run `python benchmarks/nemo/repro/dynamic_grid.py`. With runtime
+  lengths 32, 17, 64 and a callable grid, VTC compiled a new variant on
+  each call with `zeroed_grad_args`, versus one total without the promise.
+  The latter preserves NeMo's dynamic-shape tests. The caller still
+  initializes gradients explicitly and resets each autotuning trial.
+  Separating the optimization from grid specialization could enable both.
+* Run `python benchmarks/nemo/repro/chunk_resources.py`. The first FP32
+  chunk tile (128, 32, 128 with four warps and four stages) requires
+  114,688 shared bytes in reverse, exceeding the 101,376-byte limit.
+  The comparison uses the second (128, 64, 128 with four warps and three
+  stages) in both arms. This tile works but reports 4,826 spills versus
+  1,190 in the original. This is a scheduling and register pressure issue.
+* Run `python run-benchmark.py nemo --op rnnt-joint --config production --check-only`.
+  Reverse used 603,648 bytes of global scratch per program and the phase
+  peaked at 8,630,784 additional bytes versus 5,095,424 originally.
+  Reusing the saved normalization and avoiding physical copies of
+  broadcast inputs could reduce the working set.
+
+### Zero-sized inputs
+
+The five affected integrations passed a combined 218-test rerun with
+empty inputs included. Without guards, VTC's disjoint-storage check
+rejected null data pointers even on fully masked loads. RNN-T KL, log
+probabilities and the lattice now handle empty outputs directly. For
+nonempty blank scores with zero-width transcripts, the target pointer
+can address an unread placeholder. Depthwise convolution and fused
+subsampling also distinguish zero output length from padded windows
+with no input frames. The latter still run AD to propagate bias
+gradients. These are caller-side fixes. The regression tests live with
+their respective operators.

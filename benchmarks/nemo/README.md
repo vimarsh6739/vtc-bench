@@ -90,3 +90,13 @@ exercise graph replay. The handwritten backward has three Triton calls
 plus GEMMs. The VTC arm has one generated call per query tile, plus
 the GEMMs. The runner checks both launch sequences and compares full
 backward phases. See [TRACKING.md](TRACKING.md) for the scheduling reason.
+
+For `rnnt-joint`, select `--config atomic` for a single Triton kernel per
+backward or `--config chunks` for the per-chunk kernels and the projection
+GEMMs. A single chunk also includes GEMMs, so only atomic mode reports a
+kernel ratio. In `packed`, the FP64 comparison checks the exact locations
+of negative-infinity scores outside the pruned lattice. All gradients
+must be finite. The `production` case uses the model's hidden and vocabulary
+widths on a short batch. Fixed-tile runs use the first candidate except for
+the FP32 chunked projection, which needs the second on SM120. See the
+[resource probe and rationale](TRACKING.md#fused-rnn-t-vocabulary-projection).

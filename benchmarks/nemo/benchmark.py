@@ -60,7 +60,8 @@ def run(arm, op, config, seed, phases, autotune):
     device = torch.cuda.get_device_properties(torch.cuda.current_device())
     with torch.cuda.stream(torch.cuda.Stream()):
         case = make_case(op, config, autotune)
-        result = evaluate(case, arm == "vtc", seed, phases)
+        with case.settings():
+            result = evaluate(case, arm == "vtc", seed, phases)
 
     sources = {}
     tuned = {name: str(k.best_config) for name, k in case.tuners.items() if hasattr(k, "best_config")}
