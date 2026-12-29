@@ -1,0 +1,16 @@
+# Optional additions to the FBGEMM test environment for dlrm_hstu_test.py.
+# Use --no-deps to keep the pinned PyTorch, FBGEMM and Triton versions.
+cloudpickle==3.1.3
+importlib_metadata==10.2.0
+iopath==0.1.10
+lightning-utilities==0.15.3
+mypy_extensions==1.2.0
+portalocker==4.5.0
+pyre-extensions==0.0.32
+pyvers==0.2.3
+tensordict==0.11.0
+torchmetrics==1.0.3
+torchrec==1.6.0
+tqdm==4.70.2
+typing-inspect==0.9.0
+zipp==4.1.2

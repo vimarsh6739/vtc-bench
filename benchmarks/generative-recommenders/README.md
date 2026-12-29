@@ -4,6 +4,8 @@ The [tracker](TRACKING.md) accounts for all 89 frozen upstream Triton
 definitions. The runner covers 34 paired definitions and two additional
 AD checks across 128 configurations. The [correctness results](TRACKING.md#correctness-results)
 include the strict mixed-precision failures and the independent FP64 checks.
+The [FP32 validation report](VALIDATION.md) lists per-operator errors,
+scratch memory and the exact commits used for the full replay checks.
 
 ## Setup
 
@@ -121,6 +123,18 @@ off on SM90+ hardware supporting TMA. `aot-addmm` uses the AOT kernel's
 explicit IEEE mode. The regular training default enables TF32. See the
 [precision and dispatch notes](TRACKING.md#dense-addmm).
 
+The following smoke runs exercised both measurement modes with seven
+replays per trial. The first prints isolated kernel and graph ratios for
+the single-backward comparisons, plus the full graph ratio for weighted
+LayerNorm. The second includes the eager Helion split path.
+
+```sh
+python run-benchmark.py generative-recommenders --op jagged-reverse \
+    --op weighted-layer-norm --op hstu-attention --repetitions 7
+python run-benchmark.py generative-recommenders --mode step --op jagged-reverse \
+    --op helion-split --repetitions 7
+```
+
 ## Reproducing the validation environment
 
 The primary run used Python 3.13.13, CUDA 12.9, PyTorch
@@ -135,7 +149,9 @@ or editable Git revisions of Triton, VTC and Enzyme. The dirty flag
 includes a submodule that has moved away from the recorded pin.
 Each warmed Triton launch records the grid, constexpr arguments (including
 selected tiles), warps, CTAs, stages, register count, spills, shared and
-global scratch bytes and cubin hash. The VTC fields `vtc_unused_args`,
+global scratch bytes and cubin hash. See the
+[local memory note](TRACKING.md#local-memory-and-scratch) for the units
+of the NVIDIA `spills` field. The VTC fields `vtc_unused_args`,
 `vtc_unused_outputs` and `vtc_readonly_seeds` record unused argument
 indices, elided primal destinations and output seeds the compiler proved
 read-only. A read-only seed can still need a
@@ -243,6 +259,28 @@ We also verified the AOT wrappers with
 `python -m pytest -q generative_recommenders/tests/test_triton_aot_torch_package.py`
 from the fork root.
 
+### Complete module tests
+
+From the benchmark root, run these tests in the FBGEMM environment. The
+HSTU Ultra case checks the output and input gradient of a complete layer
+and includes a separate FP8 projection test. The DLRM-HSTU tests compare
+the model's static and default execution. Only that group needs the
+[optional TorchRec packages](repros/torchrec-requirements.txt).
+
+```sh
+(
+  cd generative-recommenders-vtc
+  modules=generative_recommenders/modules/tests
+  run_module_tests() {
+    python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' -q -v -s "$@"
+  }
+  run_module_tests "$modules/test_hstu_ultra.py"
+  run_module_tests "$modules/dynamic_stu_test.py"
+  python -m pip install --no-deps -r ../benchmarks/generative-recommenders/repros/torchrec-requirements.txt
+  run_module_tests "$modules/dlrm_hstu_test.py"
+)
+```
+
 ### Storage tests above device capacity
 
 [managed.py](repros/managed.py) is an optional correctness helper for
@@ -254,8 +292,8 @@ This allows the driver to page tensors to host RAM. Use ordinary pytest
 on a sufficiently large GPU. Keep the helper out of all timing runs.
 
 The [eight full packing checks](TRACKING.md#jagged-tensor-api) use
-the primary environment. To run the upstream storage case below,
-use the FBGEMM environment and one process per test.
+the primary environment. For the upstream storage cases below, use
+the FBGEMM environment and one process per test.
 
 ```sh
 (
@@ -264,6 +302,9 @@ use the FBGEMM environment and one process per test.
   helper=../benchmarks/generative-recommenders/repros/managed.py
   tests=generative_recommenders/ops/tests
   python "$helper" --pytest -x -v "$tests/jagged_tensors_test.py::JaggedTensorsTest::test_concat_2D_jagged_large_tensor"
+  python "$helper" --pytest -x -v -s "$tests/hstu_compute_test.py::HSTUComputeTest::test_long_sequences_compute_output"
+  python "$helper" --pytest -x -v -s "$tests/hstu_attention_test.py::HSTUAttentionTest::test_attn_triton_long_seqs"
+  python "$helper" --pytest -x -v -s "$tests/hstu_attention_tma_test.py::HSTUAttentionTmaTest::test_attn_triton_long_seqs_tma"
 )
 ```
 

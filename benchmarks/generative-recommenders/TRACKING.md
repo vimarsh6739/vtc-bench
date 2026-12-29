@@ -56,9 +56,10 @@ gradient tensors. The supplementary checks add 12 on the VTC side.
 With seed 42 all 317 VTC gradients passed at all three precisions.
 The 121 paired cases also check three replays per backward and step
 in each checkout. All 128 FP32 cases passed again with seed 137.
-The fork regression suite had 65 passes. On the development checkout
-the largest VTC gradient relative L2 errors were 4.42e-7 in FP32,
-0.00244 in BF16 and 0.000305 in FP16.
+The [per-definition FP32 report](VALIDATION.md) records the largest
+errors and global scratch allocations. All 65 fork regression tests
+passed. The largest warmed VTC gradient relative L2 errors with seed
+42 were 4.81e-7 in FP32, 0.00244 in BF16 and 0.000304 in FP16.
 
 | Input dtype | Reference pass | VTC pass | VTC gradients passing | What failed |
 |---|---:|---:|---:|---|
@@ -70,8 +71,15 @@ These are strict pass counts. Each [table reduction](#position-embeddings)
 case misses both FP32 table gradients in the reference. The other
 differences concern [E4M3FN bytes](#fp8-side-outputs-and-training-precision)
 after FP32 scaling. The lower-precision commands each return status 1.
-Every failure keeps the input layout, launch metadata, stage and error
-in the JSON. No failed configuration is timed.
+Every numerical failure retains the input layout, launch metadata,
+stage and error in the JSON. No failed configuration is timed.
+
+Both [timing smoke commands](README.md#measurement) ran on the same clean
+revisions. The backward run exercised a single-kernel pair, a reduction
+with additional launches and a full attention backward. The step run
+covered CUDA graphs and the eager Helion split. The recorded ratios
+matched direct division of the two independently recorded medians.
+Use a dedicated GPU and more trials for performance evaluation.
 
 ```sh
 python run-benchmark.py generative-recommenders --op all --config all --seed 137 --check-only
@@ -94,9 +102,10 @@ Counts below are test methods unless a row names individual examples.
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
 | AOT packaging | One passed, covering all AOT wrapper modules |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
-| Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory. Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
+| [Dynamic STU, HSTU Ultra and DLRM-HSTU](README.md#complete-module-tests) | Two dynamic STU methods passed across 28 examples. Five HSTU Ultra methods passed, including the full-layer training comparison. Three DLRM-HSTU tests passed with TorchRec. |
+| Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory and are being checked with [managed memory](README.md#storage-tests-above-device-capacity). Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
 | Composed preprocessing and attention | 150 examples passed, including all four combinations of recomputing UVQK and the normalized input |
-| HSTU output projection | [One failing method](#fused-normalization-gating-and-dropout). Eight of 96 flag combinations missed the BF16 forward assertion. All six gradients per failing case passed separate FP64 checks. |
+| HSTU output projection | The 1.5-million-row storage test passed with 41.51 GiB peak allocation. [One failing method](#fused-normalization-gating-and-dropout). Eight of 96 flag combinations missed the BF16 forward assertion. All six gradients per failing case passed separate FP64 checks. |
 
 ## Compiler follow-up
 
@@ -117,11 +126,44 @@ a compiler change to run the integrated case on the validation host.
 | [Early returns](#jagged-packing) | 46, 49, 52, 55 | Inlined returns leave operations that fail to parse. Test structured lowering of early exits. |
 | [Accumulation precision](#normalization-and-math-primitives) | 1, 29, 30, 34, 37, 41, 44, 75, 80 | Shared gradients can require wider accumulation or fewer separately rounded partials. See the [BF16 projection](#full-hstu-output-projection) for the effect on a downstream cotangent. |
 
+See [local memory and scratch](#local-memory-and-scratch) for measured
+allocation sizes and commands that identify the largest contributors.
+
 The [position reduction](#position-embeddings), [packed attention strides
 and diagonal](#hstu-attention), [Philox counters](#fp8-side-outputs-and-training-precision)
 and [projection activation](#fused-normalization-gating-and-dropout)
 are discrepancies in the reference library. They need separate treatment
 when interpreting correctness failures.
+
+### Local memory and scratch
+
+In the [FP32 run](VALIDATION.md), 123 of the 128 generated reverse
+launches used zero global scratch. The exceptions were the three
+persistent addmm variants (4) and the two persistent attention variants
+(23). The largest allocation was 108,624 bytes per program for
+`hstu-persistent/context-window`.
+
+The `spills` field is Triton's `n_spills`. In this build, the NVIDIA
+driver wrapper reads `CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES` and divides it
+by four. The following per-thread local allocations are worth examining
+even though each kernel uses zero global scratch. These are allocated
+sizes. Measuring actual traffic would require profiling.
+
+| Operator and configuration | ID | Generated local bytes/thread | Handwritten backward |
+|---|---:|---:|---|
+| `helion-split/default` | 58 | 4,120 | Zero on the concat launch |
+| `jagged-bmm/transposed` | 41 | 2,360 | Zero on both Triton launches |
+| `fp8-addmm-surrogate/tail` | 12 | 2,320 | ATen operations, no comparable Triton metadata |
+
+The first case is a single gather/scatter comparison. Check the lifetime
+of index tiles and the generated reverse schedule there first. To
+reproduce the metadata without collecting timings, run the following.
+
+```sh
+python run-benchmark.py generative-recommenders --op helion-split --check-only
+python run-benchmark.py generative-recommenders --op jagged-bmm --config transposed --check-only
+python run-benchmark.py generative-recommenders --op fp8-addmm-surrogate --config tail --check-only
+```
 
 ## Primal candidates
 
@@ -721,7 +763,7 @@ The 20-example upstream method and five fork regressions passed, including
 transposed weights, strided seeds, an empty segment and zero K. The first
 paired broadcast case passed at maximum relative L2 1.44e-7 for VTC and
 1.87e-7 for the reference. All four remaining pairs passed. The largest error was in the split-K case,
-about 4.42e-7 for VTC and 2.33e-6 for the reference. The split-K
+about 4.81e-7 for VTC and 2.33e-6 for the reference on the final grid. The split-K
 reference accumulates into FP32 buffers with atomics and copies the
 results to their destination dtypes. Both copies are included in timing.
 
