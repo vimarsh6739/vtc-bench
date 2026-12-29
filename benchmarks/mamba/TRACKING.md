@@ -23,7 +23,7 @@ are included below.
 | gated-norm | layernorm_gated.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/f78dfee) | Grouped LN or RMS, gate either side, weight and bias reductions |
 | layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1c5cbc1) | Residual, dropout, parallel branch, affine reduction and optional recomputation |
 | bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/60dec38df) | One invocation per active factor with optional accumulated residual |
-| state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | Pending | Recurrent scan, two outputs, block reduction and optional state conversion |
+| state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/5a42a0aa9) | Recurrent scan, two outputs, block reduction and optional state conversion |
 | chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | Pending | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
 | chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | Pending | Separate x and B kernels and an alternative stable decay reduction |
 | chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | Pending | Multiple kernels for one scan. CB is a separate BMM primal |
@@ -115,6 +115,18 @@ are counted once. These are mappings, not additional training targets.
   RNG seeds, mean and reciprocal standard deviation. Tests cover parallel
   outputs, prenorm residual seeds, mixed precision, row scaling, masks
   and the linear wrapper's recomputation. Row scale stays passive.
+- **Chunk BMM** keeps the one-factor SSD call, optionally accumulating
+  into a copy of the FP32 residual. The second configuration computes
+  both factors together. Tests use a masked K tail, grouped sequence
+  masks, two views of one allocation, transpose, and padded destinations.
+- **State passing** specializes only the chunk count. The standalone
+  autograd wrapper holds references to the original chunk inputs and
+  optional initial state in place of the shifted output. Combined SSD
+  uses the unshifted values already computed in its backward. The
+  private launcher is now `_state_passing_vjp`. The public
+  `state_passing` interface and forward arithmetic are unchanged.
+  Both final and shifted outputs receive seeds. FP64 checks cover no
+  initial state, nonzero initial state, and packed resets.
 
 ## Compiler observations
 
@@ -146,4 +158,16 @@ or avoid saving the passive operand when the pointers alias.
 ```sh
 python benchmarks/mamba/alias_dot.py             # expected compilation error
 python benchmarks/mamba/alias_dot.py --disjoint  # passes
+```
+
+**State passing with runtime trip count.** A five-step FP32 loop on
+128 features fails with `'memref.alloc' op cannot prove a constant upper
+bound for Triton tape length`. The number of chunks is known from the
+input shape. Marking it `tl.constexpr` bounds compiler scratch at the cost of
+specialization per count. A generic bound or use of already materialized
+states in the recurrence would avoid this restriction. No caller tape.
+
+```sh
+python benchmarks/mamba/recurrence.py          # expected compilation error
+python benchmarks/mamba/recurrence.py --fixed  # passes
 ```

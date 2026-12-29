@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "state-passing": ("default", "no-init"),
     "bmm": ("default", "both"),
     "swiglu": ("default", "tail"),
     "layer-norm": ("default", "parallel", "rms"),
@@ -136,5 +137,22 @@ def make_case(op, config, dtype, generated):
             backward,
             None if both else ("b",),
         )
+
+    if op == "state-passing":
+        from mamba_ssm.ops.triton.ssd_state_passing import state_passing
+
+        data = {"states": rand(2, 7, 4, 257), "dA_chunk_cumsum": -torch.rand(2, 4, 7)}
+        if config != "no-init":
+            data["initial_states"] = rand(2, 4, 257)
+
+        def oracle(states, dA_chunk_cumsum, initial_states=None):
+            current = torch.zeros_like(states[:, 0]) if initial_states is None else initial_states
+            history = []
+            for chunk, decay in zip(states.unbind(1), dA_chunk_cumsum.unbind(-1), strict=True):
+                history.append(current)
+                current = current * decay.exp().unsqueeze(-1) + chunk
+            return torch.stack(history, 1), current
+
+        return Case(data, oracle, state_passing, ("_state_passing_bwd_kernel",))
 
     raise ValueError(op)
