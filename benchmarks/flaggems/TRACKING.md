@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 416 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 329 one-to-one backward comparisons
-are the primary group. 98 comparisons include more than one backward
+The current checkpoint contains 431 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 339 one-to-one backward comparisons
+are the primary group. 103 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 403 distinct differentiated
-definitions. These include 402 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 419 distinct differentiated
+definitions. These include 418 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 403 | Actual differentiated source exercised against FP64 |
-| comparator | 263 | Handwritten side of a validated comparison |
+| validated | 419 | Actual differentiated source exercised against FP64 |
+| comparator | 275 | Handwritten side of a validated comparison |
 | blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 125 | Review queue of potential additional pairs |
-| separate | 22,458 | Other roles or blockers documented per definition |
+| candidate | 117 | Review queue of potential additional pairs |
+| separate | 22,438 | Other roles or blockers documented per definition |
 
-The provisional worklist of 543 includes 403 validated definitions and
+The provisional worklist of 551 includes 419 validated definitions and
 15 [reproduced blockers](blockers.csv). Of the
-125 leads, 32 look like direct pairs, 58 need launch accounting, 35
+117 leads, 32 look like direct pairs, 58 need launch accounting, 27
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1716,4 +1716,49 @@ python benchmarks/flaggems/segment_probe.py unbounded
 python benchmarks/flaggems/segment_probe.py bounded
 python run-benchmark.py flaggems --check-only --op gru_cell gru_cell_bias gru_cell_large lstm_cell lstm_cell_bias
 python run-benchmark.py flaggems --check-only --op segment_offsets_prod segment_flat_mean segment_inner_sum
+```
+
+### Elementwise and reduced extrema
+
+The eight elementwise cases and seven reduction cases passed on both arms
+in FP32 (tail and dense) and in FP16 and BF16 (tail). The four elementwise
+test files passed 1,128 tests with two skips. The paired-extrema suite passed
+287 with 94 skips. A separate clean clone at the earlier 49e0fa1 checkpoint
+also passed both arms of all 397 default comparisons.
+
+* Maximum and minimum use a symmetric midpoint at equal floating values.
+  Their NaN branch returns the sum, consistent with both operands receiving
+  the seed. Fmax and fmin instead select a single operand, including the
+  left one for equal non-NaNs. The scalar maximum uses a passive CPU scalar.
+* Amax, amin and aminmax reduce a row in the original tuned tiles. The
+  final value is the mean of the valid tied extrema. A nested extremum
+  can otherwise assign unequal shares when ties span tiles. The profiler
+  checks one generated reverse and its separate zero initialization. The
+  saved values and original launch geometry suffice for autograd.
+* The two-stage global variants, including the distinct legacy
+  `_aminmax`, weight each partial by its multiplicity. Partial values and
+  counts are temporary and recomputed locally for reverse. No tape crosses
+  calls. Explicit zero-aware selection avoids counting the padding when all
+  valid values equal the neutral infinity. A direct FP64-to-FP8 store in
+  the new fold failed with an unsupported rounding mode. Restoring the
+  original FP8-only primal route passed all 120 upstream FP8 cases on both
+  arms. FP8 is outside the derivative comparison.
+* A flat padded max over five negative infinities and three masked lanes
+  gives 0.625 per real input with seed 5 instead of 1. The AD rule sees
+  all eight equal lanes. The caller must distinguish padding from valid
+  lanes. Integer conversion of a comparison in a differentiable divisor
+  also fails activity analysis. A floating select over the same predicate
+  passes. A compiler optimization could recognize a passive mask count
+  and fuse a valid-only tie reduction, avoiding a second pass.
+
+The first two probe commands exercise the limitations. The third is the
+caller solution.
+
+```bash
+python benchmarks/flaggems/extrema_probe.py flat
+python benchmarks/flaggems/extrema_probe.py integer
+python benchmarks/flaggems/extrema_probe.py float
+python benchmarks/flaggems/reduction_probes.py nested_ties
+python run-benchmark.py flaggems --check-only --op maximum maximum_other minimum_strided fmax fmin
+python run-benchmark.py flaggems --check-only --op amax amin_full aminmax aminmax_full aminmax_legacy
 ```

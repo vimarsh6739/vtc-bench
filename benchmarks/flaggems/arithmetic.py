@@ -6,6 +6,14 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "maximum",
+    "maximum_strided",
+    "maximum_scalar",
+    "maximum_other",
+    "minimum",
+    "minimum_strided",
+    "fmin",
+    "fmax",
     "copysign",
     "copysign_scalar",
     "angle_real",
@@ -34,6 +42,39 @@ def make(op, config, rand, generated):
     y = rand(*shape)
     args = {"x": x, "y": y}
     active = ("x", "y")
+    if op.startswith(("maximum", "minimum")) or op in ("fmin", "fmax"):
+        x[:, 0] = -0.0
+        y[:, 0] = 0.0
+        y[:, 1] = x[:, 1]
+        if op == "maximum_scalar":
+            # Call the original wrapped-CPU-scalar overload. The independent
+            # handwritten self VJP takes a passive rank-zero CUDA operand.
+            scalar = torch.tensor(0.5, dtype=x.dtype)
+            x[::2, 2] = 0.5
+            if generated:
+                return autograd_case(
+                    {"x": x, "threshold": scalar},
+                    ("x",),
+                    lambda a, _: fg.maximum(a, scalar),
+                    torch.maximum,
+                )
+            return Case(
+                {"x": x, "threshold": scalar},
+                ("x",),
+                lambda a, _: fg.maximum(a, scalar),
+                torch.maximum,
+                lambda xs, ys, dy: fg.maximum_backward(dy[0], *xs, (True, False))[0],
+            )
+        if op.endswith(("_strided", "_other")):
+            args = {"x": x.t(), "y": y.t()}
+        key = op.split("_")[0]
+        return autograd_case(
+            args,
+            ("y",) if op == "maximum_other" else active,
+            getattr(fg, key),
+            getattr(torch, key),
+            handwritten_launches=2 if op == "minimum_strided" else 1,
+        )
     if op == "angle_real":
         bwd = fg.angle_backward
         if not generated:

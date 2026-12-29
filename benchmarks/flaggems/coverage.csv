@@ -318,8 +318,8 @@ ops/_add_relu.py:39:add_relu_func_tensor_scalar,generic,pointwise,forward,unpair
 ops/_add_relu.py:48:add_relu_func_scalar_tensor,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_add_relu_.py:29:add_relu_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_addmm_activation.py:89:addmm_activation_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_aminmax.py:33:_aminmax_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_aminmax.py:74:_aminmax_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/_aminmax.py:33:_aminmax_kernel_1,generic,entry,forward,unpaired,validated,observed,ops/aminmax.py:185:aminmax_backward_kernel,aminmax_legacy,
+ops/_aminmax.py:74:_aminmax_kernel_2,generic,entry,forward,unpaired,validated,observed,ops/aminmax.py:185:aminmax_backward_kernel,aminmax_legacy,
 ops/_amp_foreach_non_finite_check_and_unscale_.py:29:_amp_foreach_non_finite_check_and_unscale_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_amp_update_scale_.py:32:_amp_update_scale_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_batch_norm_impl_index.py:63:batch_norm_forward_kernel,generic,entry,forward,multiple,validated,observed,ops/_batch_norm_impl_index_backward.py:57:_batch_norm_impl_index_backward_kernel,batch_index,
@@ -903,15 +903,15 @@ ops/all.py:184:_dense_logic_rows,generic,entry,forward,unpaired,separate,none,,,
 ops/alpha_dropout.py:53:alpha_dropout_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/alpha_dropout_.py:52:_alpha_dropout_inplace_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/amax.py:33:_logical_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/amax.py:43:amax_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/amax.py:193:amax_kernel_1,generic,entry,forward,stage,separate,unique,ops/amax.py:43:amax_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/amax.py:213:amax_kernel_2,generic,entry,forward,stage,separate,unique,ops/amax.py:43:amax_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/amax.py:229:amax_kernel,generic,entry,forward,selection,candidate,unique,ops/amax.py:43:amax_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/amax.py:43:amax_backward_kernel,generic,entry,backward,derivative,comparator,none,,amax|amax_full,
+ops/amax.py:193:amax_kernel_1,generic,entry,forward,stage,validated,observed,ops/amax.py:43:amax_backward_kernel,amax_full,
+ops/amax.py:213:amax_kernel_2,generic,entry,forward,stage,validated,observed,ops/amax.py:43:amax_backward_kernel,amax_full,
+ops/amax.py:229:amax_kernel,generic,entry,forward,selection,validated,observed,ops/amax.py:43:amax_backward_kernel,amax,
 ops/amin.py:34:_logical_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/amin.py:45:amin_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/amin.py:189:amin_kernel_1,generic,entry,forward,stage,separate,unique,ops/amin.py:45:amin_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/amin.py:209:amin_kernel_2,generic,entry,forward,stage,separate,unique,ops/amin.py:45:amin_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/amin.py:225:amin_kernel,generic,entry,forward,selection,candidate,unique,ops/amin.py:45:amin_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/amin.py:45:amin_backward_kernel,generic,entry,backward,derivative,comparator,none,,amin|amin_full,
+ops/amin.py:189:amin_kernel_1,generic,entry,forward,stage,validated,observed,ops/amin.py:45:amin_backward_kernel,amin_full,
+ops/amin.py:209:amin_kernel_2,generic,entry,forward,stage,validated,observed,ops/amin.py:45:amin_backward_kernel,amin_full,
+ops/amin.py:225:amin_kernel,generic,entry,forward,selection,validated,observed,ops/amin.py:45:amin_backward_kernel,amin,
 ops/aminmax.py:35:_minimum_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/aminmax.py:40:_maximum_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/aminmax.py:45:_reduce_min_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -922,10 +922,10 @@ ops/aminmax.py:81:_dense_matches,generic,helper,device,helper,separate,none,,,De
 ops/aminmax.py:109:_round_scalar,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/aminmax.py:132:_tie_share,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/aminmax.py:144:_write_grad,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/aminmax.py:185:aminmax_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/aminmax.py:468:aminmax_kernel_1,generic,entry,forward,stage,separate,family,ops/aminmax.py:144:_write_grad|ops/aminmax.py:185:aminmax_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/aminmax.py:496:aminmax_kernel_2,generic,entry,forward,stage,separate,family,ops/aminmax.py:144:_write_grad|ops/aminmax.py:185:aminmax_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/aminmax.py:521:aminmax_kernel,generic,entry,forward,selection,candidate,family,ops/aminmax.py:144:_write_grad|ops/aminmax.py:185:aminmax_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/aminmax.py:185:aminmax_backward_kernel,generic,entry,backward,derivative,comparator,none,,aminmax|aminmax_full|aminmax_legacy,
+ops/aminmax.py:468:aminmax_kernel_1,generic,entry,forward,stage,validated,observed,ops/aminmax.py:185:aminmax_backward_kernel,aminmax_full,
+ops/aminmax.py:496:aminmax_kernel_2,generic,entry,forward,stage,validated,observed,ops/aminmax.py:185:aminmax_backward_kernel,aminmax_full,
+ops/aminmax.py:521:aminmax_kernel,generic,entry,forward,selection,validated,observed,ops/aminmax.py:185:aminmax_backward_kernel,aminmax,
 ops/and_tensor.py:30:and_tensor_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/angle.py:32:_logical_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/angle.py:42:angle_backward_kernel,generic,entry,backward,derivative,comparator,none,,angle_real,
@@ -1705,10 +1705,10 @@ ops/float_power_.py:60:float_power_tensor_scalar_func,generic,pointwise,forward,
 ops/float_power_.py:66:float_power_scalar_tensor_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/floor.py:28:floor_func,generic,pointwise,forward,discrete,separate,host,@ops/floor.py:38:backward,,Discrete inputs or outputs
 ops/floor_.py:28:floor_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/fmax.py:29:fmax_kernel,generic,entry,forward,selection,candidate,unique,ops/fmax.py:99:fmax_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/fmax.py:99:fmax_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/fmin.py:30:fmin_kernel,generic,entry,forward,selection,candidate,unique,ops/fmin.py:80:_fmin_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/fmin.py:80:_fmin_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/fmax.py:29:fmax_kernel,generic,entry,forward,selection,validated,observed,ops/fmax.py:99:fmax_backward_kernel,fmax,
+ops/fmax.py:99:fmax_backward_kernel,generic,entry,backward,derivative,comparator,none,,fmax,
+ops/fmin.py:30:fmin_kernel,generic,entry,forward,selection,validated,observed,ops/fmin.py:80:_fmin_backward_kernel,fmin,
+ops/fmin.py:80:_fmin_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,fmin,
 ops/fmod.py:59:fmod_func,generic,pointwise,forward,multiple,candidate,unique,ops/fmod.py:137:fmod_other_grad,,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
 ops/fmod.py:77:fmod_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/fmod.py:176:backward|@ops/fmod.py:196:backward,,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
 ops/fmod.py:137:fmod_other_grad,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -2481,13 +2481,13 @@ ops/max_unpool3d.py:24:max_unpool3d_kernel,generic,entry,forward,single,validate
 ops/max_unpool3d.py:214:max_unpool3d_backward_staged_kernel,generic,entry,backward,derivative,comparator,none,,max_unpool3d_staged,
 ops/max_unpool3d.py:252:max_unpool3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,max_unpool3d,
 ops/maximum.py:29:_maximum_values,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/maximum.py:38:maximum_kernel,generic,pointwise,forward,selection,candidate,family,ops/maximum.py:75:maximum_backward_kernel|ops/maximum.py:83:maximum_backward_self_kernel|ops/maximum.py:89:maximum_backward_other_kernel|ops/maximum.py:104:_maximum_backward_flat_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/maximum.py:44:maximum_kernel_tensor_scalar,generic,pointwise,forward,selection,candidate,family,ops/maximum.py:75:maximum_backward_kernel|ops/maximum.py:83:maximum_backward_self_kernel|ops/maximum.py:89:maximum_backward_other_kernel|ops/maximum.py:104:_maximum_backward_flat_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/maximum.py:38:maximum_kernel,generic,pointwise,forward,selection,validated,observed,ops/maximum.py:104:_maximum_backward_flat_kernel|ops/maximum.py:75:maximum_backward_kernel|ops/maximum.py:89:maximum_backward_other_kernel,maximum|maximum_other|maximum_strided,
+ops/maximum.py:44:maximum_kernel_tensor_scalar,generic,pointwise,forward,selection,validated,observed,ops/maximum.py:83:maximum_backward_self_kernel,maximum_scalar,
 ops/maximum.py:49:_maximum_grad_values,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/maximum.py:75:maximum_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/maximum.py:83:maximum_backward_self_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/maximum.py:89:maximum_backward_other_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/maximum.py:104:_maximum_backward_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/maximum.py:75:maximum_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,maximum_strided,
+ops/maximum.py:83:maximum_backward_self_kernel,generic,pointwise,backward,derivative,comparator,none,,maximum_scalar,
+ops/maximum.py:89:maximum_backward_other_kernel,generic,pointwise,backward,derivative,comparator,none,,maximum_other,
+ops/maximum.py:104:_maximum_backward_flat_kernel,generic,entry,backward,derivative,comparator,none,,maximum,
 ops/mean.py:43:mean_kernel_1,generic,entry,forward,stage,validated,observed,ops/mean.py:94:_mean_backward_fill_kernel,mean,
 ops/mean.py:70:mean_kernel_2,generic,entry,forward,stage,validated,observed,ops/mean.py:94:_mean_backward_fill_kernel,mean,
 ops/mean.py:94:_mean_backward_fill_kernel,generic,entry,backward,derivative,comparator,none,,mean,
@@ -2539,10 +2539,10 @@ ops/min.py:224:_dense_extreme_rows,generic,entry,forward,selection,candidate,fam
 ops/min.py:380:min_backward_global_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/min.py:408:min_backward_global_fill_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/min.py:439:min_backward_dim_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/minimum.py:46:minimum_kernel,generic,pointwise,forward,selection,candidate,family,ops/minimum.py:57:minimum_backward_self_kernel|ops/minimum.py:70:minimum_backward_other_kernel|ops/minimum.py:105:minimum_backward_fused_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/minimum.py:57:minimum_backward_self_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/minimum.py:70:minimum_backward_other_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/minimum.py:105:minimum_backward_fused_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/minimum.py:46:minimum_kernel,generic,pointwise,forward,selection,validated,observed,ops/minimum.py:105:minimum_backward_fused_kernel|ops/minimum.py:57:minimum_backward_self_kernel|ops/minimum.py:70:minimum_backward_other_kernel,minimum|minimum_strided,
+ops/minimum.py:57:minimum_backward_self_kernel,generic,pointwise,backward,derivative,comparator,none,,minimum_strided,
+ops/minimum.py:70:minimum_backward_other_kernel,generic,pointwise,backward,derivative,comparator,none,,minimum_strided,
+ops/minimum.py:105:minimum_backward_fused_kernel,generic,entry,backward,derivative,comparator,none,,minimum,
 ops/miopen_batch_norm.py:42:_miopen_batch_norm_rsqrt_kernel,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mish.py:30:mish_func,generic,pointwise,forward,single,validated,observed,ops/mish_backward.py:16:mish_backward_kernel,mish,
 ops/mish_backward.py:16:mish_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,mish,

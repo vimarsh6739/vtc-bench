@@ -77,6 +77,13 @@ SEGMENTS = tuple(
     for reduce in ("sum", "mean", "prod")
 )
 OPS = (
+    "aminmax",
+    "aminmax_full",
+    "aminmax_legacy",
+    "amax",
+    "amax_full",
+    "amin",
+    "amin_full",
     *SEGMENTS,
     *STD_MEAN,
     *STD,
@@ -112,6 +119,85 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
 
+    if op.startswith("aminmax"):
+        import flag_gems as fg
+
+        full = op != "aminmax"
+        dim = None if full else 1
+        x = rand(67, 73) if config == "tail" else rand(512, 1024)
+        if full:
+            x[0, :2], x[-1, -1] = 32.0, 32.0
+            x[-1, :2], x[0, -1] = -32.0, -32.0
+        else:
+            x[::3, 0:2], x[::3, -1] = 32.0, 32.0
+            x[1::3, 0:2], x[1::3, -1] = -32.0, -32.0
+            x[2::7] = 0.0
+
+        def oracle(a):
+            return a.amin(dim), a.amax(dim)
+
+        def primal(a):
+            return fg._aminmax(a) if op == "aminmax_legacy" else fg.aminmax(a, dim)
+
+        if generated:
+            return autograd_case(
+                {"x": x},
+                ("x",),
+                primal,
+                oracle,
+                differentiable=(0, 1),
+                generated_launches=2 if full else 1,
+                replay_launches=int(full),
+            )
+        return Case(
+            {"x": x},
+            ("x",),
+            primal,
+            oracle,
+            lambda xs, ys, dy: fg.aminmax_backward(*dy, xs[0], *ys, dim),
+            differentiable=(0, 1),
+        )
+    if op in ("amax", "amax_full", "amin", "amin_full"):
+        key = op.split("_")[0]
+        full = op.endswith("_full")
+        dim = None if full else (1,)
+        x = rand(67, 73) if config == "tail" else rand(512, 1024)
+        high = -32.0 if key == "amin" else 32.0
+        if full:
+            # A 2:1 tie across two different tiles.
+            x[0, :2], x[-1, -1] = high, high
+        else:
+            x[::3, 0:2], x[::3, -1] = high, high
+        mod = import_module("flag_gems.ops." + key)
+        data = {"x": x}
+
+        def primal(a):
+            return getattr(mod, key)(a, dim, False)
+
+        def ref(a):
+            return getattr(torch, key)(a, dim, False)
+
+        if generated:
+            return autograd_case(
+                data,
+                ("x",),
+                primal,
+                ref,
+                generated_launches=2 if full else 1,
+                replay_launches=int(full),
+            )
+        if __package__:
+            from .compat import explicit_tuples
+        else:
+            from compat import explicit_tuples
+        bwd = explicit_tuples(getattr(mod, key + "_backward"), key + "_backward_kernel")
+        return Case(
+            data,
+            ("x",),
+            primal,
+            ref,
+            lambda xs, ys, dy: bwd(dy[0], xs[0], ys[0], dim, False),
+        )
     if op in SEGMENTS:
         import flag_gems as fg
 
