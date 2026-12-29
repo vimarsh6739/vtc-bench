@@ -27,7 +27,7 @@ are included below.
 | chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/2c1e86653) | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
 | chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/081cf2f5f) | Separate x and B kernels and an alternative stable decay reduction |
 | chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/391ca47e4) | Multiple kernels for one scan. CB is a separate BMM primal |
-| angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | Pending | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
+| angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/3fec434a9) | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
 | segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | Pending | Three log outputs. Two backward launches include exponentiation from the consumer |
 | segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | Pending | Distinct packed-sequence indexing and two backward launches |
 | siso | mamba3/mamba3_siso_fwd.py | `mamba3_siso_fwd_kernel` | Pending | Recurrent SISO with rotary PTX, state I/O, grouped Q/K and several specialized reverse passes |
@@ -156,6 +156,19 @@ are counted once. These are mappings, not additional training targets.
   partial chunk with a per-head skip. The upstream determinism file's
   32 kernel tests pass. Most call individual legacy SSD helpers, so
   these do not verify determinism of the generated composite.
+- **Rotary angle × dt** keeps the original PTX tanh for forward. Only
+  reverse uses libdevice tanh. A constexpr upper bound on chunk count
+  avoids the same scratch-offset failure as the scaled contraction.
+  Packed programs retain their per-sequence mask. This can do excess
+  work on short sequences. The backward API receives only an initial
+  state presence flag. The additive offset and modulo have an
+  offset-independent VJP, so we pass a zero starting angle. Tests
+  include nonzero initial angles, both terminal seed modes, packed
+  resets, partial chunks and noncontiguous tensors. In a 2×149×3×13
+  FP32 check, the upstream approximate tanh differed from FP64 by up
+  to 7.6e−6. Sampling the PTX instruction separately reduced the max
+  error of the scan itself to 7.6e−7. The runner checks full FP64
+  tanh and all cotangents with its usual thresholds.
 
 ## Compiler observations
 
