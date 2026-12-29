@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 781 FP32, 27 FP16, 2 BF16 and 55 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 594 one-to-one backward comparisons
-are the primary group. 262 comparisons include more than one backward
+The current checkpoint contains 795 FP32, 27 FP16, 2 BF16 and 55 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 603 one-to-one backward comparisons
+are the primary group. 267 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 672 distinct differentiated
-definitions. These include 670 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 679 distinct differentiated
+definitions. These include 677 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,235 definitions
-in 426 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,242 definitions
+in 431 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 672 | Actual differentiated source exercised against FP64 |
+| validated | 679 | Actual differentiated source exercised against FP64 |
 | comparator | 435 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,131 | Other roles or blockers documented per definition |
+| separate | 22,124 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 699 includes 672 validated definitions,
+The reviewed comparison set of 706 includes 679 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3863,4 +3863,43 @@ python benchmarks/flaggems/trunc_probe.py native
 python run-benchmark.py flaggems --op experimental_arctanh experimental_erfinv experimental_silu experimental_threshold experimental_softplus --check-only
 python run-benchmark.py flaggems --op experimental_frac_double experimental_trunc_double --config dense --check-only
 python run-benchmark.py flaggems --op frac experimental_frac experimental_trunc trunc experimental_sigmoid experimental_cos_inplace --replays 5
+```
+
+## Experimental binary vectors
+
+* Fourteen cases cover seven definitions. The two multiply programs
+  share the generic tensor comparator via the existing explicit-tuple
+  adapter. Include single-sided activity on either tensor and a passive
+  Python scalar. Base-two logaddexp uses one ordering for the maximum
+  and the absolute difference so equal inputs retain both contributions.
+* Three xlogy definitions distinguish the ordinary result, the in-place
+  tensor update and the in-place scalar update. Keep the ordinary product
+  on positive finite log arguments so its multiplier derivative survives
+  at zero. The original zero branch is still taken for exceptional
+  arguments. Test nonpositive and nonfinite logarithm domains separately
+  before extending the comparison beyond positive finite arguments.
+  The destination's private shadow must be seeded even if only the
+  right operand is active. The handwritten path runs once per active
+  tensor.
+* The experimental xlog1py kernel has an FP32 pointer interface after
+  expansion. Test three activity patterns through that one definition.
+  The reference uses the unmodified `_SpecialXlog1Py.backward` with
+  the matching saved operands and scalar flags, avoiding an unrelated
+  generic forward. Keep CUDA primitive registration identical to the
+  generic benchmark. This costs five, two or three handwritten launches.
+* Both FP32 shapes and the two lower precision tails passed in all
+  14 cases. All 25 new tests passed, including broadcast reductions,
+  repeated and zero VJPs. Across eight upstream quick suites the
+  frozen code had 304 passes, 88 skips and 15 known tuple failures
+  in multiply. The fork had 372 passes, 88 skips and four generic
+  BF16 logaddexp2 differences on broadcast inputs, including the
+  explicit functional form. See the earlier rounding analysis and
+  the independent checks in `test_logaddexp2_vtc_broadcast_accuracy`.
+  The experimental tensor profiles and generic native broadcast
+  tests have different reduction and rounding paths.
+
+```bash
+python run-benchmark.py flaggems --op experimental_logaddexp2 experimental_multiply_left experimental_multiply_right experimental_multiply_scalar --check-only
+python run-benchmark.py flaggems --op experimental_xlogy_inplace experimental_xlogy_right_inplace experimental_xlogy_scalar_inplace experimental_xlog1py experimental_xlog1py_st experimental_xlog1py_ts --dtype bf16 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_experimental_binary.py tests/test_logaddexp2.py -k vtc)
 ```
