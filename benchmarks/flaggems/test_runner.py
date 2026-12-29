@@ -186,3 +186,16 @@ def test_cross_product_order_and_multiplicity():
     for wrong in (expected[:-1], list(reversed(expected))):
         with pytest.raises(RuntimeError):
             verify_dispatch(case, dict(row, derivative=list(map(launch, wrong))))
+
+
+def test_generated_postprocessing_must_match_declared_sequence():
+    from .measurement import separate_postprocess
+
+    ad = launch("revdiffemul_broadcast_2d_kernel")
+    sums = ("sum_dim_kernel_inner", "sum_dim_kernel_non_inner")
+    post = list(map(launch, sums))
+    assert separate_postprocess([ad, *post], sums) == ([ad], post)
+    with pytest.raises(RuntimeError):
+        separate_postprocess([ad, *post[::-1]], sums)
+    with pytest.raises(RuntimeError):
+        separate_postprocess([ad, *post[:-1]], sums)

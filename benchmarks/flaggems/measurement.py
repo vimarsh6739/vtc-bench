@@ -60,9 +60,11 @@ def observe(fn):
     from triton.compiler.compiler import CompiledKernel
 
     launches = []
+    compiled = []
     original = CompiledKernel.launch_metadata
 
     def record(kernel, grid, stream, *args):
+        compiled.append(kernel)
         meta = kernel.metadata
         launches.append(
             dict(
@@ -71,8 +73,6 @@ def observe(fn):
                 scalars=[x for x in args if isinstance(x, (int, float))],
                 warps=meta.num_warps,
                 stages=meta.num_stages,
-                registers=kernel.n_regs,
-                spills=kernel.n_spills,
                 shared=meta.shared,
                 scratch=getattr(meta, "global_scratch_size", 0),
                 cubin=sha256(kernel.asm["cubin"]).hexdigest(),
@@ -82,6 +82,10 @@ def observe(fn):
 
     with patch.object(CompiledKernel, "launch_metadata", record):
         outputs = tensors(fn())
+    # A new specialization (e.g. a tuple of constexpr addresses) may
+    # acquire its CUDA handle only after launch_metadata returns.
+    for entry, kernel in zip(launches, compiled, strict=True):
+        entry.update(registers=kernel.n_regs, spills=kernel.n_spills)
     return outputs, launches
 
 
@@ -97,6 +101,16 @@ def verify_launches(launches, expected, generated, prefix="revdiffe"):
         raise RuntimeError(
             f"Expected {expected} {'VTC' if generated else 'handwritten'} launches, got {launches}"
         )
+
+
+def separate_postprocess(launches, expected):
+    if not expected:
+        return launches, []
+    tail = launches[-len(expected) :]
+    actual = tuple(item["kernel"] for item in tail)
+    if actual != expected:
+        raise RuntimeError(f"Expected postprocessing {expected}, observed {actual}")
+    return launches[: -len(expected)], tail
 
 
 def time_step(step, launches, *, repeats, phase="backward", kernel_scope=True):
@@ -219,8 +233,11 @@ def evaluate(case, dtype, generated, seed, repeats):
     replay = case.replay_launches if generated else 0
     if replay:
         verify_launches(launches[:replay], replay, False)
+    reverse, postprocess = separate_postprocess(
+        launches[replay:], case.postprocess if generated else ()
+    )
     verify_launches(
-        launches[replay:],
+        reverse,
         case.generated_launches if generated else case.handwritten_launches,
         generated,
     )
@@ -233,7 +250,8 @@ def evaluate(case, dtype, generated, seed, repeats):
         kernel_scope=case.kernel_scope,
         forward=primals,
         recomputation=launches[:replay],
-        derivative=launches[replay:],
+        derivative=reverse,
+        postprocess=postprocess,
         errors=errors,
     )
     if repeats:

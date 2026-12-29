@@ -17,6 +17,7 @@ class Case:
     generated_launches: int = 1
     replay_launches: int = 0
     kernel_scope: bool = True
+    postprocess: tuple[str, ...] = ()
     phase = "backward"
 
 

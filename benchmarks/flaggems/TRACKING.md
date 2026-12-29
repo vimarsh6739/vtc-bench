@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 216 FP32 and one FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 186 one-to-one backward comparisons
-are the primary group. 29 comparisons include more than one backward
+The current checkpoint contains 226 FP32 and one FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 195 one-to-one backward comparisons
+are the primary group. 30 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 222 distinct differentiated
+Counting shared primals once, the cases exercise 229 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 222 | Actual differentiated source exercised against FP64 |
-| comparator | 159 | Handwritten side of a validated comparison |
+| validated | 229 | Actual differentiated source exercised against FP64 |
+| comparator | 166 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 230 | Review queue of potential additional pairs |
-| separate | 22,641 | Other roles or blockers documented per definition |
+| candidate | 225 | Review queue of potential additional pairs |
+| separate | 22,632 | Other roles or blockers documented per definition |
 
-The provisional worklist of 463 includes 222 validated definitions and
+The provisional worklist of 465 includes 229 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-230 leads, 95 look like direct pairs, 98 need launch accounting, 37
+225 leads, 90 look like direct pairs, 98 need launch accounting, 37
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -930,3 +930,65 @@ for mm and linear. The seven-replay smoke test for mm_syrk and
 linear_split produced whole-backward durations and ratios for both
 cases. The runner suppresses single-kernel ratios for the former
 because the transpose view needs a separate accumulation.
+
+### Cartesian products, permutations and logsumexp
+
+The eight-pointer Cartesian kernel has independent activities and passive
+padding pointers. The generic kernel originally addresses its operands
+through constexpr integer addresses. A pointer constant cannot carry a
+shadow. Pack the vectors temporarily with FlagGems cat, use constant
+starting offsets in the same gather, and return views of the packed
+shadow only for requested operands. Neither forward retains the vector
+values. The original backward specializes on the addresses of freshly
+allocated outputs. Collect register and spill counts after the kernel's
+first launch, when Triton has loaded the CUDA handle. Flip uses the
+original generated copy at its real rank. Both its point and its shadow
+are shifted to the origin of the negative-stride view.
+
+* All 47 flip quick tests passed. Non-quick Cartesian and multiplication
+  checks gave 175 passes together. Two extra low-precision tests verify
+  the FlagGems post-reduction. The runner checks its exact kernel sequence
+  in addition to the VTC kernel, and records it in `postprocess`.
+* The generic and special logsumexp modules define different kernels
+  with matching names. The source ledger distinguishes them. Both use
+  the forward heuristics and saved output with a static reduction extent.
+  The special namespace has no handwritten backward of its own, so pair
+  it with the common logsumexp backward. The two-axis generic comparison
+  includes one replay followed by both generated pullbacks. The hand
+  kernel does its own multi-axis addressing in one pass. The VTC path
+  recomputes earlier axes, without extra tensors in the forward state.
+  The two quick suites gave 38 passes. All 130 selected non-quick
+  backward and VTC tests in test_logsumexp.py passed.
+* Numerical behavior matters for the API. Initially substituting the
+  generated backward into the original autograd node failed both
+  keepdim settings of the upstream large-magnitude BF16 test. The test
+  explicitly requires the expression using the rounded saved output.
+  Keep this contract on the original API. The generated entry
+  `logsumexp_vtc` always differentiates the stable primal and uses
+  the same saved state. The special entry is
+  `special_logsumexp_primal_vjp`. Neither dispatches to a manual VJP.
+
+For the upstream seed 2468 and a 32 by 17 tensor scaled by 30,
+the rounded expression has significantly higher error than the
+generated derivative. The following relative L2 values compare with
+CPU FP64 autograd only on finite rows. The all-negative-infinity row
+was checked separately for all NaNs on both sides.
+
+| dtype | frozen | generated |
+| --- | ---: | ---: |
+| FP32 | 1.29e-6 | 2.63e-8 |
+| FP16 | 7.04e-3 | 1.74e-4 |
+| BF16 | 2.80e-2 | 1.48e-3 |
+
+These measurements concern a rounding-sensitive case. They do not
+change the normal benchmark thresholds. A rewrite to exploit the
+stored result should preserve this distinction at low precision.
+
+```bash
+python benchmarks/flaggems/probes.py lse_ref
+python benchmarks/flaggems/probes.py lse_vtc
+python run-benchmark.py flaggems --op logsumexp --op logsumexp_multi --check-only
+python run-benchmark.py flaggems --op cartesian_prod_generic --op flip --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_logsumexp.py -k 'backward or vtc')
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_cartesian_prod.py tests/test_mul.py -k 'cartesian_prod or backward or vtc')
+```

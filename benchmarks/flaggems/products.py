@@ -32,7 +32,7 @@ HOPPER_MUL = (
     "hopper_mul_scalar",
     "hopper_mul_2d",
 )
-OPS = (*CROSS, *MUL, *HOPPER_MUL)
+OPS = ("cartesian_prod", "cartesian_prod_generic", "flip", *CROSS, *MUL, *HOPPER_MUL)
 
 
 def frozen_mul_backward():
@@ -67,6 +67,21 @@ def make(op, config, rand, generated):
     import torch
     import flag_gems as fg
 
+    if op == "flip":
+        x = rand(7, 13, 41) if config == "tail" else rand(16, 64, 256)
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda v: fg.flip(v, (0, -1)),
+            lambda v: torch.flip(v, (0, -1)),
+        )
+    if op.startswith("cartesian_prod"):
+        if op.endswith("generic"):
+            shape = (3, 2, 2, 2, 1, 2, 2, 2, 2) if config == "tail" else (2,) * 10
+        else:
+            shape = (11, 5, 17) if config == "tail" else (16, 16, 16)
+        args = {f"x{i}": rand(n) for i, n in enumerate(shape)}
+        return autograd_case(args, tuple(args), fg.cartesian_prod, torch.cartesian_prod)
     if op in HOPPER_MUL:
         from importlib import import_module
 
@@ -210,6 +225,16 @@ def make(op, config, rand, generated):
             lambda x, y, meta=None, expanded=None: as_parts(as_value(x) * as_value(y)),
             backward,
             kernel_scope=op == "mul" or args["x"].dtype == torch.float32,
+            postprocess=(
+                (
+                    ("sum_dim_kernel_inner", "sum_dim_kernel_non_inner")
+                    if op == "mul_2d"
+                    else ("_copy_value_kernel_rank_3", "sum_dim_kernel")
+                )
+                if op in ("mul_2d", "mul_nd", "mul_runtime")
+                and args["x"].dtype != torch.float32
+                else ()
+            ),
         )
     if op in CROSS:
         from flag_gems.ops.linalg_cross import linalg_cross_backward

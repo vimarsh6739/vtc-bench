@@ -1119,10 +1119,10 @@ ops/bmm_w8a8_fp8.py:22:bmm_w8a8_fp8_kernel,generic,entry,forward,unpaired,separa
 ops/bmm_w8a8_fp8.py:162:_bmm_w8a8_fp8_pack_b,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/bmm_w8a8_fp8.py:173:_bmm_w8a8_fp8_hopper_tma,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/bucketize.py:31:bucketize_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/cartesian_prod.py:58:_cartesian_prod_generic_fwd_kernel,generic,entry,forward,single,candidate,explicit,ops/cartesian_prod.py:83:_cartesian_prod_generic_bwd_kernel,,"Check launch, activities and independent math"
-ops/cartesian_prod.py:83:_cartesian_prod_generic_bwd_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/cartesian_prod.py:112:_cartesian_prod_fwd_kernel,generic,entry,forward,single,candidate,explicit,ops/cartesian_prod.py:178:_cartesian_prod_bwd_kernel,,"Check launch, activities and independent math"
-ops/cartesian_prod.py:178:_cartesian_prod_bwd_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/cartesian_prod.py:58:_cartesian_prod_generic_fwd_kernel,generic,entry,forward,single,validated,observed,ops/cartesian_prod.py:83:_cartesian_prod_generic_bwd_kernel,cartesian_prod_generic,
+ops/cartesian_prod.py:83:_cartesian_prod_generic_bwd_kernel,generic,entry,backward,derivative,comparator,none,,cartesian_prod_generic,
+ops/cartesian_prod.py:112:_cartesian_prod_fwd_kernel,generic,entry,forward,single,validated,observed,ops/cartesian_prod.py:178:_cartesian_prod_bwd_kernel,cartesian_prod,
+ops/cartesian_prod.py:178:_cartesian_prod_bwd_kernel,generic,entry,backward,derivative,comparator,none,,cartesian_prod,
 ops/cast_Byte.py:32:_cast_byte_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cast_Byte.py:43:_cast_byte_strided,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/cast_Byte.py:58:_cast_byte_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1693,7 +1693,7 @@ ops/flatten_dense_tensors.py:306:_flatten_n3_strided,generic,entry,forward,unpai
 ops/flatten_dense_tensors.py:371:_flatten_n4_strided,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/flatten_dense_tensors.py:450:_flatten_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/flatten_dense_tensors.py:485:_flatten_general_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/flip.py:28:copy_func,generic,pointwise,forward,single,candidate,reuse,ops/flip.py:28:copy_func,,"Check launch, activities and independent math"
+ops/flip.py:28:copy_func,generic,pointwise,forward,single,validated,observed,ops/flip.py:28:copy_func,flip,
 ops/fliplr.py:30:fliplr_contiguous_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fliplr.py:49:fliplr_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/flipud.py:30:flipud_contiguous_kernel,generic,entry,forward,single,validated,observed,ops/flipud.py:30:flipud_contiguous_kernel,flipud|flipud_strided,
@@ -2394,13 +2394,13 @@ ops/logit.py:28:logit_kernel,generic,entry,forward,single,validated,observed,ops
 ops/logit_.py:28:logit_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/logit_backward.py:14:logit_backward_kernel,generic,entry,backward,derivative,comparator,none,,logit,
 ops/logspace.py:30:logspace_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/logsumexp.py:63:logsumexp_kernel_non_inner,generic,entry,forward,single,candidate,explicit,ops/logsumexp.py:311:logsumexp_backward_kernel_non_inner,,"Check launch, activities and independent math"
-ops/logsumexp.py:125:logsumexp_kernel_inner,generic,entry,forward,single,candidate,explicit,ops/logsumexp.py:259:logsumexp_backward_kernel_inner|ops/logsumexp.py:288:logsumexp_backward_kernel_inner_wide,,"Check launch, activities and independent math"
-ops/logsumexp.py:259:logsumexp_backward_kernel_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logsumexp.py:288:logsumexp_backward_kernel_inner_wide,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logsumexp.py:311:logsumexp_backward_kernel_non_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logsumexp.py:345:logsumexp_backward_kernel_strided_loop,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logsumexp.py:383:logsumexp_backward_kernel_multi_axis,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/logsumexp.py:63:logsumexp_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/logsumexp.py:311:logsumexp_backward_kernel_non_inner|ops/logsumexp.py:345:logsumexp_backward_kernel_strided_loop|ops/logsumexp.py:383:logsumexp_backward_kernel_multi_axis,logsumexp_multi|logsumexp_non_inner|logsumexp_strided,
+ops/logsumexp.py:125:logsumexp_kernel_inner,generic,entry,forward,single,validated,observed,ops/logsumexp.py:259:logsumexp_backward_kernel_inner|ops/logsumexp.py:288:logsumexp_backward_kernel_inner_wide|ops/logsumexp.py:383:logsumexp_backward_kernel_multi_axis,logsumexp|logsumexp_multi|logsumexp_wide,
+ops/logsumexp.py:259:logsumexp_backward_kernel_inner,generic,entry,backward,derivative,comparator,none,,logsumexp|special_logsumexp,
+ops/logsumexp.py:288:logsumexp_backward_kernel_inner_wide,generic,entry,backward,derivative,comparator,none,,logsumexp_wide,
+ops/logsumexp.py:311:logsumexp_backward_kernel_non_inner,generic,entry,backward,derivative,comparator,none,,logsumexp_non_inner|special_logsumexp_non_inner,
+ops/logsumexp.py:345:logsumexp_backward_kernel_strided_loop,generic,entry,backward,derivative,comparator,none,,logsumexp_strided,
+ops/logsumexp.py:383:logsumexp_backward_kernel_multi_axis,generic,entry,backward,derivative,comparator,none,,logsumexp_multi,
 ops/lstm.py:27:_copy_hx_slice_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/lstm.py:53:_store_hx_slice_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/lstm.py:79:_lstm_step_ih_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3365,8 +3365,8 @@ ops/special_log_ndtr.py:139:_special_log_ndtr_double_backward,generic,pointwise,
 ops/special_log_softmax.py:32:small_n_log_softmax_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_log_softmax.py:68:large_n_log_softmax_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_logit.py:28:special_logit_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/special_logsumexp.py:34:logsumexp_kernel_non_inner,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/special_logsumexp.py:104:logsumexp_kernel_inner,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/special_logsumexp.py:34:logsumexp_kernel_non_inner,generic,entry,forward,unpaired,validated,observed,ops/logsumexp.py:311:logsumexp_backward_kernel_non_inner,special_logsumexp_non_inner,
+ops/special_logsumexp.py:104:logsumexp_kernel_inner,generic,entry,forward,unpaired,validated,observed,ops/logsumexp.py:259:logsumexp_backward_kernel_inner,special_logsumexp,
 ops/special_modified_bessel_i0.py:28:_special_modified_bessel_i0_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_modified_bessel_i1.py:29:special_modified_bessel_i1_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_modified_bessel_k0.py:15:i0_approx,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

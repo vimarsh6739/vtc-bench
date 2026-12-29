@@ -196,7 +196,42 @@ def packed_cross(name):
         torch.testing.assert_close(got.cpu(), want.float())
 
 
+def rounded_lse(name):
+    arm = name.split("_")[-1]
+    library(arm)
+    from flag_gems.ops.logsumexp import logsumexp
+
+    if arm == "ref":
+        from flag_gems.ops.logsumexp import logsumexp_backward as vjp
+    else:
+        from flag_gems.ops.logsumexp import logsumexp_primal_vjp as vjp
+    for dtype in (torch.float32, torch.float16, torch.bfloat16):
+        torch.manual_seed(2468)
+        x = torch.randn((32, 17), dtype=dtype, device="cuda") * 30
+        x[0] = float("-inf")
+        y = logsumexp(x, 1, True)
+        g = torch.randn_like(y)
+        a = x.cpu().double().requires_grad_()
+        ref = torch.logsumexp(a, 1, True)
+        (gold,) = torch.autograd.grad(ref, a, g.cpu().double())
+        dx = vjp(g, x, y, 1, True).cpu().double()
+        assert dx[0].isnan().all() and gold[0].isnan().all()
+        error = (dx - gold)[1:]
+        print(
+            arm,
+            dtype,
+            "relative L2",
+            float(error.norm() / gold[1:].norm()),
+            "peak absolute",
+            float(error.abs().max()),
+        )
+        if arm == "vtc":
+            torch.testing.assert_close(dx.to(dtype), gold.to(dtype), equal_nan=True)
+
+
 CASES = {
+    "lse_ref": rounded_lse,
+    "lse_vtc": rounded_lse,
     "cross_split": packed_cross,
     "cross_gather": packed_cross,
     "nanmean_cast": nan_count,
@@ -220,4 +255,5 @@ if __name__ == "__main__":
     case = parser.parse_args().case
     torch.manual_seed(42)
     CASES[case](case)
-    print(f"{case} passed FP64")
+    if case != "lse_ref":
+        print(f"{case} passed FP64")

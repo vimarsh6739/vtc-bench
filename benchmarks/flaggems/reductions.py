@@ -23,7 +23,17 @@ NAN_SUM = (
     "nansum_staged",
 )
 NAN_MEAN = ("nanmean_inner", "nanmean_non_inner", "nanmean", "nanmean_staged")
+LSE = (
+    "logsumexp",
+    "logsumexp_wide",
+    "logsumexp_non_inner",
+    "logsumexp_strided",
+    "logsumexp_multi",
+)
 OPS = (
+    *LSE,
+    "special_logsumexp",
+    "special_logsumexp_non_inner",
     *NAN_MEAN,
     *NAN_SUM,
     *AXES,
@@ -44,6 +54,41 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
 
+    if op.startswith("special_logsumexp"):
+        mod = import_module("flag_gems.ops.special_logsumexp")
+        shape = (11, 17, 41) if config == "tail" else (16, 32, 128)
+        axis = 1 if op.endswith("non_inner") else -1
+        if generated:
+            vjp = mod.special_logsumexp_primal_vjp
+        else:
+            from flag_gems.ops.logsumexp import logsumexp_backward as vjp
+        return Case(
+            {"x": rand(*shape)},
+            ("x",),
+            lambda x: mod.special_logsumexp(x, axis),
+            lambda x: torch.special.logsumexp(x, axis),
+            lambda xs, ys, dy: vjp(dy[0], xs[0], ys[0], axis),
+        )
+    if op in LSE:
+        mod = import_module("flag_gems.ops.logsumexp")
+        tail = config == "tail"
+        shape, dim = {
+            "logsumexp": ((67, 73) if tail else (512, 1024), -1),
+            "logsumexp_wide": ((7, 2049) if tail else (32, 4096), 1),
+            "logsumexp_non_inner": ((7, 13, 41) if tail else (32, 128, 64), 1),
+            "logsumexp_strided": ((517, 11, 7) if tail else (1024, 32, 8), 1),
+            "logsumexp_multi": ((7, 11, 13) if tail else (16, 64, 128), (0, 2)),
+        }[op]
+        fn = mod.logsumexp_vtc if generated else mod.logsumexp
+        multi = op == "logsumexp_multi"
+        return autograd_case(
+            {"x": rand(*shape)},
+            ("x",),
+            lambda x: fn(x, dim),
+            lambda x: torch.logsumexp(x, dim),
+            generated_launches=2 if multi else 1,
+            replay_launches=int(multi),
+        )
     if op in NAN_SUM + NAN_MEAN:
         name, _, kind = op.partition("_")
         m = import_module("flag_gems.ops." + name)
