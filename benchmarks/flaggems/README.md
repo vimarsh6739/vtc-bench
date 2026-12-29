@@ -9,6 +9,7 @@ FlagGems code and tuning caches. Run these commands from the repository root.
 ```bash
 git submodule update --init -- flaggems-ref flaggems-vtc
 python -m pip install -r benchmarks/flaggems/requirements.txt
+python -m pytest -q benchmarks/flaggems/test_runner.py  # CPU only
 python run-benchmark.py flaggems --list
 python run-benchmark.py flaggems --op swiglu --check-only
 python run-benchmark.py flaggems --op all --check-only --seed 42 --output /tmp/fg-check.json

@@ -9,14 +9,13 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint has 49 FP32 tail comparisons. Of these, 45
-are one handwritten backward kernel paired with one generated kernel.
-Replication padding in 2D and the joint input and weight gradients of fused
-RMSNorm each compare a multi-launch backward with one pullback.
-Two GLU forward-mode cases measure value and tangent together. They reuse
-one existing primal and introduce the handwritten GLU backward as a
-higher-order primal. This gives 47 distinct differentiated definitions.
-Both checkouts passed independent FP64 checks for all 49 cases.
+The current checkpoint contains 55 FP32 tail comparisons for 53 distinct
+differentiated definitions. Both checkouts passed independent FP64 checks.
+There are 50 one-to-one backward comparisons, three multi-launch backwards
+and two value-plus-JVP cases. The multi-launch references are replication
+padding in 2D, weighted fused RMSNorm with both gradients and RMSNorm.
+The GLU JVP uses an existing primal. The higher-order case differentiates
+the handwritten GLU backward itself.
 The CLI and timing scopes are in the [runner guide](README.md).
 
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
@@ -222,4 +221,36 @@ tests passed with 18 skips, including the three weighted activity sets.
 # From flaggems-vtc with its src on PYTHONPATH
 python -m pytest -q --quick tests/test_upsample_nearest{,_exact}{1,2,3}d{,_backward}.py
 python -m pytest -q --quick tests/test_fused_rms_norm.py tests/test__fused_rms_norm_backward.py
+```
+
+### Saved pointwise results and short RMSNorm
+
+The separate ATen helpers for sqrt, rsqrt, reciprocal, sigmoid and tanh
+accept just the result and cotangent. Their autograd nodes can also rely
+on a saved result for version checks. VTC requires the original input.
+The benchmark supplies it directly from the raw forward, and requests
+reuse of the actual result on a matching contiguous specialization. This
+adds no tape to an autograd node. Each fork test checks strided seeds,
+zero, repeated execution and mutation against FP64. Native Triton exp2
+replaces the external sigmoid exponential because the latter produces
+`no reverse derivative for external function __nv_exp2f`.
+
+The short-row RMSNorm pullback uses the existing statistic for matching
+inputs and combines forward and reverse after densifying pitched rows or
+promoting low precision operands. The widened specialization matches the
+opmath precision of the original backward. It avoids rounding the
+cotangent at the cast before multiplying by the weight. Half and BF16
+tests compare with a real-valued FP64 RMSNorm before rounding once.
+
+Three FP32 `test_rms_norm_pitched_rows` assertions require identical bits
+for weights across two launches, including the contiguous control. The
+VTC kernel uses atomic adds across rows. Differences reached 1.91e-6
+while independent FP64 checks passed. The 35 other quick tests passed,
+with 19 skips. The original exact checks remain in place. A deterministic
+reduction over programs would also help nearest resize. The unfused
+handwritten RMSNorm backward has three launches including the final sum.
+
+```bash
+python -m pytest -q --quick tests/test_{sqrt,rsqrt,reciprocal,tanh,sigmoid}.py
+python -m pytest -q --quick tests/test_rms_norm.py -k 'pitched_rows or vjp_tail'
 ```

@@ -52,7 +52,10 @@ RESIZE = tuple(
     for dim in (1, 2, 3)
 )
 FUSED_RMS = ("fused_rms_none", "fused_rms_x", "fused_rms_all")
+SAVED_UNARY = ("sqrt", "rsqrt", "tanh", "reciprocal", "sigmoid")
 OPS = (
+    *SAVED_UNARY,
+    "rms_norm",
     *FUSED_RMS,
     *RESIZE,
     *PADDING,
@@ -102,6 +105,46 @@ def make_case(op, config, dtype, generated):
 
     def rand(*shape):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
+
+    if op in SAVED_UNARY:
+        from importlib import import_module
+
+        x = rand(rows, cols)
+        if op in ("sqrt", "rsqrt", "reciprocal"):
+            x = x.abs() + 0.25
+        module = import_module(f"flag_gems.ops.{op}")
+        if generated:
+            vjp = getattr(module, op + "_primal_vjp")
+
+            def backward(xs, ys, dy):
+                return vjp(dy[0], xs[0], ys[0])
+
+        else:
+            hand = getattr(module, op + "_backward")
+
+            def backward(xs, ys, dy):
+                return hand(dy[0], ys[0])
+
+        return Case({"x": x}, ("x",), getattr(fg, op), getattr(torch, op), backward)
+
+    if op == "rms_norm":
+        from flag_gems.ops.rms_norm import rms_norm_forward, rms_norm_backward
+
+        eps = 0.002
+        shape = (cols,)
+        return Case(
+            {"x": rand(rows, cols), "w": rand(cols)},
+            ("x", "w"),
+            lambda x, w: rms_norm_forward(x, shape, w, eps),
+            lambda x, w: (
+                F.rms_norm(x, shape, w, eps),
+                torch.rsqrt(x.square().mean(-1) + eps),
+            ),
+            lambda xs, ys, dy: rms_norm_backward(
+                dy[0], xs[0], ys[1], shape, xs[1], eps
+            ),
+            handwritten_launches=3,
+        )
 
     if op in FUSED_RMS:
         from flag_gems.ops._fused_rms_norm import (
