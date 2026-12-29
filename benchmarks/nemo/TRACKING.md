@@ -149,8 +149,45 @@ launch and numerical errors when compilation succeeds.
   prototype it used 57,344 and passed the FP64 oracle. All four
   chunked comparisons passed. Two masked projections with NaN
   padding and a prefilled gradient matched FP64 autograd exactly.
-  These are resource and accuracy results. Measure the full backward
-  before attributing a speedup to this change.
+
+The scheduling trial below starts with the dev36 wheel and the updated
+caller. It varies only the dot rewrite. Each entry combines two warmed
+runs, with the four trials ordered control, candidate, candidate,
+control. All four cases gave identical error metrics. The GPU was
+shared. Use these as directional results until the matched release
+runs finish.
+
+| Backward phase in µs | Dev36 | With tiled dot |
+| --- | ---: | ---: |
+| `rnnt-joint/chunked` | 353.67 | 57.28 |
+| `rnnt-joint/chunks` | 1,056.17 | 170.02 |
+| `rnnt-joint-kl/chunked` | 242.84 | 79.62 |
+| `rnnt-joint-kl/chunks` | 694.86 | 208.79 |
+
+### Recurrence and normalization experiments
+
+* In the RNN-T loss loop, reverse needs the two exponentials already
+  computed by the stable log-add-exp and a flag for two absent paths.
+  The prototype replaces two private input slots with the exponential
+  results, keeping the same allocation and memory traffic. It stores
+  negative infinity in slot one when both inputs are absent. In that
+  case both exponentials have identical inputs, so slot two suffices
+  to recover both. No user-managed state is added.
+* The differentiated loop went from six exponentials in TTIR to two.
+  Two runs per build in the same order as above gave backward kernel
+  times of 8.11 → 5.81 µs in FP32 and 570.05 → 408.66 µs in FP64.
+  The candidate took 0.716–0.765× dev36 time on the five standard cases.
+  FP64 autograd checks also passed the long FP32 diagnostic on VTC.
+* In standalone symmetric KL, both normalizers project a scaled
+  difference of probability rows. The two row sums are zero in real
+  arithmetic when the scale is uniform over the support of both rows.
+  An offline trial removes two reductions and lowers the BF16 register
+  count from 102 to 72. Test the rounding error, mask coverage and
+  runtime before enabling this simplification.
+* The selected log-probability backward trace shows a device copy
+  before the generated kernel. A conditional seed clear prevents VTC
+  from borrowing the input seed. Check that a proof of disjoint
+  program addresses remains valid on each early-return path.
 
 ## Compiler follow-up
 
