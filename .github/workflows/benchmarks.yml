@@ -1,0 +1,121 @@
+name: VTC benchmarks
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Which comparisons to measure
+        type: choice
+        options: [full, quick]
+        default: full
+
+# Serialize GPU use and updates to the private data branch.
+concurrency:
+  group: vtc-benchmarks
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  PROFILE: ${{ inputs.profile || (github.event_name == 'push' && 'quick' || 'full') }}
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main' && vars.VTC_BENCH_RUNNER != ''
+    runs-on: [self-hosted, linux, x64, "${{ vars.VTC_BENCH_RUNNER }}"]
+    timeout-minutes: 720
+    outputs:
+      measured: ${{ steps.collect.outcome == 'success' }}
+      artifact: ${{ steps.collect.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: ${{ env.PROFILE == 'full' && 'true' || 'false' }}
+          token: ${{ env.PROFILE == 'full' && secrets.BENCH_READ_TOKEN || github.token }}
+      - name: Skip an obsolete or already measured nightly revision
+        id: check
+        if: github.event_name == 'schedule'
+        run: |
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo skip=true >> "$GITHUB_OUTPUT"
+          elif git show origin/benchmark-results:state.json > "$RUNNER_TEMP/prior.json" 2>/dev/null &&
+            jq -e --arg sha "$GITHUB_SHA" 'any(.[]; .profile=="full" and .commit==$sha)' "$RUNNER_TEMP/prior.json"; then
+            echo skip=true >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run paired measurements
+        id: collect
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          if [[ "$PROFILE" == quick ]]; then
+            git submodule update --init --depth 1 --jobs 4 -- liger-ref liger-vtc nemo-ref nemo-vtc \
+              reward-hacking-propensity-ref reward-hacking-propensity-vtc
+          fi
+          # The base interpreter provides CUDA PyTorch, Triton and the library dependencies.
+          envdir=$(mktemp -d "$RUNNER_TEMP/vtc.XXXXXXXX")
+          trap 'rm -rf -- "$envdir"' EXIT
+          "$VTC_PYTHON" -m venv --system-site-packages "$envdir"
+          "$envdir/bin/python" -m pip install --no-index --find-links "$VTC_WHEELS" -r requirements.txt
+          "$envdir/bin/python" -m unittest discover -s benchmarks/dashboard
+          "$envdir/bin/python" benchmarks/dashboard/collect.py "$PROFILE" --out results/run
+          echo "artifact=raw-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Keep raw timings and diagnostics
+        if: always() && steps.check.outputs.skip != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: raw-${{ github.run_attempt }}
+          path: results/run/
+          retention-days: 30
+
+  dashboard:
+    needs: measure
+    if: needs.measure.outputs.measured == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.measure.outputs.artifact }}
+          path: results/run
+      - name: Render the dashboard and PNG
+        run: |
+          python3 -m venv "$RUNNER_TEMP/render"
+          "$RUNNER_TEMP/render/bin/python" -m pip install playwright==1.66.1
+          "$RUNNER_TEMP/render/bin/python" benchmarks/dashboard/check_browser.py
+          if git show-ref --verify --quiet refs/remotes/origin/benchmark-results; then
+            git worktree add --detach results/site origin/benchmark-results
+          else
+            git worktree add --orphan -b benchmark-results results/site
+          fi
+          "$RUNNER_TEMP/render/bin/python" benchmarks/dashboard/build.py results/run/run.json --site results/site --png
+      - name: Save a portable copy
+        id: site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dashboard-${{ github.run_attempt }}
+          path: |
+            results/site/index.html
+            results/site/speedups.png
+          if-no-files-found: error
+      - name: Update the private benchmark-results branch
+        working-directory: results/site
+        env:
+          DOWNLOAD: ${{ steps.site.outputs.artifact-url }}
+        run: |
+          printf '# VTC benchmarks\n\n[Download the interactive dashboard](%s) and open `index.html`.\n\n![Speedups](speedups.png)\n' "$DOWNLOAD" > README.md
+          git add README.md index.html speedups.png state.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Record $PROFILE benchmarks for $GITHUB_SHA"
+          git push origin HEAD:refs/heads/benchmark-results
+          echo "[Benchmark figure]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/benchmark-results) · [Offline dashboard]($DOWNLOAD)" >> "$GITHUB_STEP_SUMMARY"

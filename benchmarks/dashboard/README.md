@@ -97,3 +97,70 @@ To test the reporting code without a GPU, run
 `python -m unittest discover -s benchmarks/dashboard`. With the optional
 browser dependencies, run `python benchmarks/dashboard/check_browser.py`
 to test navigation, history matching, mobile layout and the PNG download.
+
+## Running on GitHub Actions
+
+The [workflow](../../.github/workflows/benchmarks.yml) is opt-in. It runs
+on trusted `main` revisions only. The two profiles share one GPU queue.
+
+| Trigger | Work |
+| --- | --- |
+| Push to `main` | Run the six quick cases on the tip of that push. A push containing several commits records one point. |
+| Nightly at 05:23 UTC | Measure the latest `main` once. Skip a superseded revision or a SHA with a successful full sweep. |
+| Manual on `main` | Choose either profile. Use **full** to refresh the figure before a talk. |
+
+At `1ffcf5b` the full profile requests 1,301 configurations. This includes
+1,009 FlagGems cases, 121 Generative Recommenders cases, 58 NeMo cases,
+46 FLA cases, 37 Liger cases, 16 EquiTriton cases and 14 JVPs. The collector
+checks the inventory at the measured revision. The 12-hour GPU timeout is
+a starting budget. Measure the first full sweep before choosing a cadence.
+
+1. Register a dedicated Linux x64 self-hosted Actions runner with an extra
+   label such as `vtc-5090`. Restrict the machine to trusted code. Provide
+   Git, jq, `nvidia-smi`, CUPTI tracing and a CUDA GPU suitable for all
+   kernels, including TMA. Use one fixed idle device for the entire series.
+2. In the runner service environment, set `CUDA_VISIBLE_DEVICES`,
+   `VTC_PYTHON` (absolute Python path with CUDA PyTorch, pinned Triton and
+   the suite dependencies above) and `VTC_WHEELS` (absolute wheel directory
+   containing the pinned VTC and matching enzyme-ad wheels). Leave VTC and
+   enzyme-ad out of the base environment. Each job installs the pinned pair
+   offline in a temporary environment. For Blackwell, set
+   `TRITON_PTXAS_PATH` and `TRITON_PTXAS_BLACKWELL_PATH` if needed.
+3. For a full run, set the repository Actions secret `BENCH_READ_TOKEN` to a
+   fine-grained token with read-only contents access to this repository
+   and its private submodules, including `flash-linear-attention`. The quick
+   profile uses the built-in token and public submodules only.
+4. Allow the GitHub-hosted rendering job to write the `benchmark-results`
+   branch with its built-in token. Set the Actions repository variable
+   `VTC_BENCH_RUNNER` to the runner's extra label to enable measurement.
+   In **Actions → VTC benchmarks → Run workflow**, choose `main` and
+   `quick` to check the setup. Then run `full` to seed the overview.
+
+The workflow uses GitHub's [`queue: max`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
+to keep up to 100 pending runs. Older versions of actionlint may report
+the `queue` field as unknown. Removing it allows a later push to cancel
+a waiting measurement.
+
+### Viewing and retaining results
+
+The GPU job saves raw reports and failure diagnostics as Actions artifacts
+for 30 days. Only a successful measurement reaches the separate rendering
+job on GitHub's Ubuntu runner. Its summary links to the dashboard artifact
+and the **benchmark-results** branch. The branch README displays the
+latest figure directly in GitHub. To retrieve the self-contained HTML
+even after an artifact expires, run
+
+```sh
+git fetch origin benchmark-results
+mkdir -p results
+git show FETCH_HEAD:index.html > results/dashboard.html
+```
+
+For a persistent web URL, serve `index.html` and `speedups.png` from
+that branch behind your existing access controls. The page needs no API
+or CDN. GitHub Pages publication is off. Review [Pages visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/changing-the-visibility-of-your-github-pages-site)
+before serving measurements from a private repository.
+
+For a paper, archive the raw reports before they expire and cite the
+specific results-branch commit alongside the benchmark revision and
+compiler versions. A later run may move the branch tip.
