@@ -1,7 +1,9 @@
 # Generative Recommenders
 
-The [tracker](TRACKING.md) accounts for the frozen upstream Triton definitions,
-reference launches, generated derivatives and unresolved cases.
+The [tracker](TRACKING.md) accounts for all 89 frozen upstream Triton
+definitions. The runner covers 34 paired definitions and two additional
+AD checks across 128 configurations. The [correctness results](TRACKING.md#correctness-results)
+include the strict mixed-precision failures and the independent FP64 checks.
 
 ## Setup
 
@@ -39,6 +41,9 @@ have forward-only references. The latter differentiates the continuous
 scale and leaves the discrete bytes passive. Use `--check-only` for both.
 Timed `--op all` explicitly skips them.
 The full-precision FP8 training surrogate has its own contract label.
+The `dormant-grid-vjp` case launches the otherwise unused persistent
+attention definition on both sides and uses the ordinary attention
+backward as its reference. Keep it separate from production dispatches.
 
 Repeat `--op` or select a variant with `--config`. The first listed variant
 is the default. Use `--seed`, `--dtype`, `--repetitions` and `--output PATH`
@@ -92,7 +97,7 @@ For an untimed check of both measurement paths, run
 `python run-benchmark.py generative-recommenders --op all --config all --check-replays`.
 This implies `--check-only` and verifies three backward and three full-step
 replays against FP64 for each paired case. The per-arm `replays` field
-records the count and backend. The two forward-only cases keep their
+records the count and backend. The two forward-only definitions keep their
 regular mathematical checks.
 
 The default captures the backward only, after the real forward. `--mode step`

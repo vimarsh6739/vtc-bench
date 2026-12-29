@@ -37,11 +37,11 @@ separate LayerNorm, addmm and attention launches have their own entries.
 The fused backward kernels that also reconstruct a forward activation
 are identified under [gating and dropout](#fused-normalization-gating-and-dropout).
 
-## Validation progress
+## Correctness results
 
-The ordinary attention integration is pinned. The published runner now
-has 35 definitions. The two persistent-grid configurations below were
-tested in the integration checkout and will be pinned separately.
+Both submodules are pinned. There are 34 paired definitions and two
+additional correctness-only definitions. The ordinary and persistent
+attention grids have separate registry entries and separate fork commits.
 
 The 128 configurations comprise 51 single-backward cases, two more
 on the dormant grid, 64 multi-launch cases, four surrogate cases and
@@ -126,7 +126,7 @@ when interpreting correctness failures.
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
 | 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | tested ([`fce934c`](https://github.com/vimarsh6739/generative-recommenders/commit/fce934c3d8174be367b0e2479709c3f9fc1fa5fa)) | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs in 3 dtypes and partial-wave regression passed. Awaiting 22. | Persistent grid with no host launch in this checkout. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | tested ([`7161294`](https://github.com/vimarsh6739/generative-recommenders/commit/7161294e99d7175aaa5d01c3c4acb474b69ab64b)) | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |

@@ -51,6 +51,9 @@ class ProtocolTest(unittest.TestCase):
                 if not spec.paired:
                     self.assertIn(name, ("swiglu", "fp8-row-scale"))
                     self.assertEqual(spec.backward, ())
+                elif name == "hstu-persistent":
+                    self.assertTrue(spec.single)
+                    self.assertEqual(spec.contract, "dormant-grid-vjp")
                 elif spec.contract != "vjp":
                     self.assertEqual(name, "fp8-addmm-surrogate")
                     self.assertEqual(spec.contract, "full-precision-surrogate")

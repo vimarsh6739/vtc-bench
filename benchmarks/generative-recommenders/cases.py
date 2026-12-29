@@ -207,7 +207,7 @@ def make_case(op, config, dtype, seed, *, generated):
             active=("weight",) if config == "weight-only" else None,
         )
 
-    if op == "hstu-attention":
+    if op in ("hstu-attention", "hstu-persistent"):
         from generative_recommenders.ops.triton import triton_hstu_attention as hstu
 
         heads = 2
@@ -232,6 +232,12 @@ def make_case(op, config, dtype, seed, *, generated):
             tensors["targets"] = torch.tensor([25, 6, 2, 84])
 
         def attention(q, k, v, offsets, targets=None):
+            if op == "hstu-persistent":
+                from persistent import Persistent
+
+                return Persistent.apply(
+                    q, k, v, offsets, targets, n, alpha, window, contextual, full, generated
+                )
             return hstu.triton_hstu_mha(
                 n,
                 alpha,

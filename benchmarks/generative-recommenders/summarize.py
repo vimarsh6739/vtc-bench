@@ -30,6 +30,8 @@ def scope(spec):
         return "Supplementary AD without a reference backward"
     if spec.contract == "full-precision-surrogate":
         return "Full-precision training surrogate"
+    if spec.contract == "dormant-grid-vjp":
+        return "Dormant persistent primal with the ordinary attention backward"
     if spec.single:
         return "One handwritten Triton backward launch"
     return "Multi-launch backward"

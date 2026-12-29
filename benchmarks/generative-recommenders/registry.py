@@ -186,6 +186,13 @@ OPS = {
         ("_hstu_attn_bwd",),
         ("default", "targets", "context-window", "min-full", "sorted", "value-only", "head-128", "tma"),
     ),
+    "hstu-persistent": Op(
+        "triton/triton_hstu_attention.py",
+        "_hstu_attn_fwd_persistent",
+        ("_hstu_attn_bwd",),
+        ("default", "context-window"),
+        contract="dormant-grid-vjp",
+    ),
     "ln-dropout-rng": Op(
         "triton/triton_hstu_linear.py",
         "_ln_mul_dropout_fwd_rng",
