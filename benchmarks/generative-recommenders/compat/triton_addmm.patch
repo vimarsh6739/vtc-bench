@@ -6,3 +6,13 @@
 +        acc_subtiles = (accumulator,)
 +    else:
 +        acc_subtiles = _split_n_2D(accumulator, EPILOGUE_SUBTILE)  # pyre-ignore[16]
+@@ -701 +704,4 @@
+-    key=["M", "N", "K", "WARP_SPECIALIZE"],
++    # TensorDescriptor has no dtype attribute for Triton's automatic key.
++    # A tile that fits a BF16 vector bias can exceed shared memory with a
++    # BF16 matrix bias or with FP32 inputs. Keep all original candidates.
++    key=["M", "N", "K", "WARP_SPECIALIZE", "BROADCAST_Y", "DESCRIPTOR_DTYPES"],
+@@ -726,0 +733 @@
++    DESCRIPTOR_DTYPES: tl.constexpr = None,
+@@ -1636,0 +1644 @@
++        DESCRIPTOR_DTYPES=f"{x.dtype},{w.dtype},{y.dtype}",

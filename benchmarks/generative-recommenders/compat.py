@@ -18,7 +18,7 @@ PORTS = {
     ),
     "triton_addmm": (
         "b32ec27e224b8f5b7acbb5748789318516d360375f3956f30d082e9f5f340629",
-        "fda45db32ee2f74e2b524ad7d4dd82e8a41c25f71c5094821d22c600b4b65693",
+        "3028a9fb36aaf11b103dbd61962d1a8457340d498585279cda18734ab5f67a3a",
     ),
     "triton_layer_norm": (
         "2e8b4a97c3e577abd136019040e7f7d4929407eee0db7d763fc5798829c45322",

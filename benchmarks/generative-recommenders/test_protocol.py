@@ -193,8 +193,20 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(len(records), len(PORTS))
             for record in records:
                 text = (dst / "generative_recommenders/ops/triton" / record["file"]).read_text()
-                ast.parse(text)
+                port = ast.parse(text)
                 self.assertNotIn("tl.make_block_ptr(", text)
+                if record["file"] == "triton_addmm.py":
+                    fork = ROOT / f"{NAME}-vtc" / "generative_recommenders/ops/triton/triton_addmm.py"
+
+                    def tuner(tree):
+                        kernel = next(
+                            node
+                            for node in tree.body
+                            if isinstance(node, ast.FunctionDef) and node.name == "_addmm_fwd_tma_persistent"
+                        )
+                        return ast.unparse(kernel.decorator_list[0])
+
+                    self.assertEqual(tuner(port), tuner(ast.parse(fork.read_text())))
 
     def test_port_paths(self):
         checkout = ROOT / f"{NAME}-ref"
@@ -236,6 +248,14 @@ class ProtocolTest(unittest.TestCase):
         for key, decorators in reference.items():
             with self.subTest(kernel=key):
                 self.assertIn(key, fork)
+                if key[1] == "_addmm_fwd_tma_persistent":
+                    # The only key extension separates specializations with
+                    # different TMA shared-memory requirements on both arms.
+                    tuner = ast.parse(decorators[0], mode="eval").body
+                    keys = next(kw.value for kw in tuner.keywords if kw.arg == "key")
+                    self.assertEqual(ast.literal_eval(keys), ["M", "N", "K", "WARP_SPECIALIZE"])
+                    keys.elts.extend([ast.Constant("BROADCAST_Y"), ast.Constant("DESCRIPTOR_DTYPES")])
+                    decorators = [ast.unparse(tuner), *decorators[1:]]
                 self.assertEqual(fork[key], decorators)
 
     def test_inventory(self):

@@ -119,7 +119,7 @@ when interpreting correctness failures.
 | ID | Source | Case | Handwritten backward | Status | Scope |
 |---:|---|---|---|---|---|
 | 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | tested ([`cc7c946`](https://github.com/vimarsh6739/generative-recommenders/commit/cc7c9462ba11cb470e9ef5d48ddc0d88439c4448), projection [`329ae96`](https://github.com/vimarsh6739/generative-recommenders/commit/329ae96bbf050068c8ffa82d1ecfca656cfd2b27)) | Generic tiled GEMM. Matrix and vector bias. |
-| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f), waves [`9ca849e`](https://github.com/vimarsh6739/generative-recommenders/commit/9ca849e57e657dc51a33b184c3bb17b45a01666f), dev33 [`e1bf1b8`](https://github.com/vimarsh6739/generative-recommenders/commit/e1bf1b839167211f27fee079146de88b7acabc87)) | SM100 descriptor path, warp specialization. |
+| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f), waves [`9ca849e`](https://github.com/vimarsh6739/generative-recommenders/commit/9ca849e57e657dc51a33b184c3bb17b45a01666f), dev33 [`e1bf1b8`](https://github.com/vimarsh6739/generative-recommenders/commit/e1bf1b839167211f27fee079146de88b7acabc87), cache [`8d15b9b`](https://github.com/vimarsh6739/generative-recommenders/commit/8d15b9bd6532311ecfa2cadbeb1b8e6c03b82568)) | SM100 descriptor path, warp specialization. |
 | 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
@@ -468,6 +468,30 @@ scratch per program in the earlier dev32 run with an active output.
 With dev33 and the omitted output we observed 768 bytes on the default
 case and 50,048 bytes on the multi-tile case. The amount depends on
 the schedule and shape. See the JSON launch metadata when sizing a grid.
+
+**Persistent addmm tuning key.** Repeating the BF16 check exposed a
+caller-side resource failure before AD. Triton 3.9 adds arguments with a
+`dtype` attribute to its tuning key. The host tensor descriptors have
+no such attribute. The original key also omits `BROADCAST_Y`. A tile
+chosen for a vector can then be reused for a matrix bias or a wider dtype.
+For M = 131, N = 144, K = 80, the 64 × 256 × 32 tile requires 94,760
+bytes of shared memory with a BF16 vector. It requires 127,016 bytes
+with a BF16 matrix and 189,480 with an FP32 vector. The SM120 limit
+is 101,376. The fork and the temporary reference port both append
+`BROADCAST_Y` and the three input dtypes to the four original key fields.
+All tile choices, pruning, hooks and arithmetic remain unchanged.
+The fork checks the four cache entries after alternating layouts and
+dtypes. All three paired configurations pass in all three dtypes.
+The first command below seeds the original key with the observed
+vector winner and exits nonzero. The next two keep the same winner in
+its own entry and check the other specializations against FP64.
+
+```sh
+p=benchmarks/generative-recommenders/repros/tma_cache.py
+python "$p" upstream-key
+python "$p" ref
+python "$p" vtc
+```
 
 ### Matrix product constraints
 

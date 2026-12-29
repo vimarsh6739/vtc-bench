@@ -223,8 +223,10 @@ keys stable when the selection of operators changes. The patches spell
 out pointer arithmetic, boundary masks
 and zero padding. The explicit TMA addmm case also spells out the identity
 when its unavailable epilogue helper would produce just one subtile.
-The ports leave the handwritten derivative arithmetic and
-autotuning in place. The worker announces the port and records the hashes
+Both arms separate TMA addmm [tuning entries](TRACKING.md#persistent-gemm-investigation)
+by bias layout and descriptor dtypes to avoid reusing a tile that
+exceeds the device shared-memory limit. All tuning candidates, hooks
+and handwritten derivative arithmetic are preserved. The worker announces the port and records the hashes
 under `compatibility_ports`. No checkout or compiler is patched in place.
 To inspect the source used for these upstream tests, from the benchmark root run
 
