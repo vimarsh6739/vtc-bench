@@ -6,6 +6,11 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "put_inplace",
+    "put_inplace_add",
+    "put_inplace_transpose",
+    "put_inplace_layout",
+    "put_inplace_complex",
     "scatter_reduce_prod_scan",
     "scatter_reduce_sum_2d",
     "scatter_reduce_sum_nd",
@@ -424,6 +429,70 @@ def make(op, config, rand, generated):
             replay_launches=int(not full),
             capture_graph=full,
         )
+    if op.startswith("put_inplace"):
+        module = import_module("flag_gems.ops.put_")
+        layout = op.endswith("_layout")
+        parts = op.endswith("_complex")
+        add = op.endswith("_add")
+        extra = (2,) if parts else ()
+        x = rand(*((67, 73) if tail else (256, 256)), *extra)
+        if layout:
+            rank = 10 if tail else 12
+            x = rand(*((2,) * rank)).permute(*reversed(range(rank)))
+        elif op.endswith("_transpose"):
+            x = x.t()
+        n = x.numel() // (2 if parts else 1)
+        k = 137 if tail else 1024
+        index = torch.randperm(n)[:k].clone()
+        if add:
+            index[1::4] = index[::4][: index[1::4].numel()]
+        index[::3] -= n
+        source = rand(k, *extra)
+
+        def unpack(t):
+            return torch.view_as_complex(t) if parts else t
+
+        def pack(t):
+            return torch.view_as_real(t) if parts else t
+
+        def forward(a, i, v):
+            return pack(module.put_(unpack(a).clone(), i, unpack(v), accumulate=add))
+
+        def oracle(a, i, v):
+            return pack(torch.put(unpack(a), i, unpack(v), accumulate=add))
+
+        def bwd(xs, ys, dy):
+            a, i, v = xs
+            g = unpack(dy[0])
+            if generated:
+                dx, ds = module.inplace_vjp(g, unpack(a), i, unpack(v), accumulate=add)
+            else:
+                from flag_gems.ops.put import put_backward
+
+                if __package__:
+                    from .compat import explicit_tuples
+                else:
+                    from compat import explicit_tuples
+                hand = explicit_tuples(
+                    put_backward,
+                    "put_backward_kernel",
+                    positional=("GRAD_SHAPE", "GRAD_STRIDES"),
+                )
+                dx, ds = hand(g, i, unpack(v).shape, add, (True, True))
+            return pack(dx), pack(ds)
+
+        return Case(
+            dict(x=x, index=index, source=source),
+            ("x", "source"),
+            forward,
+            oracle,
+            bwd,
+            generated_launches=2 if parts else 1,
+            match_output_strides=not parts,
+            capture_graph=not layout,
+            kernel_scope=not layout,
+        )
+
     if op.startswith("put"):
         module = import_module("flag_gems.ops.put")
         fn = module.put_vtc if generated else module.put

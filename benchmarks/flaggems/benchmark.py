@@ -123,6 +123,7 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "put_inplace_complex",
     "renorm_norms_cubic",
     "renorm_norms_l1",
     "renorm_norms",

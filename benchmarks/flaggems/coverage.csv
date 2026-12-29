@@ -2877,11 +2877,11 @@ ops/put.py:97:_trap_if,generic,helper,device,helper,separate,none,,,Device subro
 ops/put.py:128:put_scatter_kernel,generic,entry,forward,single,validated,observed,ops/put.py:446:put_backward_kernel,put|put_add|put_bfloat|put_complex|put_source,
 ops/put.py:212:put_flat_copy_kernel,generic,entry,forward,multiple,validated,observed,ops/put.py:446:put_backward_kernel,put|put_add|put_bfloat|put_complex,
 ops/put.py:223:put_narrow_cast_kernel,generic,entry,forward,multiple,validated,observed,ops/put.py:446:put_backward_kernel,put_bfloat,
-ops/put.py:446:put_backward_kernel,generic,entry,backward,derivative,comparator,none,,put|put_add|put_bfloat|put_complex|put_source,
-ops/put_.py:62:put_stage_widen_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/put_.py:149:put_stage_narrow_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/put.py:446:put_backward_kernel,generic,entry,backward,derivative,comparator,none,,put|put_add|put_bfloat|put_complex|put_inplace|put_inplace_add|put_inplace_complex|put_inplace_layout|put_inplace_transpose|put_source,
+ops/put_.py:62:put_stage_widen_kernel,generic,entry,forward,specialized,separate,none,,,Generic real and interleaved complex updates reuse the put tensor backward. Narrow integers and bool use auxiliary casts. The MACA accumulation path also uses those stages for half precision.
+ops/put_.py:149:put_stage_narrow_kernel,generic,entry,forward,specialized,separate,none,,,Generic real and interleaved complex updates reuse the put tensor backward. Narrow integers and bool use auxiliary casts. The MACA accumulation path also uses those stages for half precision.
 ops/put_.py:248:_trap_if,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/put_.py:279:put_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/put_.py:279:put_kernel,generic,entry,forward,inplace,validated,observed,ops/put.py:446:put_backward_kernel,put_inplace|put_inplace_add|put_inplace_complex|put_inplace_layout|put_inplace_transpose,
 ops/quantile.py:37:_quantile_interpolate,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/quantile.py:62:_quantile_rank,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/quantile.py:71:quantile_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

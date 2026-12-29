@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 879 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 670 one-to-one backward comparisons
-are the primary group. 294 comparisons include more than one backward
+The current checkpoint contains 884 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 673 one-to-one backward comparisons
+are the primary group. 296 comparisons include more than one backward
 launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 748 distinct differentiated
-definitions. These include 746 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 749 distinct differentiated
+definitions. These include 747 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,312 definitions
-in 479 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,315 definitions
+in 480 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 748 | Actual differentiated source exercised against FP64 |
+| validated | 749 | Actual differentiated source exercised against FP64 |
 | comparator | 448 | Handwritten side of a validated comparison |
 | blocked | 37 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,032 | Other roles or blockers documented per definition |
+| separate | 22,031 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 785 includes 748 validated definitions,
+The reviewed comparison set of 786 includes 749 validated definitions,
 37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -4344,4 +4344,25 @@ python benchmarks/flaggems/cartesian_precision.py ref
 python benchmarks/flaggems/cartesian_precision.py ref --widen-reference
 python benchmarks/flaggems/cartesian_precision.py vtc
 python run-benchmark.py flaggems --op cartesian_prod_generic --config dense --check-only
+```
+
+### In-place put
+
+The VJP calls the original scatter with a private, seeded destination
+shadow. Replacement needs unique indices. Accumulation also covers
+repeated and negative indices. The original public validation and
+mutations remain intact. The complex path retains both component
+launches. Transposed and uncoalescible 10-D instances use the same
+layout code as the primal. For the latter the host creates device
+metadata at launch, so compare the full eager GPU work only.
+The frozen noncontiguous backward reads positional shape and stride
+tuples via `.value` and needs the same constexpr binding as renorm.
+No kernel arithmetic changes on the reference side. Both profiles
+passed all five FP32/complex64 comparisons, as did the four real
+comparisons in FP16 and BF16. The fork passed 110 upstream and 30
+focused tests including double precision and separate activities.
+
+```bash
+python run-benchmark.py flaggems --op put_inplace put_inplace_{add,transpose,layout,complex} --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{put_,vtc_put_inplace}.py)
 ```

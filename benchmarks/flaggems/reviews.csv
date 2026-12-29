@@ -907,6 +907,9 @@ ops/prod.py:763:prod_kernel,single,family,ops/prod.py:242:_product_grad_scan|ops
 ops/put.py:128:put_scatter_kernel,single,unique,ops/put.py:446:put_backward_kernel,Include the initial copy for base activity. BF16 accumulation uses FP32 staging.
 ops/put.py:212:put_flat_copy_kernel,multiple,unique,ops/put.py:446:put_backward_kernel,Include the initial copy for base activity. BF16 accumulation uses FP32 staging.
 ops/put.py:223:put_narrow_cast_kernel,multiple,unique,ops/put.py:446:put_backward_kernel,Include the initial copy for base activity. BF16 accumulation uses FP32 staging.
+ops/put_.py:149:put_stage_narrow_kernel,specialized,none,,Generic real and interleaved complex updates reuse the put tensor backward. Narrow integers and bool use auxiliary casts. The MACA accumulation path also uses those stages for half precision.
+ops/put_.py:279:put_kernel,inplace,explicit,ops/put.py:446:put_backward_kernel,Generic real and interleaved complex updates reuse the put tensor backward. Narrow integers and bool use auxiliary casts. The MACA accumulation path also uses those stages for half precision.
+ops/put_.py:62:put_stage_widen_kernel,specialized,none,,Generic real and interleaved complex updates reuse the put tensor backward. Narrow integers and bool use auxiliary casts. The MACA accumulation path also uses those stages for half precision.
 ops/rad2deg.py:38:rad2deg_func,single,unique,ops/rad2deg.py:49:rad2deg_backward_kernel,
 ops/random_.py:106:_random_u32_kernel,random,unique,ops/random_backward_.py:51:random_backward_kernel,
 ops/random_.py:208:_random_u64_kernel,random,unique,ops/random_backward_.py:51:random_backward_kernel,
