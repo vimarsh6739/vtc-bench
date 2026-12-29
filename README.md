@@ -1,7 +1,7 @@
 # VTC benchmarks
 
-[Private dashboard](https://vtc-bench.modal-2150.chatgpt.site) · [Download the offline dashboard](https://github.com/vimarsh6739/vtc-bench/raw/refs/heads/benchmark-results/index.html)
+[Private dashboard](https://vtc-bench.modal-2150.chatgpt.site) · [Download HTML and PNG](https://github.com/vimarsh6739/vtc-bench/actions/runs/52639157051/artifacts/18194837836)
 
-The initial results are archived samples from seven suites. The figure identifies the measured revision and GPU. Open `index.html` in a browser to select a different run or download a chart.
+Open `index.html` offline. The figure labels the measured revision.
 
 ![Speedups](speedups.png)
