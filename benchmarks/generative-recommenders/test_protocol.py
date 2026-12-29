@@ -277,10 +277,16 @@ class ProtocolTest(unittest.TestCase):
                     if len(candidates) == 1 or ids[i][1].split("#")[0] == source.split("#")[0]:
                         calls.setdefault(i, set()).add(caller)
         inline = doc.split("## Inline JIT helpers")[1].split("## ")[0]
-        targets = {
-            int(i): set(map(int, callers.split(", ")))
-            for i, callers in re.findall(r"^\| (\d+) \| [^|]+ \| ([\d, ]+) \|$", inline, re.M)
-        }
+
+        def statuses(section, count):
+            rows = re.findall(r"^\| (\d+) \| [^|]+ \| ([^|]+) \| ([^|]+) \|$", section, re.M)
+            self.assertEqual(len(rows), count)
+            self.assertTrue(all(status.strip() for _, _, status in rows))
+            return {int(i): callers for i, callers, _ in rows}
+
+        backward = doc.split("## Backward-only kernels")[1].split("## ")[0]
+        statuses(backward, 21)
+        targets = {i: set(map(int, callers.split(", "))) for i, callers in statuses(inline, 28).items()}
         self.assertEqual(targets, calls)
         sources = {(n, url.split("#")[0]) for n, url in found}
         cases = {(s.primal, f"ops/{s.source}") for s in OPS.values()}

@@ -13,6 +13,8 @@ the exact Triton build and the library's Python dependencies. With VTC and
 Triton already installed, the remaining packages are `numpy==2.4.6`,
 `gin-config==0.5.0` and `einops==0.8.2`. The complete suite needs TMA
 and FP8 support. On other GPUs, select individual operators from `--list`.
+See the [assembler check](TRACKING.md#upstream-environment) if the driver
+fails while loading the first kernel.
 
 ```sh
 git submodule update --init -- generative-recommenders-ref generative-recommenders-vtc
