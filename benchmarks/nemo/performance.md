@@ -34,6 +34,37 @@ The two [Speech changes](https://github.com/vimarsh6739/Speech/compare/57ec2135b
 share detached target values in KL and paired projection. Only
 the combined series includes these changes.
 
+## Dev36 on a shared device
+
+The six runs used baseline, compiler, combined, combined, compiler,
+baseline order. Each cell below is the geometric mean over configurations
+of the median paired ratio from two runs. For each run the benchmark
+takes the median of three CUDA graph measurements per arm. Each group
+warms up with five replays and uses the central 17 of 59 recorded
+replays. Compilation and tuning are outside the graphs. The seed is 42.
+
+| Scope | Cases | Baseline | Compiler | Combined | Combined below 1× in both runs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One backward kernel | 35 | 1.779× | 1.096× | 0.985× | 11 |
+| Full backward | 58 | 1.989× | 1.544× | 1.425× | 8 |
+| Forward + backward | 58 | 1.713× | 1.383× | 1.298× | 8 |
+
+The combined median kernel ratio was **1.153×**. CTC and subsampling
+account for most of the cases below parity. The full backward remains
+more expensive than the individual kernel results suggest, especially
+for chunked projection and ragged attention.
+
+All 137 reference launch sites had identical executable sections
+across series. The generated forward code also matched on all 58
+cases. The compiler changed 44 backward launch sequences or binaries.
+Changing only the caller on dev36 changed 15. Input, precision and
+protocol checks are part of [summarize.py](summarize.py).
+
+Other compute processes were active in 31–53 one-second samples per
+run. Median sampled SM clocks during our GPU work ranged from 2,655
+to 2,812 MHz. Treat the near-parity geometric mean and small
+differences as provisional.
+
 ## What changed in the generated kernels
 
 The [stepwise trials](TRACKING.md#isolated-compiler-experiments) isolate
@@ -89,6 +120,11 @@ no CUDA skips. Replaying 77 archived FLA compiler inputs from 38
 definitions changed four optimized TTIR programs and zero executable
 sections. The replay held the input IR, pass options and target fixed.
 
+The dev36 [Liger regression suite](../liger/README.md) passed 37
+standard BF16 checks and 37 small checks each for FP16 and FP32.
+FP32 used the documented compact MLP setting. Each pair had matching
+inputs and passed the zero-seed check.
+
 ## Reproduction
 
 The recorded runs used Linux, RTX 5090 (SM120), driver 575.57.08,
@@ -143,7 +179,8 @@ nemo_run updated 36 --phase both --output-dir "$root/u1"
 nemo_run updated 36 --phase both --output-dir "$root/u2"
 nemo_run control 36 --phase both --output-dir "$root/c2"
 nemo_run control 35 --phase both --output-dir "$root/b2"
-python updated/benchmarks/nemo/summarize.py --series baseline b1 b2     --series compiler c1 c2 --series combined u1 u2 > comparisons.csv
+python updated/benchmarks/nemo/summarize.py --series baseline b1 b2 \
+  --series compiler c1 c2 --series combined u1 u2 > comparisons.csv
 ```
 
 For a single case from the updated benchmark checkout with dev36
