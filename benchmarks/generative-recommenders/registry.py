@@ -11,6 +11,11 @@ class Op:
     configs: tuple[str, ...] = ("default",)
     # A single reference launch can also return an identity by alias.
     single: bool = True
+    # Some flags change which handwritten reductions the same primal uses.
+    alternatives: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    def reference(self, config):
+        return dict(self.alternatives).get(config, self.backward)
 
 
 OPS = {
@@ -140,5 +145,20 @@ OPS = {
         "_layer_norm_fwd",
         ("_layer_norm_bwd_dx",),
         ("default", "padded", "wide"),
+    ),
+    "weighted-layer-norm": Op(
+        "triton/triton_layer_norm.py",
+        "_weighted_layer_norm_fwd",
+        ("_weighted_layer_norm_bwd_dx", "_layer_norm_bwd_dwdb"),
+        ("default", "swish", "traceable", "weight-only", "padded", "large-n"),
+        single=False,
+        alternatives=(("large-n", ("_weighted_layer_norm_bwd_large_n", "_layer_norm_bwd_dwdb")),),
+    ),
+    "rms-norm": Op(
+        "triton/triton_layer_norm.py",
+        "_weighted_rms_norm_fwd",
+        ("_weighted_rms_norm_bwd", "_rms_norm_bwd_dwdb"),
+        ("default", "silu", "padded", "wide", "weight-only"),
+        single=False,
     ),
 }

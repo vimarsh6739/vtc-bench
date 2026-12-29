@@ -17,7 +17,7 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | pending | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | pending | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | surrogate | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | reference indexing port passed upstream example | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | bounded masked probe passed, testing API | Ragged attention, masked loops. Delta query is an inference specialization. |
 | 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | dormant | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | pending | Separate RNG family. Replay must match forward masks. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | pending | Optional extra 28. RMS, activation, concat, dropout and Y replay are configurations. |
@@ -42,8 +42,8 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | tested (0d2b2a5) | Separate jagged_tensors single-row implementation. |
 | 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested (93bc51f) | Two outputs, explicit totals. |
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | tested (225052b) | No affine parameters. |
-| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | affine and Swish validation in progress | Swish is a specialization. Reductions and saved statistics. |
-| 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | native division probe passed | SiLU and per-head striding are configurations. |
+| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested (3229218) | Swish is a specialization. Reductions and saved statistics. |
+| 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | tested (41609cd) | SiLU and per-head striding are configurations. |
 | 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested (bc2f622) | Two sorted index streams, two shared tables. |
 | 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | tested (c798bab) | Separate Triton source in triton_aot. |
 
@@ -373,4 +373,41 @@ python "$p" approx
 python "$p" native-rsqrt
 python "$p" native-divide
 python "$p" native-exp
+```
+
+* **75** covers affine normalization, the Swish gate (raw X times
+  sigmoid of the affine result), traceable Swish and the large-row API.
+  It replaces the external reciprocal square root with `tl.rsqrt`.
+  All six paired configurations passed. The large-row case uses 8193
+  rows and checks that the reference selects 78 followed by 79.
+* **80** uses native division for SiLU. The original RMS forward
+  signature remains intact, including the per-head case. The shared
+  weight shadow is zeroed once. Later heads use a VTC launcher declaring
+  only the fresh X gradient zeroed. The in-place API copies the generated
+  gradient back to the requested slice of the projection and preserves
+  its neighbors. All five paired configurations, both per-head cases
+  and all strided-input and cotangent checks passed.
+* **75 and 80, reduction precision**. With unit-scale seeds on 1000 × 256,
+  different schedules for FP32 tile additions changed a weight gradient
+  by 4.96e-5. With 8440 × 36 BF16 inputs and 0.05-scale seeds the
+  upstream test intermittently missed the 1e-5 absolute tolerance.
+  In eight independent trials for the latter shape, maximum discrepancies
+  against double-precision autograd were 1.7e-5 with FP32 additions and
+  1.2e-6 with FP64 additions. The fork uses at least FP32 for shared
+  parameters and FP64 starting at 256 rows. The primal already converts
+  the parameters to FP32 at their loads. Changed specializations use
+  combined reverse. A stable reduction across programs could avoid
+  double atomics. The threshold is a caller choice for accuracy. Both
+  regressions run with unchanged upstream tolerances.
+* Across the normalization tests there were 19 passes and 28 passing
+  subtests. Four tests required the internal Hammer tools or SM100.
+  Only the Hammer-specific tests are newly guarded against unavailable
+  imports. Two oversized storage stress tests were deselected on the
+  shared 32 GB GPU.
+
+```sh
+cd generative-recommenders-vtc
+tests=generative_recommenders/ops/tests
+python -m pytest -q --hypothesis-seed=42 "$tests/vtc_norm_test.py" \
+  "$tests/rms_norm_test.py" "$tests/layer_norm_test.py" -k 'not large_tensors'
 ```

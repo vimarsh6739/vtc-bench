@@ -118,6 +118,64 @@ def make_case(op, config, dtype, seed, *, generated):
             lambda x: torch.nn.functional.layer_norm(x, (d,), eps=eps),
         )
 
+    if op == "weighted-layer-norm":
+        from generative_recommenders.ops.triton import triton_layer_norm as norm
+
+        n, d = (8193, 128) if config == "large-n" else (137, 93)
+        eps = 1e-5
+        x = rand(n, d + 7)[:, :d] if config == "padded" else rand(n, d)
+        tensors = dict(x=x, weight=rand(d, precision=torch.float32), bias=rand(d, precision=torch.float32))
+        swish = config in ("swish", "traceable")
+
+        class LargeRows(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, x, w, b):
+                y, mean, rstd = norm.triton_weighted_layer_norm_fwd(x, w, b, eps)
+                ctx.save_for_backward(x, w, b, mean, rstd)
+                return y
+
+            @staticmethod
+            def backward(ctx, dy):
+                return norm.triton_weighted_layer_norm_bwd_large_n(
+                    dy, *ctx.saved_tensors, eps, norm.compute_BLOCK_D(ctx.saved_tensors[0])
+                )
+
+        def weighted(x, w, b):
+            if config == "large-n":
+                return LargeRows.apply(x, w, b)
+            if swish:
+                fn = (
+                    norm.triton_traceable_swish_layer_norm
+                    if config == "traceable"
+                    else norm.triton_swish_layer_norm
+                )
+                return fn(x, [d], w, b, eps)
+            return norm.triton_layer_norm(x, w, b, eps)
+
+        def layer_ref(x, w, b):
+            out = torch.nn.functional.layer_norm(x, (d,), w, b, eps)
+            return x * torch.sigmoid(out) if swish else out
+
+        return Case(tensors, weighted, layer_ref, active=("weight",) if config == "weight-only" else None)
+
+    if op == "rms-norm":
+        from generative_recommenders.ops.triton import triton_layer_norm as norm
+
+        n, d = (63, 2049) if config == "wide" else (137, 93)
+        x = rand(n, d + 7)[:, :d] if config == "padded" else rand(n, d)
+        eps, silu = 1e-6, config == "silu"
+
+        def rms_ref(x, w):
+            out = x * torch.rsqrt(x.square().mean(-1, keepdim=True) + eps) * w
+            return torch.nn.functional.silu(out) if silu else out
+
+        return Case(
+            dict(x=x, weight=rand(d, precision=torch.float32)),
+            lambda x, w: norm.triton_rms_norm(x, w, eps, silu),
+            rms_ref,
+            active=("weight",) if config == "weight-only" else None,
+        )
+
     if op == "position":
         from generative_recommenders.ops.triton.triton_position import (
             triton_add_timestamp_positional_embeddings,

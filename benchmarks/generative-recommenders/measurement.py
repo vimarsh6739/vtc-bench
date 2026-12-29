@@ -247,8 +247,8 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
             or launches[-1]["source"] != spec.source
         ):
             raise AssertionError(f"Unexpected generated reverse for {spec.primal}: {backward_names}")
-    elif tuple(backward_names) != spec.backward:
-        raise AssertionError(f"Expected {spec.backward}, got {backward_names}")
+    elif tuple(backward_names) != spec.reference(config):
+        raise AssertionError(f"Expected {spec.reference(config)}, got {backward_names}")
     row = dict(
         op=op,
         config=config,
