@@ -51,6 +51,7 @@ def describe(kernel, grid, args):
         "warps": meta.num_warps,
         "stages": meta.num_stages,
         "shared": meta.shared,
+        "global_scratch_bytes_per_program": getattr(meta, "global_scratch_size", None),
         "registers": kernel.n_regs,
         "spills": kernel.n_spills,
         "cubin_sha256": hashlib.sha256(kernel.asm["cubin"]).hexdigest(),

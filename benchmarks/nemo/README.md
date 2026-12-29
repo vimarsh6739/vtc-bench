@@ -47,3 +47,13 @@ conversions and reductions. A kernel ratio is emitted only when both
 arms have one Triton kernel in that phase. Timings exclude Python and
 other host overhead. The runner checks the event order and the final
 replayed values.
+
+### Reference diagnostics
+
+`--list` also shows a separate set of known numerical discrepancies.
+Run `python run-benchmark.py nemo --op all --config all --diagnostics`
+or select a single diagnostic by operator and configuration. These use
+the same checks, skip timing and intentionally return nonzero for the
+frozen implementation on the recorded environment. The VTC arm must
+still pass. See [the evidence](TRACKING.md) for the FP64 comparisons
+and the isolated compiler reproducers.

@@ -14,7 +14,7 @@ from pathlib import Path
 from statistics import median
 from types import ModuleType
 
-from cases import CONFIGS, make_case
+from cases import CONFIGS, DIAGNOSTICS, make_case
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -123,6 +123,9 @@ def main():
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--op", choices=["all", *CONFIGS], default="rnnt-kl")
     parser.add_argument("--config", help="one named configuration, or all (default is first listed)")
+    parser.add_argument(
+        "--diagnostics", action="store_true", help="check known reference failures separately"
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument("--phase", choices=["backward", "forward-backward", "both"], default="backward")
@@ -130,16 +133,28 @@ def main():
     args = parser.parse_args()
     if args.list:
         for name, configs in CONFIGS.items():
-            print(f"{name:20} {', '.join(configs)}")
+            notes = f"  [diagnostics: {', '.join(DIAGNOSTICS[name])}]" if name in DIAGNOSTICS else ""
+            print(f"{name:20} {', '.join(configs)}{notes}")
         return
 
     selected = {}
-    for name in CONFIGS if args.op == "all" else [args.op]:
-        configs = CONFIGS[name]
+    if args.diagnostics:
+        args.check_only = True
+    suite = DIAGNOSTICS if args.diagnostics else CONFIGS
+    if args.op != "all" and args.op not in suite:
+        parser.error(f"No reference diagnostics for {args.op}")
+    for name in suite if args.op == "all" else [args.op]:
+        configs = suite[name]
         if args.config not in (None, "all", *configs):
             parser.error(f"{name} accepts {', '.join(configs)}")
         for config in configs if args.config == "all" else [args.config or configs[0]]:
-            selected[name, config] = {"benchmark_commit": revision(ROOT)}
+            selected[name, config] = {
+                "benchmark_commit": revision(ROOT),
+                "diagnostic": args.diagnostics,
+                "op": name,
+                "config": config,
+                "seed": args.seed,
+            }
     phases = ("backward", "forward-backward") if args.phase == "both" else (args.phase,)
     failed = []
     for arm in ("ref", "vtc"):

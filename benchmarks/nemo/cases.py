@@ -8,7 +8,12 @@ CONFIGS = {
     "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64"),
     "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64"),
     "rnnt-loss": ("fp32", "time-short", "bf16", "fp16", "fp64"),
+    "ctc": ("fp32", "bf16", "fp16"),
 }
+
+
+# Independent diagnostic inputs with known FP64 mismatches in the frozen arm.
+DIAGNOSTICS = {"rnnt-logprobs": ("collision",), "ctc": ("wide",)}
 
 
 @dataclass
@@ -83,6 +88,9 @@ def make_case(op, config):
             "src": torch.tensor([time, 6, 1]),
             "tgt": torch.tensor([steps - 1, 4, 0]),
         }
+
+        if config == "collision":
+            tensors["targets"][0, 0] = blank
 
         def forward(logits, targets, src, tgt):
             return rnnt_logprobs_triton(logits, targets, blank, src, tgt)
@@ -165,6 +173,48 @@ def make_case(op, config):
             {"fastemit_lambda": 0.0},
             "_rnnt_fwd_kernel",
             ("_rnnt_bwd_kernel",),
+            precision,
+        )
+
+    if op == "ctc":
+        from nemo.collections.asr.parts.triton.ctc_loss import packed_ctc_loss
+
+        blank = 0
+        vocab = 1027 if config == "wide" else 17
+        # Leave gaps and slack in the packed storage. The second utterance
+        # has no targets and the last one has repeated, unalignable labels.
+        lengths = [10, 7, 6, 2]
+        offsets = [0, 11, 20, 26, 28]
+        tensors = {
+            "log_probs": torch.randn(30, vocab).log_softmax(-1).to(dtype),
+            "cu": torch.tensor(offsets, dtype=torch.int32),
+            "lengths": torch.tensor(lengths),
+            "targets": torch.tensor([[1, 1, 2, 3], [0, 0, 0, 0], [3, 2, 1, 0], [2, 2, 0, 0]]),
+            "nlabels": torch.tensor([4, 0, 3, 2]),
+        }
+        options = {"blank": blank, "zero_infinity": True, "bounded": True}
+
+        def forward(log_probs, cu, lengths, targets, nlabels):
+            return packed_ctc_loss(log_probs, cu, lengths, targets, nlabels, **options)
+
+        def reference(log_probs, cu, lengths, targets, nlabels):
+            # CPU CTC implements the same logit-gradient convention for
+            # log probability inputs, including quantized distributions.
+            seqs = [log_probs[i : i + n] for i, n in zip(cu.tolist()[:-1], lengths.tolist(), strict=True)]
+            padded = torch.nn.utils.rnn.pad_sequence(seqs)
+            return torch.nn.functional.ctc_loss(
+                padded, targets, lengths, nlabels, blank=blank, reduction="none", zero_infinity=True
+            )
+
+        return Case(
+            tensors,
+            ("log_probs",),
+            ("loss",),
+            forward,
+            reference,
+            options,
+            "_alpha_kernel",
+            ("_beta_grad_kernel",),
             precision,
         )
 

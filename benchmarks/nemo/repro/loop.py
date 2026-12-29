@@ -14,7 +14,7 @@ def recurrence(X, Lengths, Loss, BOUND: tl.constexpr, TWO_EXITS: tl.constexpr):
     if n < 0:
         tl.store(Loss, float("nan"))
         return
-    if TWO_EXITS:
+    if TWO_EXITS:  # noqa: SIM102 - specialize the number of early exits at compile time
         if n == 0:
             tl.store(Loss, float("inf"))
             return

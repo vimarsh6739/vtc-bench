@@ -27,7 +27,7 @@ are additional work and must be accounted for separately.
 | rnnt-kl | `turbo_transducer/rnnt_consistency_triton.py:24` · `_kl_div_fwd_kernel` | `_kl_div_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/c256b447896c3b8c6c9c1129e8f48104b22eb9e3). One. Symmetric KL detaches the target in each direction. The shared logits buffer already contains a gradient in the composite path. |
 | rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/4f0503167eece52a4bc606f6755d9f0874fc5999). One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
 | rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/1e648355116ad30db7aba0071527ef124c8370fc). One diagonal recurrence. The original reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
-| ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | Pending. One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
+| ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8dc180793b237020c5a9f98283e4f64ecdc7f0da). One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | Pending. Two launches. Overlapping windows and shared parameter reductions. |
 | packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Pending. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
@@ -147,3 +147,49 @@ A nested conditional also produced `memref.cast ... unsupported use of a
 Triton tape`. The explicit bound and single exit are caller workarounds.
 Compiler opportunities include path-sensitive lowering of loop tapes
 and a tighter scratch bound for ragged lengths.
+
+### Packed CTC
+
+One reverse differentiates the original alpha recurrence. The conventional
+gradient of this API is for **logits**. For independent log scores, the
+derivative of the alignment term alone omits every class outside the
+target. The reverse specialization includes the log partition function
+of each frame in the primal likelihood. For the supplied normalized base
+distribution `b`, the partition is
+`Z(x) = 1 + sum(exp(x) - exp(b))`. This is the ordinary logit partition
+centered at `Z(b)=1`. The base is a passive alias. At `x=b` the correction
+is exactly zero even for quantized log probabilities. AD differentiates
+the log of this partition and the alignment recurrence together. There is
+no post-hoc formula for the gradient.
+
+The first and last states use additive log transition weights. Computing
+log of zero for unreachable paths retains the undefined derivative of
+an impossible alignment. Strong zero and the caller's `zero_infinity`
+seed mask suppress it for ignored losses. Empty sequences use an early
+exit, and a shape-derived bound covers every possible frame count on
+a graph replay. The original forward still writes alpha. The combined
+reverse omits its writes and reads no saved alpha. The saved-output
+specialization rejected the nested class loop for 1,027 classes with
+`saved-output-args requires known pointer accesses`. The reverse uses
+a fresh zero buffer even for gaps and slack. A zero-width label array
+gets a one-element unread placeholder because VTC cannot verify disjoint
+storage for an empty tensor and a borrowed output seed.
+
+All 57 tests passed including packed replay, three new direct nonuniform
+VJP checks and a revised production oracle. On the unchanged 667-frame
+upstream test, the generated gradient differed from padded FP32 by up
+to 4.18e-4, outside the original 1e-4 tolerance. The padded FP32 and
+handwritten beta recursions both missed the CPU FP64 gradient by up to
+4.40e-4, consistent with cancellation when combining large log scores.
+VTC missed by at most 7.69e-5. The fork keeps the original FP32 forward
+check and compares the gradient against FP64 at the original tolerance.
+Run `python benchmarks/nemo/repro/ctc_accuracy.py ref` (expected failure)
+and repeat with `vtc`. A separate wide-class diagnostic missed the
+runner's relative L2 threshold of 3e-6 for the original gradient
+(3.915e-6) and passed for VTC (8.02e-7). Normal FP32, FP16 and BF16
+packed comparisons pass in both checkouts.
+
+The packed capacity bound can greatly overestimate the longest sequence.
+A probe with 4,002 rows and 1,027 classes used roughly 232 MiB of peak
+extra memory during reverse. Investigate ragged scratch sizing and replay
+of read-only aliases before increasing the batch size.
