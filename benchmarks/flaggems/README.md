@@ -34,7 +34,9 @@ Installing FlagGems would introduce a second copy of the operators.
   The default is FP32, except scaled_softmax uses FP16 because
   the upstream API only accepts FP16 and BF16. An explicit
   `--op all --dtype fp32` reports that exclusion in the JSON
-  `skipped` field. Explicitly requesting an incompatible pair errors.
+  `skipped` field. A low-precision run likewise skips FP32-only
+  launch paths such as linear_gemv and the interleaved FP32 components
+  in ger_complex. Explicitly requesting an incompatible pair errors.
   Actual dimensions and active arguments are recorded for each case.
 * Separate processes reset the seed per case and fingerprint the inputs
   and nonuniform cotangents or directions, including strides and dtypes.
@@ -66,6 +68,9 @@ A replay must still produce correct results.
 * `kernel` isolates a single Triton computation on each side by name.
   `backward` spans all device work in the backward graph, including gradient
   initialization, copies and reductions. Forward execution is outside the graph.
+  For mm_syrk the transpose view also contributes to the gradient.
+  For half-precision baddbmm autograd reduces the expanded bias. Both
+  cases suppress the isolated kernel timing because it omits required work.
 * `forward_jvp` measures both value and tangent. FlagGems computes the value
   before its JVP consumes it. VTC computes both in one launch. These are
   multi-launch comparisons without a single-kernel ratio. The higher-order

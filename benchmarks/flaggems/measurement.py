@@ -99,7 +99,7 @@ def verify_launches(launches, expected, generated, prefix="revdiffe"):
         )
 
 
-def time_step(step, launches, *, repeats, phase="backward"):
+def time_step(step, launches, *, repeats, phase="backward", kernel_scope=True):
     """Capture the complete step. Attribute named Triton work separately."""
     import torch
     from torch.profiler import profile, ProfilerActivity
@@ -110,7 +110,7 @@ def time_step(step, launches, *, repeats, phase="backward"):
     for _ in range(5):
         graph.replay()
     torch.cuda.synchronize()
-    target = launches[0]["kernel"] if len(launches) == 1 else None
+    target = launches[0]["kernel"] if kernel_scope and len(launches) == 1 else None
     runs = {phase: []}
     if target:
         runs["kernel"] = []
@@ -230,13 +230,16 @@ def evaluate(case, dtype, generated, seed, repeats):
         shapes={k: list(x.shape) for k, x in case.inputs.items()},
         types={k: str(x.dtype) for k, x in named(y_keys + g_keys, ys + grads).items()},
         active=case.active,
+        kernel_scope=case.kernel_scope,
         forward=primals,
         recomputation=launches[:replay],
         derivative=launches[replay:],
         errors=errors,
     )
     if repeats:
-        timing, replayed = time_step(step, launches, repeats=repeats)
+        timing, replayed = time_step(
+            step, launches, repeats=repeats, kernel_scope=case.kernel_scope
+        )
         check(named(g_keys, replayed), expected, dtype)
         row.update(timing)
     if fingerprint((*args, *ys, *seeds)) != saved:

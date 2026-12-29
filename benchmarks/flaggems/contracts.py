@@ -16,6 +16,7 @@ class Case:
     handwritten_launches: int = 1
     generated_launches: int = 1
     replay_launches: int = 0
+    kernel_scope: bool = True
     phase = "backward"
 
 

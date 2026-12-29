@@ -42,6 +42,20 @@ def verify_dispatch(entry, row):
         if forward[: len(prep)] != prep:
             raise RuntimeError(f"Missing saved mask and count preparation {forward}")
         forward = forward[len(prep) :]
+    if not generated and row["op"].startswith("linear"):
+        expected = [
+            "mm_kernel_general",
+            "mm_kernel_general",
+            "sum_dim_kernel_non_inner",
+        ]
+        if derivatives != expected:
+            raise RuntimeError(
+                f"Expected linear input, weight and bias VJPs, observed {derivatives}"
+            )
+    if not generated and row["op"] in ("ger", "ger_complex"):
+        ordered = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
+        if derivatives != ordered:
+            raise RuntimeError(f"Wrong vector reduction order {derivatives}")
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

@@ -119,6 +119,24 @@ def im2col_coverage():
         print("im2col", config.kwargs, "unwritten", int((~written).sum()))
 
 
+def margin_at_zero(fg):
+    import torch
+    import torch.nn.functional as F
+
+    grad = torch.tensor([3.0, 4.0, 2.0])
+    for name, fn, dtype, device in (
+        ("FlagGems", fg.margin_ranking_loss, torch.float32, "cuda"),
+        ("FP64", F.margin_ranking_loss, torch.float64, "cpu"),
+    ):
+        xs = tuple(
+            torch.tensor(v, device=device, dtype=dtype, requires_grad=True)
+            for v in ([1.0, -1.0, 1.5], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+        )
+        z = fn(*xs, margin=1.0, reduction="none")
+        gs = torch.autograd.grad(z, xs, grad.to(device=device, dtype=dtype))
+        print("margin", name, z.tolist(), [d.tolist() for d in gs])
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -131,3 +149,4 @@ if __name__ == "__main__":
     pool_ceil()
     sinc_cancellation(flag_gems)
     im2col_coverage()
+    margin_at_zero(flag_gems)

@@ -125,3 +125,40 @@ def test_precision_selection_respects_explicit_requests():
     assert select_dtypes(ops, "bf16") == ({"log": "bf16", "scaled_softmax": "bf16"}, {})
     selected, skipped = select_dtypes(ops, "fp32")
     assert selected == {"log": "fp32"} and "scaled_softmax" in skipped
+
+
+def test_linear_transpose_requires_replay_then_both_pullbacks():
+    row = dict(
+        op="linear_transpose",
+        phase="backward",
+        arm="vtc",
+        forward=[launch("linear_transpose_kernel"), launch("linear_kernel")],
+        recomputation=[launch("linear_transpose_kernel")],
+        derivative=[
+            launch("revdiffelinear_kernel"),
+            launch("revdiffelinear_transpose_kernel"),
+        ],
+    )
+    entry = manifest()[row["op"]]
+    verify_dispatch(entry, row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, derivative=row["derivative"][::-1]))
+    hand = dict(
+        row,
+        arm="ref",
+        recomputation=[],
+        derivative=[launch("mm_kernel_general")] * 2
+        + [launch("sum_dim_kernel_non_inner")],
+    )
+    verify_dispatch(entry, hand)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(hand, derivative=hand["derivative"][:-1]))
+
+
+def test_precision_does_not_change_the_claimed_kernel():
+    from .benchmark import select_dtypes
+
+    cases = ["linear", "linear_gemv", "ger_complex"]
+    ok, skipped = select_dtypes(cases, "fp16")
+    assert ok == {"linear": "fp16"} and set(skipped) == set(cases[1:])
+    assert select_dtypes(cases, None) == (dict.fromkeys(cases, "fp32"), {})

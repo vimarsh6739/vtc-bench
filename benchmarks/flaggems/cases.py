@@ -233,7 +233,7 @@ def make_case(op, config, dtype, generated):
             lambda xs, ys, dy: rms_norm_backward(
                 dy[0], xs[0], ys[1], shape, xs[1], eps
             ),
-            handwritten_launches=3,
+            handwritten_launches=3 + int(dtype != torch.float32),
         )
 
     if op in FUSED_RMS:
@@ -368,7 +368,12 @@ def make_case(op, config, dtype, generated):
             lambda xs, ys, dy: getattr(fg, op + "_backward")(
                 dy[0], xs[0], backward_pad
             ),
-            handwritten_launches=2 if op == "replication_pad2d" else 1,
+            handwritten_launches=(
+                2
+                if op == "replication_pad2d"
+                or (op == "replication_pad3d" and dtype != torch.float32)
+                else 1
+            ),
         )
 
     if op == "addcmul_dense":

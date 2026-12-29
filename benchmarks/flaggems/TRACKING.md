@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 174 FP32 and one FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 160 one-to-one backward comparisons
-are the primary group. 13 comparisons include more than one backward
+The current checkpoint contains 195 FP32 and one FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 171 one-to-one backward comparisons
+are the primary group. 23 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 179 distinct differentiated
+Counting shared primals once, the cases exercise 201 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 179 | Actual differentiated source exercised against FP64 |
-| comparator | 141 | Handwritten side of a validated comparison |
+| validated | 201 | Actual differentiated source exercised against FP64 |
+| comparator | 155 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 254 | Review queue of potential additional pairs |
-| separate | 22,678 | Other roles or blockers documented per definition |
+| candidate | 239 | Review queue of potential additional pairs |
+| separate | 22,657 | Other roles or blockers documented per definition |
 
-The provisional worklist of 444 includes 179 validated definitions and
+The provisional worklist of 451 includes 201 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-254 leads, 112 look like direct pairs, 105 need launch accounting, 37
+239 leads, 104 look like direct pairs, 98 need launch accounting, 37
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -769,3 +769,95 @@ division paths. Expect missing bitwise adjoints and an unsupported
 `__nv_ddiv_rn`. The bool_saved, runtime-length and nanmean_cast cases
 exercise the compiler errors above. The nansum_inf case checks the
 nonfinite-seed policy. The other six are controls.
+
+### Products and projections
+
+* Batched matrix multiplication uses the original tuner in forward
+  and the fixed backward tile policy for the pullback. Give masked
+  contraction loads a defined zero and specialize the contraction
+  extent. Fully divisible tiles have no mask or fill value. Both
+  matrices are active. Baddbmm also differentiates a broadcast vector
+  bias. Zero strides do the reduction directly in FP32. BF16 ATen and
+  the handwritten kernel round each scaled contribution before summing.
+  Unbroadcast the expanded gradient in autograd after rounding for
+  FP16 and BF16. Timing includes that work. Both suites together
+  gave 333 passes and 144 skips, including the cancellation, nonfinite
+  scale, activity, hook and stream tests.
+* The outer product cases replace two vector reductions with one
+  generated VJP. Real ger uses the original shape and swizzle mapping.
+  Complex ger operates on interleaved real fields throughout AD.
+  The reference uses complex128 arithmetic on the FP64 views of
+  both vectors and the nonscalar complex cotangent. The dense outer
+  path has a different flat grid and originally used two mv calls.
+  Ger and outer gave 49 passes.
+* The public generic mm_backward wrapper requires Hopper. For the
+  small tested sizes its provider is a portable Triton kernel in
+  runtime/backend/_nvidia/hopper/ops/mm.py. Call that provider
+  directly on the RTX 5090 without changing the device identity.
+  Both workers use the same generic forward. The general matrix
+  entry compares two independent gradients. The symmetric product
+  takes one matrix and a nonsymmetric seed. On the reference side
+  PyTorch accumulates the two contributions through the transpose
+  view. Use only the complete backward timing for that case.
+* Linear covers the matrix product, the direct short-row GEMV,
+  the split-K partial reduction, and the weight transpose above
+  the original packing threshold. There are three handwritten
+  launches in order, two matrix products and a bias reduction.
+  Static K and chunk extents bound loop scratch. The split-K final
+  kernel is affine, so the pullback uses zero partials. For the
+  transpose case, replay actual weight packing and reverse the
+  packed matrix kernel followed by the transpose. In all cases
+  the bias point can be zero because it is affine and absent from
+  the backward API. The existing linear_backward tests gave
+  64 passes and two skips. The four additional tests checked all
+  three outputs together and each in isolation.
+* A clean 97-case checkpoint completed all 194 FP32 worker checks.
+  Its FP16 run exposed additional cast launches in both reference
+  RMSNorm cases and 3D replication padding. Verify the exact extra
+  Triton casts at reduced precision. All three cases passed
+  in both workers with both FP16 and BF16 after this accounting fix.
+
+```bash
+python -m pytest -q --quick tests/test_{bmm,baddbmm}{,_backward}.py
+python -m pytest -q --quick tests/test_{ger,outer,mm,linear,linear_backward}.py
+```
+
+### Ranking, class scores and negative log likelihood
+
+* At the margin hinge the reference tests for strict positivity,
+  and it always returns a zero label gradient. With scores [1, −1, 1.5]
+  against zero, positive labels, unit margin and seed [3, 4, 2],
+  FlagGems gives [0, −4, 0] on the first input and all zeros on the
+  target. PyTorch gives [−3, −4, 0] and [−3, 4, 0]. Reproduce with
+  reference_issues.py. Select the unclipped value at equality and
+  express BF16 rounding with floating conversions. Keep the two
+  reductions separate so their own VTC nodes handle scaling.
+  All 11 ranking checks passed. The comparison uses a passive label
+  and a quarter grid with an odd eighth margin to avoid ties.
+* Cross entropy differentiates logits with passive labels and weights.
+  Preserve the class and spatial tile search, specialize class count
+  and reset the logit shadow before each trial. The frozen index
+  primal reads the target logit under a spatial mask before multiplying
+  by the ignore mask. An out-of-range negative ignore index may thus
+  cause an out-of-bounds read. In the comparison ignore class 2.
+  The fork masks the load itself and tests −100. For reductions,
+  differentiate sum_and_scale at zero scores with the passive
+  denominator. A pointer mode consumes the existing saved total
+  directly, avoiding the original device-to-host scalar read.
+  The benchmark includes the probability-target mean and all three
+  unreduced specializations. All 15 quick checks passed.
+* For the two primitive NLL forwards and N-D NLL, compare direct
+  unreduced stores. The original NLL backward dispatcher uses
+  ops/nllloss.py's _gradient, despite two similarly named dormant
+  kernels. The generated direct VJPs have their own entry points.
+  Some reduced variants elect a final program with an atomic counter
+  and read other programs' partials. Reversing that synchronization
+  is a separate problem. In the dedicated NLL2D operator, both stages
+  are explicit. The mean replays the first kernel to recover weight
+  partials, then runs two VTC kernels. The sum needs no replay.
+  The full NLL quick suites gave 248 passes.
+
+```bash
+python -m pytest -q --quick tests/test_{margin_ranking_loss,cross_entropy_loss}.py
+python -m pytest -q --quick tests/test_nll_loss*.py
+```

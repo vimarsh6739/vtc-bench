@@ -27,13 +27,16 @@ DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
 LOW_PRECISION_ONLY = {"scaled_softmax"}
+FP32_ONLY = {"ger_complex", "linear_gemv", "linear_split", "linear_transpose"}
 
 
 def select_dtypes(ops, requested):
     available = {}
     skipped = {}
     for op in ops:
-        if requested == "fp32" and op in LOW_PRECISION_ONLY:
+        if requested in ("bf16", "fp16") and op in FP32_ONLY:
+            skipped[op] = "This kernel dispatch requires FP32"
+        elif requested == "fp32" and op in LOW_PRECISION_ONLY:
             skipped[op] = "Supports FP16 and BF16 only"
         else:
             available[op] = requested or (
