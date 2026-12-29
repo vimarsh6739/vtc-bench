@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 752 FP32, 27 FP16, 2 BF16 and 53 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 567 one-to-one backward comparisons
-are the primary group. 261 comparisons include more than one backward
+The current checkpoint contains 771 FP32, 27 FP16, 2 BF16 and 53 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 585 one-to-one backward comparisons
+are the primary group. 262 comparisons include more than one backward
 launch on at least one side. 4 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 644 distinct differentiated
-definitions. These include 642 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 662 distinct differentiated
+definitions. These include 660 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,209 definitions
-in 400 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,227 definitions
+in 418 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 644 | Actual differentiated source exercised against FP64 |
+| validated | 662 | Actual differentiated source exercised against FP64 |
 | comparator | 434 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,160 | Other roles or blockers documented per definition |
+| separate | 22,142 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 671 includes 644 validated definitions,
+The reviewed comparison set of 689 includes 662 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3768,4 +3768,58 @@ python benchmarks/flaggems/while_probe.py recurrence
 python benchmarks/flaggems/while_probe.py bounded
 python run-benchmark.py flaggems --op xlog1py xlog1py_ts xlog1py_st --dtype bf16 --check-only
 python run-benchmark.py flaggems --op zeta zeta_strided zeta_double zeta_strided_double --check-only
+```
+
+## Experimental in-place CUDA vectors
+
+The experimental modules export separate in-place JIT definitions, even when
+an out-of-place ATen operator has the same math. We matched 18 of these
+programs to generic explicit FlagGems VJPs. GELU has one definition and
+two compile-time branches. These launches have no autograd node of their
+own. Call `inplace_vjp` with the **pre-overwrite** input. The benchmark
+keeps it and runs the forward on a copy on both sides. It covers contiguous
+CUDA real data, outside the upstream CPU or unsupported-layout branches.
+
+* The read/write argument uses combined reverse. Its shadow contains the
+  incoming cotangent, so it cannot be declared zero-initialized. Reverse
+  may overwrite both point and shadow. Make private copies and include
+  them in full VJP time. The kernel-only metric omits these copies.
+  Handwritten sigmoid, reciprocal root and ReLU use the actual output.
+  Threshold keeps the two device scalars and uses eager GPU timing.
+  Exponential has no dedicated scalar VJP. Compare against the three
+  genuine 1×1 matrix exponential backward stages, separately from the
+  one-launch group.
+* Take leaky ReLU's scaled branch at the kink, and make erf's choice of
+  absolute value at zero agree with its sign. For tanh GELU the original
+  ratio becomes infinity over infinity at −20. Evaluate the same ratio
+  on the magnitude and restore its sign. Sinc at 0.0001 had a VJP of
+  −0.000767 against −0.000329. Use the even primal series for phase
+  below 0.25 in magnitude. Keep comparison points on a 1/64 lattice
+  for the cancellation-prone reference. The unrounded inputs remain
+  in the VTC regression test. The frozen FP16 and BF16 gradients failed
+  even on the lattice, with normalized peaks 0.007076 and 0.03138.
+  The paired sinc and scalar-matrix exponential profiles are FP32.
+* Rationalize the initial root of inverse erf, including the small
+  argument limit of −log(1−r)/r, and keep the two Newton iterations.
+  The approximation is checked for |x| ≤ 0.875. At 0.9999 the VJP of
+  the finite approximation is about 1715.17 against 1715.42 in double
+  precision, beyond the error budget. Preserve infinite function
+  values at ±1. Pole derivatives and the far tails remain outside the
+  validated range.
+* Both FP32 shapes passed all 19 pairs. The 17 other comparisons
+  passed FP16 and BF16 tails. All 57 VTC tests passed, including
+  strided seeds, repeats, zero seeds and storage checks. Frozen suites
+  included a known noncontiguous rad2deg failure (tuple has no
+  attribute `value`). It does not occur in the contiguous comparison.
+  Shared memory pressure caused transient test failures. Rerunning
+  the affected suites gave 664 passes and one skip. The negative
+  operator compile tests also need an in-process Inductor compiler
+  here. When changing checkouts, a cached compiled SiLU graph expected
+  the reference strides. The isolated fork rerun had 191 passes,
+  74 skips. Keep a distinct Inductor cache for each revision.
+
+```bash
+python run-benchmark.py flaggems --op experimental_gelu_inplace experimental_gelu_tanh_inplace experimental_erfinv_inplace --check-only
+python run-benchmark.py flaggems --op experimental_exp_inplace experimental_cos_inplace --replays 7
+(cd flaggems-vtc && PYTHONPATH=src TORCHINDUCTOR_COMPILE_THREADS=1 TORCHINDUCTOR_CACHE_DIR="$(mktemp -d)" python -m pytest -q --quick tests/test_vtc_experimental_inplace.py tests/test_{silu,silu_backward}.py)
 ```

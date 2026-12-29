@@ -108,6 +108,8 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "experimental_sinc_inplace",
+    "experimental_exp_inplace",
     "zeta_strided",
     "zeta",
     "sub_real_complex",
@@ -412,6 +414,10 @@ def run(op, arm, args):
         if op in HOPPER_CONFIGS:
             cache = cache / "hopper"
         os.environ["FLAGGEMS_CACHE_DIR"] = str(cache)
+        # Custom operators share qualified names but can have different
+        # gradient strides and fake implementations across the two trees.
+        inductor = Path(os.environ.get("TORCHINDUCTOR_CACHE_DIR", cache / "inductor"))
+        os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(inductor / "vtc-bench" / arm)
     import torch
     import flag_gems
 
