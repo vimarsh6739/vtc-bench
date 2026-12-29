@@ -179,7 +179,9 @@ def verify_dispatch(entry, row):
                 f"Expected linear input, weight and bias VJPs, observed {derivatives}"
             )
     if not generated and (
-        row["op"] in ("ger", "ger_complex") or row["op"].startswith("cross")
+        row["op"]
+        in ("ger", "ger_complex", "gru_cell_bias", "gru_cell_large", "lstm_cell_bias")
+        or row["op"].startswith("cross")
     ):
         ordered = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
         if derivatives != ordered:

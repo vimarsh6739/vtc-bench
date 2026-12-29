@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 402 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 318 one-to-one backward comparisons
-are the primary group. 95 comparisons include more than one backward
+The current checkpoint contains 416 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 329 one-to-one backward comparisons
+are the primary group. 98 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 398 distinct differentiated
-definitions. These include 397 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 403 distinct differentiated
+definitions. These include 402 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 398 | Actual differentiated source exercised against FP64 |
-| comparator | 254 | Handwritten side of a validated comparison |
+| validated | 403 | Actual differentiated source exercised against FP64 |
+| comparator | 263 | Handwritten side of a validated comparison |
 | blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 130 | Review queue of potential additional pairs |
-| separate | 22,467 | Other roles or blockers documented per definition |
+| candidate | 125 | Review queue of potential additional pairs |
+| separate | 22,458 | Other roles or blockers documented per definition |
 
-The provisional worklist of 543 includes 398 validated definitions and
+The provisional worklist of 543 includes 403 validated definitions and
 15 [reproduced blockers](blockers.csv). Of the
-130 leads, 35 look like direct pairs, 60 need launch accounting, 35
+125 leads, 32 look like direct pairs, 58 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1660,4 +1660,60 @@ python benchmarks/flaggems/conditional_probe.py loop
 python run-benchmark.py flaggems --check-only --op vdot vdot_staged vdot_complex
 python run-benchmark.py flaggems --check-only --op multi_margin multi_margin_mean multilabel_margin multilabel_margin_split multilabel_margin_mean
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_vdot_backward.py -k partial_limit)
+```
+
+## Recurrent gates and segment reductions
+
+* The differentiable allocating GRU and LSTM calls now launch the cell
+  primal and use VTC in backward. Standalone ATen workspace-only backward
+  entry points lack the input gates. They remain independent APIs and are
+  not used by the generated route. The GRU workspace and the LSTM cell
+  state and workspace are real saved results in FP32 and FP64. With low
+  precision inputs use combined reverse in FP32 for the shared bias
+  accumulators. The workspace is passive. Check every output including
+  the workspace, both LSTM cotangents together, gates alone, state alone,
+  and all inputs including both biases.
+* The two bias-free comparisons have one launch on each side. The hand
+  GRU bias gradient adds one kernel for a small batch or two at 512 rows
+  and above. The LSTM bias adds one. These are complete backward timings.
+  All five cases pass FP32 at both shapes and FP16 and BF16 at tail.
+  All 323 cell tests passed.
+* The frozen LSTM grid covers at most 128 hidden columns, assumes packed
+  storage and accumulates in FP32 even for double inputs. For width 149
+  the sentinel probe reports 42 unwritten elements in each state and 168
+  in the workspace across two rows. Width 128 has none. The fork launches
+  a second grid dimension over the original tiles, packs noncontiguous
+  inputs and preserves FP64. Timed widths are 73 and 128 on both sides.
+* VTC handles the single precision tanh here. The standalone FP64 test
+  fails with `no reverse derivative for external function __nv_tanh`.
+  A double-precision primal using a nonpositive exponential avoids
+  overflow and passes. A direct external rule would preserve the original
+  intrinsic on the double GRU path.
+* Segment sum, mean and product each have a contiguous uniform kernel,
+  a uniform kernel for a trailing dimension, and a general offsets kernel.
+  All nine comparisons passed FP32 tail and dense and FP16 and BF16 tail.
+  The full test file passed 530 checks. The general product uses a counted
+  loop bounded by the axis length. Without that explicit maximum the
+  independent probe reports `cannot prove a constant upper bound for Triton
+  tape length`. The bound is valid for all legal offsets. Empty mean
+  segments without an initial value return a constant NaN. Uniform
+  products include zeros. The length-to-offset conversion is separate
+  passive preprocessing. The general benchmark supplies offsets directly.
+* The same three definitions also have min/max specializations. The
+  existing tie convention is nonlinear in the seed. On CPU FP64 with
+  two equal inputs PyTorch gives [0.5, 0.5] for +1 and [-1, -1] for −1.
+  These two specializations retain the existing separate implementation
+  and are excluded from VTC comparisons. Unit lengths and the host
+  uniform route above 1,024 elements per segment have no corresponding
+  Triton primal in this file.
+
+```bash
+python benchmarks/flaggems/cell_probe.py
+python benchmarks/flaggems/tanh_probe.py intrinsic
+python benchmarks/flaggems/tanh_probe.py bounded
+python benchmarks/flaggems/segment_probe.py ties
+python benchmarks/flaggems/segment_probe.py unbounded
+python benchmarks/flaggems/segment_probe.py bounded
+python run-benchmark.py flaggems --check-only --op gru_cell gru_cell_bias gru_cell_large lstm_cell lstm_cell_bias
+python run-benchmark.py flaggems --check-only --op segment_offsets_prod segment_flat_mean segment_inner_sum
 ```

@@ -790,10 +790,10 @@ ops/_standard_gamma_grad.py:58:_standard_gamma_grad_one,generic,helper,device,he
 ops/_standard_gamma_grad.py:133:_standard_gamma_grad_func,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/_thnn_differentiable_gru_cell_backward.py:32:_gru_cell_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/_thnn_differentiable_gru_cell_backward.py:307:_gru_bias_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_thnn_fused_gru_cell.py:35:_thnn_fused_gru_cell_kernel,generic,entry,forward,multiple,candidate,family,ops/thnn_fused_gru_cell_backward.py:35:_gru_cell_backward_kernel|ops/thnn_fused_gru_cell_backward.py:143:_gru_bias_backward_kernel_small_batch|ops/thnn_fused_gru_cell_backward.py:198:_gru_bias_backward_stage1_kernel|ops/thnn_fused_gru_cell_backward.py:267:_gru_bias_backward_stage2_kernel,,Cell state and optional bias reduction have separate contracts.
-ops/_thnn_fused_lstm_cell.py:30:_thnn_fused_lstm_cell_kernel,generic,entry,forward,multiple,candidate,family,ops/_thnn_fused_lstm_cell_backward.py:31:_fused_lstm_cell_backward_kernel|ops/_thnn_fused_lstm_cell_backward.py:162:_fused_lstm_bias_backward_kernel,,Auxiliary workspace and optional bias reduction.
-ops/_thnn_fused_lstm_cell_backward.py:31:_fused_lstm_cell_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_thnn_fused_lstm_cell_backward.py:162:_fused_lstm_bias_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_thnn_fused_gru_cell.py:35:_thnn_fused_gru_cell_kernel,generic,entry,forward,multiple,validated,observed,ops/thnn_fused_gru_cell_backward.py:143:_gru_bias_backward_kernel_small_batch|ops/thnn_fused_gru_cell_backward.py:198:_gru_bias_backward_stage1_kernel|ops/thnn_fused_gru_cell_backward.py:267:_gru_bias_backward_stage2_kernel|ops/thnn_fused_gru_cell_backward.py:35:_gru_cell_backward_kernel,gru_cell|gru_cell_bias|gru_cell_large,
+ops/_thnn_fused_lstm_cell.py:30:_thnn_fused_lstm_cell_kernel,generic,entry,forward,multiple,validated,observed,ops/_thnn_fused_lstm_cell_backward.py:162:_fused_lstm_bias_backward_kernel|ops/_thnn_fused_lstm_cell_backward.py:31:_fused_lstm_cell_backward_kernel,lstm_cell|lstm_cell_bias,
+ops/_thnn_fused_lstm_cell_backward.py:31:_fused_lstm_cell_backward_kernel,generic,entry,backward,derivative,comparator,none,,lstm_cell|lstm_cell_bias,
+ops/_thnn_fused_lstm_cell_backward.py:162:_fused_lstm_bias_backward_kernel,generic,entry,backward,derivative,comparator,none,,lstm_cell_bias,
 ops/_transform_bias_rescale_qkv.py:31:_transform_bias_rescale_qkv_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_unsafe_masked_index.py:27:_fill_empty,generic,entry,forward,auxiliary,separate,none,,,A fill for an empty input does not implement the indexed gather.
 ops/_unsafe_masked_index_put_accumulate.py:35:_broadcast_sum,generic,entry,forward,stage,separate,host,@ops/_unsafe_masked_index_put_accumulate.py:85:unsafe_masked_index_put_accumulate_backward|@ops/_unsafe_masked_index_put_accumulate.py:121:backward,,One component of a scatter with broadcast reduction.
@@ -3095,13 +3095,13 @@ ops/scatter_reduce.py:2275:scatter_reduce_mean_kernel,generic,entry,forward,mult
 ops/scatter_reduce.py:2411:scatter_reduce_amax_kernel,generic,entry,forward,multiple,candidate,family,ops/scatter_reduce.py:111:gather_kernel|ops/scatter_reduce.py:154:reduce_stats|ops/scatter_reduce.py:257:reduce_src|ops/scatter_reduce.py:334:_zero_scatter_counts|ops/scatter_reduce.py:340:_scatter_counts|ops/scatter_reduce.py:381:_finish_scatter_counts|ops/scatter_reduce.py:428:_single_reduce_vjp,,"Review the reduction rule, duplicate indices and source activity per mode."
 ops/searchsorted.py:42:_searchsorted_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/segment_reduce.py:68:_mul_combine,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/segment_reduce.py:311:_segment_reduce_uniform_inner1_forward_kernel,generic,entry,forward,single,candidate,explicit,ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel|ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,,"Check launch, activities and independent math"
-ops/segment_reduce.py:373:_segment_reduce_uniform_forward_kernel,generic,entry,forward,single,candidate,explicit,ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel|ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,,"Check launch, activities and independent math"
+ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel,generic,entry,backward,derivative,comparator,none,,segment_flat_prod|segment_inner_prod,
+ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,generic,entry,backward,derivative,comparator,none,,segment_flat_mean|segment_flat_sum|segment_inner_mean|segment_inner_sum,
+ops/segment_reduce.py:311:_segment_reduce_uniform_inner1_forward_kernel,generic,entry,forward,single,validated,observed,ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel|ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,segment_flat_mean|segment_flat_prod|segment_flat_sum,
+ops/segment_reduce.py:373:_segment_reduce_uniform_forward_kernel,generic,entry,forward,single,validated,observed,ops/segment_reduce.py:186:_segment_reduce_uniform_other_backward_kernel|ops/segment_reduce.py:282:_segment_reduce_uniform_sum_mean_backward_kernel,segment_inner_mean|segment_inner_prod|segment_inner_sum,
 ops/segment_reduce.py:615:_lengths_to_offsets_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/segment_reduce.py:637:_segment_reduce_forward_kernel,generic,entry,forward,single,candidate,explicit,ops/segment_reduce.py:729:_segment_reduce_backward_kernel,,"Check launch, activities and independent math"
-ops/segment_reduce.py:729:_segment_reduce_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/segment_reduce.py:637:_segment_reduce_forward_kernel,generic,entry,forward,single,validated,observed,ops/segment_reduce.py:729:_segment_reduce_backward_kernel,segment_offsets_mean|segment_offsets_prod|segment_offsets_sum,
+ops/segment_reduce.py:729:_segment_reduce_backward_kernel,generic,entry,backward,derivative,comparator,none,,segment_offsets_mean|segment_offsets_prod|segment_offsets_sum,
 ops/select_backward.py:27:_select_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/select_copy.py:31:_select_copy_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/select_copy.py:52:_select_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3551,10 +3551,10 @@ ops/thnn_conv2d.py:28:_thnn_conv2d_igemm,generic,entry,forward,unpaired,separate
 ops/thnn_conv2d.py:127:_thnn_conv2d_direct64,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/thnn_differentiable_lstm_cell_backward.py:31:_lstm_cell_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/thnn_differentiable_lstm_cell_backward.py:308:_lstm_bias_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/thnn_fused_gru_cell_backward.py:35:_gru_cell_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/thnn_fused_gru_cell_backward.py:143:_gru_bias_backward_kernel_small_batch,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/thnn_fused_gru_cell_backward.py:198:_gru_bias_backward_stage1_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/thnn_fused_gru_cell_backward.py:267:_gru_bias_backward_stage2_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/thnn_fused_gru_cell_backward.py:35:_gru_cell_backward_kernel,generic,entry,backward,derivative,comparator,none,,gru_cell|gru_cell_bias|gru_cell_large,
+ops/thnn_fused_gru_cell_backward.py:143:_gru_bias_backward_kernel_small_batch,generic,entry,backward,derivative,comparator,none,,gru_cell_bias,
+ops/thnn_fused_gru_cell_backward.py:198:_gru_bias_backward_stage1_kernel,generic,entry,backward,derivative,comparator,none,,gru_cell_large,
+ops/thnn_fused_gru_cell_backward.py:267:_gru_bias_backward_stage2_kernel,generic,entry,backward,derivative,comparator,none,,gru_cell_large,
 ops/threshold.py:27:threshold_kernel,generic,pointwise,forward,single,validated,observed,ops/threshold.py:33:threshold_backward_kernel,threshold,
 ops/threshold.py:33:threshold_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,threshold,
 ops/threshold_.py:28:threshold_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review

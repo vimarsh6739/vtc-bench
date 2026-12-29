@@ -6,6 +6,11 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "gru_cell",
+    "gru_cell_bias",
+    "gru_cell_large",
+    "lstm_cell",
+    "lstm_cell_bias",
     "acosh",
     "asinh",
     "sinc",
@@ -31,6 +36,62 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op.startswith(("gru_cell", "lstm_cell")):
+        gru = op.startswith("gru")
+        bias = op.endswith(("bias", "large"))
+        batch = (
+            (513 if config == "tail" else 1024)
+            if op.endswith("large")
+            else (17 if config == "tail" else 128)
+        )
+        hidden = 73 if config == "tail" else 128
+        width = (3 if gru else 4) * hidden
+        inputs = {
+            "input": rand(batch, width),
+            "hidden": rand(batch, width),
+            "state": rand(batch, hidden),
+        }
+        if bias:
+            inputs.update(input_bias=rand(width), hidden_bias=rand(width))
+        primal = fg._thnn_fused_gru_cell if gru else fg._thnn_fused_lstm_cell
+
+        def oracle(x, h, state, *biases):
+            if biases:
+                x = x + biases[0]
+                h = h + biases[1]
+            if gru:
+                ir, iz, inn = x.chunk(3, 1)
+                hr, hz, hn = h.chunk(3, 1)
+                reset = (ir + hr).sigmoid()
+                update = (iz + hz).sigmoid()
+                new = (inn + reset * hn).tanh()
+                return (
+                    (1 - update) * new + update * state,
+                    torch.cat((reset, update, new, state, hn), 1),
+                )
+            a, b, c, d = (x + h).chunk(4, 1)
+            gates = (a.sigmoid(), b.sigmoid(), c.tanh(), d.sigmoid())
+            cell = gates[1] * state + gates[0] * gates[2]
+            return gates[3] * cell.tanh(), cell, torch.cat(gates, 1)
+
+        meta = dict(
+            differentiable=(0,) if gru else (0, 1),
+            handwritten_launches=3 if op.endswith("large") else 2 if bias else 1,
+        )
+        if generated:
+            return autograd_case(inputs, tuple(inputs), primal, oracle, **meta)
+
+        def backward(xs, ys, dy):
+            with torch.no_grad():
+                if gru:
+                    grads = fg._thnn_fused_gru_cell_backward(dy[0], ys[-1], bias)
+                else:
+                    grads = fg._thnn_fused_lstm_cell_backward(
+                        *dy, xs[2], ys[1], ys[2], bias
+                    )
+            return grads[: len(xs)]
+
+        return Case(inputs, tuple(inputs), primal, oracle, backward, **meta)
     rows, cols = (67, 73) if config == "tail" else (512, 1024)
 
     import torch.nn.functional as F

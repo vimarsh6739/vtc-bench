@@ -71,7 +71,13 @@ STD_MEAN = (
     "std_mean_full_half",
     "std_mean_full_complex",
 )
+SEGMENTS = tuple(
+    f"segment_{layout}_{reduce}"
+    for layout in ("offsets", "flat", "inner")
+    for reduce in ("sum", "mean", "prod")
+)
 OPS = (
+    *SEGMENTS,
     *STD_MEAN,
     *STD,
     *VARIANCE,
@@ -105,6 +111,47 @@ OPS = (
 def make(op, config, rand, generated):
     from importlib import import_module
     import torch
+
+    if op in SEGMENTS:
+        import flag_gems as fg
+
+        _, layout, kind = op.split("_")
+        if layout == "offsets":
+            n = 37 if config == "tail" else 256
+            width = 19 if config == "tail" else 64
+            lens = (
+                torch.arange(n) % 9
+                if config == "tail"
+                else torch.full((n,), 8, dtype=torch.long)
+            )
+            indices = torch.cat([torch.zeros(1, dtype=torch.long), lens.cumsum(0)])
+            shape = (int(indices[-1]), width)
+
+            def opts(t):
+                return dict(offsets=t, initial=0.75)
+
+        else:
+            width = 1 if layout == "flat" else (17 if config == "tail" else 64)
+            length = 7 if config == "tail" else 8
+            n = ((1 << 20) + width * length - 1) // (width * length)
+            shape = (n * length, width)
+            indices = torch.full((n,), length, dtype=torch.long)
+
+            def opts(t):
+                return dict(lengths=t)
+
+        x = rand(*shape) * 0.125 + 0.875
+        if kind == "prod":
+            x[::37, :] = 0.0
+        return Case(
+            {"x": x, "index": indices},
+            ("x",),
+            lambda v, t: fg.segment_reduce(v, kind, **opts(t)),
+            lambda v, t: torch.segment_reduce(v, kind, **opts(t)),
+            lambda xs, ys, dy: fg._segment_reduce_backward(
+                dy[0], ys[0], xs[0], kind, **opts(xs[1])
+            ),
+        )
 
     if op in STD_MEAN:
         mod = import_module("flag_gems.ops.std_mean")
