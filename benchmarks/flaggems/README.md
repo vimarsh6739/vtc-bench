@@ -59,7 +59,8 @@ Installing FlagGems would introduce a second copy of the operators.
 * Separate processes reset the seed per case and fingerprint the inputs
   and nonuniform cotangents or directions, including strides and dtypes.
   Check each primal and every derivative against CPU FP64 PyTorch autograd
-  or torch.func.jvp. Repeat with zero and original seeds and check for
+  or torch.func.jvp. Compare discrete outputs, including indices, exactly
+  in their original dtype. Repeat with zero and original seeds and check for
   mutation. Require matching inputs, outputs' shapes and types, software and GPU.
 * The relative L2 and maximum absolute error divided by the peak absolute
   reference are bounded by (1e-11, 1e-10) for FP64, (3e-6, 1e-5) for

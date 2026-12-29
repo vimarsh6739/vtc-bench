@@ -42,6 +42,17 @@ def check(actual, expected, dtype):
     errors = {}
     for name, value in actual.items():
         target = expected[name]
+        if target.dtype in (torch.int64, torch.int32, torch.bool):
+            # Selection outputs are part of the contract even though they
+            # receive no cotangent. Never round a large index through FP64.
+            if value.dtype != target.dtype or not torch.equal(
+                value.detach().cpu(), target
+            ):
+                raise AssertionError(
+                    f"Wrong discrete output {name}, expected exact {target.dtype}"
+                )
+            errors[name] = dict(l2=0.0, linf=0.0, max_abs=0.0)
+            continue
         if value.shape != target.shape or target.dtype != torch.float64:
             raise AssertionError(
                 f"Expected FP64 reference for {name} of shape {tuple(value.shape)}"

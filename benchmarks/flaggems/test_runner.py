@@ -289,3 +289,15 @@ def test_reference_failure_is_specific_to_precision_and_shape():
     assert select_dtypes([name], "bf16", "tail")[0] == {}
     assert select_dtypes([name], "bf16", "dense")[0] == {name: "bf16"}
     assert select_dtypes([name], "fp16", "tail")[0] == {name: "fp16"}
+
+
+def test_discrete_outputs_require_exact_values_and_dtype():
+    import torch
+    from .measurement import check
+
+    want = torch.tensor([2**55, 0], dtype=torch.int64)
+    target = {"y1": want}
+    assert check(target, target, torch.float16)["y1"]["max_abs"] == 0
+    for wrong in (want + torch.tensor([1, 0]), want.double(), want.unsqueeze(0)):
+        with pytest.raises(AssertionError, match="discrete output"):
+            check({"y1": wrong}, target, torch.float16)

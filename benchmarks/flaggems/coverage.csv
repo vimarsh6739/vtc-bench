@@ -2455,20 +2455,20 @@ ops/matrix_exp_backward.py:103:_extract_kernel,generic,entry,backward,derivative
 ops/matrix_power.py:40:bmm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/max.py:35:_maximum_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/max.py:40:_reduce_max_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/max.py:50:max_kernel_1,generic,entry,forward,stage,separate,family,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel|ops/max.py:520:evenly_distribute_count_kernel|ops/max.py:543:evenly_distribute_fill_kernel|ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/max.py:69:max_kernel_2,generic,entry,forward,stage,separate,family,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel|ops/max.py:520:evenly_distribute_count_kernel|ops/max.py:543:evenly_distribute_fill_kernel|ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/max.py:89:max_kernel,generic,entry,forward,selection,candidate,family,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel|ops/max.py:520:evenly_distribute_count_kernel|ops/max.py:543:evenly_distribute_fill_kernel|ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/max.py:50:max_kernel_1,generic,entry,forward,stage,validated,observed,ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,max|max_staged,
+ops/max.py:69:max_kernel_2,generic,entry,forward,stage,validated,observed,ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,max_staged,
+ops/max.py:89:max_kernel,generic,entry,forward,selection,validated,observed,ops/max.py:448:max_backward_lastdim_kernel,max_dim_generic,
 ops/max.py:155:_select_extreme,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/max.py:166:_dense_extreme,generic,entry,forward,stage,separate,family,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel|ops/max.py:520:evenly_distribute_count_kernel|ops/max.py:543:evenly_distribute_fill_kernel|ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/max.py:208:_merge_extremes,generic,entry,forward,stage,separate,family,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel|ops/max.py:520:evenly_distribute_count_kernel|ops/max.py:543:evenly_distribute_fill_kernel|ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/max.py:235:_dense_extreme_rows,generic,entry,forward,selection,candidate,family,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel|ops/max.py:520:evenly_distribute_count_kernel|ops/max.py:543:evenly_distribute_fill_kernel|ops/max.py:585:evenly_distribute_slab_kernel|ops/max.py:629:evenly_distribute_scale_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/max.py:448:max_backward_lastdim_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/max.py:476:max_backward_tile_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/max.py:166:_dense_extreme,generic,entry,forward,stage,validated,observed,ops/max.py:476:max_backward_tile_kernel,max_dim_inner|max_dim_merge,
+ops/max.py:208:_merge_extremes,generic,entry,forward,stage,validated,observed,ops/max.py:476:max_backward_tile_kernel,max_dim_merge,
+ops/max.py:235:_dense_extreme_rows,generic,entry,forward,selection,validated,observed,ops/max.py:448:max_backward_lastdim_kernel,max_dim_rows,
+ops/max.py:448:max_backward_lastdim_kernel,generic,entry,backward,derivative,comparator,none,,max_dim_generic|max_dim_rows,
+ops/max.py:476:max_backward_tile_kernel,generic,entry,backward,derivative,comparator,none,,max_dim_inner|max_dim_merge,
 ops/max.py:520:evenly_distribute_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/max.py:543:evenly_distribute_fill_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/max.py:572:_even_share,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/max.py:585:evenly_distribute_slab_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/max.py:629:evenly_distribute_scale_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/max.py:585:evenly_distribute_slab_kernel,generic,entry,backward,derivative,comparator,none,,max|max_staged,
+ops/max.py:629:evenly_distribute_scale_kernel,generic,entry,backward,derivative,comparator,none,,max|max_staged,
 ops/max_pool1d.py:61:max_pool1d_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/max_pool1d_with_indices.py:56:max_pool1d_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/max_pool2d_with_indices.py:67:max_pool2d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/max_pool2d_with_indices.py:157:max_pool2d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
@@ -2529,16 +2529,16 @@ ops/median.py:1463:median_backward_count_kernel,generic,entry,backward,derivativ
 ops/median.py:1481:median_backward_write_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/median.py:1504:median_dim_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/median.py:1808:median_radix_gather_nan_kernel,generic,entry,forward,stage,separate,family,ops/median.py:1437:median_backward_small_kernel|ops/median.py:1463:median_backward_count_kernel|ops/median.py:1481:median_backward_write_kernel|ops/median.py:1504:median_dim_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/min.py:37:min_kernel_1,generic,entry,forward,stage,separate,family,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel|ops/min.py:439:min_backward_dim_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/min.py:56:min_kernel_2,generic,entry,forward,stage,separate,family,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel|ops/min.py:439:min_backward_dim_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/min.py:76:min_kernel,generic,entry,forward,selection,candidate,family,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel|ops/min.py:439:min_backward_dim_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/min.py:37:min_kernel_1,generic,entry,forward,stage,validated,observed,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel,min|min_staged,
+ops/min.py:56:min_kernel_2,generic,entry,forward,stage,validated,observed,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel,min_staged,
+ops/min.py:76:min_kernel,generic,entry,forward,selection,validated,observed,ops/min.py:439:min_backward_dim_kernel,min_dim_generic,
 ops/min.py:144:_select_extreme,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/min.py:155:_dense_extreme,generic,entry,forward,stage,separate,family,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel|ops/min.py:439:min_backward_dim_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/min.py:197:_merge_extremes,generic,entry,forward,stage,separate,family,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel|ops/min.py:439:min_backward_dim_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/min.py:224:_dense_extreme_rows,generic,entry,forward,selection,candidate,family,ops/min.py:380:min_backward_global_count_kernel|ops/min.py:408:min_backward_global_fill_kernel|ops/min.py:439:min_backward_dim_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/min.py:380:min_backward_global_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/min.py:408:min_backward_global_fill_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/min.py:439:min_backward_dim_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/min.py:155:_dense_extreme,generic,entry,forward,stage,validated,observed,ops/min.py:439:min_backward_dim_kernel,min_dim_inner|min_dim_merge,
+ops/min.py:197:_merge_extremes,generic,entry,forward,stage,validated,observed,ops/min.py:439:min_backward_dim_kernel,min_dim_merge,
+ops/min.py:224:_dense_extreme_rows,generic,entry,forward,selection,validated,observed,ops/min.py:439:min_backward_dim_kernel,min_dim_rows,
+ops/min.py:380:min_backward_global_count_kernel,generic,entry,backward,derivative,comparator,none,,min|min_staged,
+ops/min.py:408:min_backward_global_fill_kernel,generic,entry,backward,derivative,comparator,none,,min|min_staged,
+ops/min.py:439:min_backward_dim_kernel,generic,entry,backward,derivative,comparator,none,,min_dim_generic|min_dim_inner|min_dim_merge|min_dim_rows,
 ops/minimum.py:46:minimum_kernel,generic,pointwise,forward,selection,validated,observed,ops/minimum.py:105:minimum_backward_fused_kernel|ops/minimum.py:57:minimum_backward_self_kernel|ops/minimum.py:70:minimum_backward_other_kernel,minimum|minimum_strided,
 ops/minimum.py:57:minimum_backward_self_kernel,generic,pointwise,backward,derivative,comparator,none,,minimum_strided,
 ops/minimum.py:70:minimum_backward_other_kernel,generic,pointwise,backward,derivative,comparator,none,,minimum_strided,

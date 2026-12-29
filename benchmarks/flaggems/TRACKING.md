@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 431 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 339 one-to-one backward comparisons
-are the primary group. 103 comparisons include more than one backward
+The current checkpoint contains 443 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 345 one-to-one backward comparisons
+are the primary group. 109 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 419 distinct differentiated
-definitions. These include 418 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 431 distinct differentiated
+definitions. These include 430 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 419 | Actual differentiated source exercised against FP64 |
-| comparator | 275 | Handwritten side of a validated comparison |
+| validated | 431 | Actual differentiated source exercised against FP64 |
+| comparator | 282 | Handwritten side of a validated comparison |
 | blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 117 | Review queue of potential additional pairs |
-| separate | 22,438 | Other roles or blockers documented per definition |
+| candidate | 113 | Review queue of potential additional pairs |
+| separate | 22,423 | Other roles or blockers documented per definition |
 
-The provisional worklist of 551 includes 419 validated definitions and
+The provisional worklist of 559 includes 431 validated definitions and
 15 [reproduced blockers](blockers.csv). Of the
-117 leads, 32 look like direct pairs, 58 need launch accounting, 27
+113 leads, 32 look like direct pairs, 58 need launch accounting, 23
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1761,4 +1761,64 @@ python benchmarks/flaggems/extrema_probe.py float
 python benchmarks/flaggems/reduction_probes.py nested_ties
 python run-benchmark.py flaggems --check-only --op maximum maximum_other minimum_strided fmax fmin
 python run-benchmark.py flaggems --check-only --op amax amin_full aminmax aminmax_full aminmax_legacy
+```
+
+### Global and indexed max and min
+
+All 12 comparisons passed FP32 tail and dense and FP16 and BF16 tail.
+The global tests passed 93 with 60 skips. The dimension and selection
+tests passed 209 with 102 skips. The two selections overlap on the
+autograd dispatch and a few explicit test names.
+
+* The original NVIDIA cutoff is 4,096 elements. An unpadded mean of all
+  winners gives equal shares for a short flat reduction. For longer
+  inputs the first pass emits a peak, count and **unnormalized** sum of
+  winners. The second pass divides once over all winners. An earlier
+  attempt to weight local means rounded tied FP32 gradients differently
+  for different tile populations. The new cases check exact uniformity.
+  Reverse replays the first pass. Both handwritten paths use two launches.
+  The standalone evenly-distribute utility can also receive a value
+  unrelated to a maximum. Only calls from the max API have a known primal
+  and use the generated code. Neither timed max route uses that utility's
+  arbitrary-scalar implementation.
+* Global max propagates a NaN and splits the seed over NaNs. The frozen
+  global min drops NaNs in mixed input. Its upstream
+  `test_min_backward_nan_forward_gap` explicitly checks this difference
+  from PyTorch. Preserve this original behavior and compare ordinary
+  and tied finite inputs to PyTorch in the performance cases.
+* Dimension variants keep the original first-winner index calculation.
+  The value is read at that index. The same primal also accepts the
+  already selected index for its value-only path. VTC sees a passive
+  index input in that specialization. Max already saves the value and
+  min saves only the index and point. Both keep the same saves. The
+  generic max case uses explicit forward and backward calls because its
+  autograd wrapper makes the input contiguous before dispatch. Both
+  generic primals retain the row tuner. The merge cases replay partials.
+  The runner compares every index exactly, including shape and dtype.
+* With direct joint reduction, VTC reports that only single-input
+  floating add, multiply, min and max reductions are supported. Scalar
+  indexing works after reading the selected value, but vector indices
+  still trigger an adjoint request for `arith.extsi` on the integer
+  component. Supplying the saved indices as passive inputs succeeds.
+  A compiler rule for inactive index results could make this automatic.
+
+```bash
+python benchmarks/flaggems/arg_probe.py direct
+python benchmarks/flaggems/arg_probe.py read
+python benchmarks/flaggems/arg_probe.py vector
+python benchmarks/flaggems/arg_probe.py reuse
+python run-benchmark.py flaggems --op max min max_staged min_staged --check-only
+python run-benchmark.py flaggems --op max_dim_rows min_dim_inner max_dim_merge min_dim_generic --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_min.py -k nan_forward_gap)
+```
+
+A full combined rerun of the previous three extrema files passed 965,
+skipped 119 and failed two profiling assertions with empty event lists.
+All three profiling assertions passed together in a fresh process. The
+full amax file passed 52 with 25 skipped on its own. Numerical tests
+passed throughout. The frozen amax backward requires explicit constexpr
+tuples on this Triton build, handled by the runner's host adapter.
+
+```bash
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{amin,amax,aminmax}.py -k single_kernel)
 ```

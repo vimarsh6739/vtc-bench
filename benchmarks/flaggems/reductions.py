@@ -77,6 +77,18 @@ SEGMENTS = tuple(
     for reduce in ("sum", "mean", "prod")
 )
 OPS = (
+    "max_dim_rows",
+    "max_dim_inner",
+    "max_dim_merge",
+    "max_dim_generic",
+    "min_dim_rows",
+    "min_dim_inner",
+    "min_dim_merge",
+    "min_dim_generic",
+    "max",
+    "min",
+    "max_staged",
+    "min_staged",
     "aminmax",
     "aminmax_full",
     "aminmax_legacy",
@@ -119,6 +131,77 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
 
+    if op.startswith(("max_dim_", "min_dim_")):
+        key, route = op.split("_dim_")
+        tail = config == "tail"
+        dim = 1
+        if route == "rows":
+            x = rand(17, 73) if tail else rand(512, 1024)
+        elif route == "inner":
+            x = rand(11, 37, 7) if tail else rand(32, 256, 64)
+        elif route == "merge":
+            x = rand(7, 1285, 11) if tail else rand(8, 2048, 64)
+        else:
+            # Keep the reduced dimension last, but transpose the batch.
+            x = (rand(7, 11, 73) if tail else rand(16, 32, 512)).transpose(0, 1)
+            dim = 2
+        x.select(dim, 2).fill_(32.0 if key == "max" else -32.0)
+        x.select(dim, x.shape[dim] - 1).copy_(x.select(dim, 2))
+        # Some rows have a unique winner away from the injected ties.
+        x[1::2].select(dim, 2).zero_()
+        mod = import_module("flag_gems.ops." + key)
+        entry = getattr(mod, key + "_dim")
+
+        def ref(a):
+            return getattr(torch, key)(a, dim, True)
+
+        def primal(a):
+            return entry(a, dim, True)
+
+        if route == "generic" and key == "max":
+            # Its autograd wrapper first packs inputs. Exercise the original
+            # generic forward and explicit saved-index API on both sides.
+            from types import SimpleNamespace
+
+            ctx = SimpleNamespace()
+
+            def generic(a):
+                return entry(a, dim, True, _ctx=ctx) if generated else primal(a)
+
+            def vjp(xs, ys, dy):
+                kw = {"_ctx": ctx} if generated else {}
+                return mod.max_backward(dy[0], xs[0], *ys, dim, **kw)
+
+            return Case({"x": x}, ("x",), generic, ref, vjp)
+        merged = route == "merge"
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            primal,
+            ref,
+            generated_launches=1 + int(merged),
+            replay_launches=int(merged),
+        )
+    if op in ("max", "min", "max_staged", "min_staged"):
+        key = op.split("_")[0]
+        full = op.endswith("_staged")
+        n = (
+            (8195 if config == "tail" else 1048576)
+            if full
+            else (731 if config == "tail" else 4096)
+        )
+        x = rand(n)
+        x[:2] = x[-1] = 32.0 if key == "max" else -32.0
+        mod = import_module("flag_gems.ops." + key)
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            getattr(mod, key),
+            getattr(torch, key),
+            handwritten_launches=2,
+            generated_launches=2 if full else 1,
+            replay_launches=int(full),
+        )
     if op.startswith("aminmax"):
         import flag_gems as fg
 
