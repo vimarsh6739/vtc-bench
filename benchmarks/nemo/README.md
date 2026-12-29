@@ -111,6 +111,14 @@ CTC has a `large-bf16` case with 375 packed rows, 257 classes and
 up to 40 target labels. Its largest state vector spans 128 lanes. The
 default suite now has 58 comparisons.
 
+### Sensitivity to the seed
+
+Both arms pass all 58 standard comparisons at seed 42. TF32 operand
+truncation can move a first convolution output across the ReLU boundary
+in `subsampling/tf32`. Both arms fail the FP64 check at seed 2027 on
+the tested GPU. The [diagnostic](TRACKING.md#tf32-relu-boundary)
+isolates the sign changes with the original tolerances.
+
 ### Reference diagnostics
 
 `--list` also shows a separate set of known numerical discrepancies.

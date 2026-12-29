@@ -515,6 +515,37 @@ runner configurations. In the Gaussian TF32 case both had maximum
 relative L2 error 8.21e-4. The FP32 dyadic controls were exact. Separate
 gradient atomics per tile and merging tap layouts are worth profiling.
 
+#### TF32 ReLU boundary
+
+The primary seed is 42. In a second full check at seed 2027, 57/58
+comparisons passed. Both arms failed `subsampling/tf32` on dev37,
+also reproduced on the unchanged dev35 baseline. The weight gradient
+of the first convolution had relative L2 error 0.002285 and relative
+maximum error 0.006993. Both exceed the original limits of 0.002 and
+0.005. The bias gradient also failed when checked separately.
+
+On the RTX 5090 the generated PTX feeds these FP32 operands directly
+to a TF32 MMA. The [probe](repro/tf32_relu.py) models the effective
+inputs by truncating the last 13 fraction bits of the mel features
+and first convolution weights. This changes two valid ReLU decisions.
+The preactivations at (batch, channel, row, column) = (0, 51, 3, 8)
+and (1, 59, 1, 2) go from +0.000149 to −0.000821 and from −0.000884
+to +0.000387. A small difference in the forward result changes which
+terms contribute to the gradient.
+
+The FP64 model evaluated at the truncated inputs matches the original
+GPU output to 8.7e-8 relative L2 in both arms. Its autograd derivatives
+agree within the same TF32 thresholds, including 4.11e-4 or less for
+the weight gradient in relative L2. This diagnostic accounts for the
+discrepancy. The benchmark still checks the original inputs, and the
+first command below should fail on this stack.
+
+```sh
+python run-benchmark.py nemo --op subsampling --config tf32 --seed 2027 --check-only
+python benchmarks/nemo/repro/tf32_relu.py ref
+python benchmarks/nemo/repro/tf32_relu.py vtc
+```
+
 ### Packed depthwise convolution
 
 Reverse differentiates the original window and row lookup. The unused

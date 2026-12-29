@@ -12,6 +12,22 @@ from measurement import after_marker, check, fingerprint, replay_times, validate
 
 
 class TestProtocol(unittest.TestCase):
+    def test_tf32_relu_probe(self):
+        from repro.tf32_relu import preactivation, truncate
+
+        # The center tap is just above the threshold in FP32 and just
+        # below it after truncation. Only the first row is valid.
+        x = torch.full((1, 1, 5, 3), 1 + 2**-12)
+        w = torch.zeros(1, 1, 3, 3)
+        w[:, :, 1, 1] = 1
+        tensors = dict(mel=x, lengths=torch.tensor([1]), conv_weight=w, conv_bias=torch.tensor([-1 - 2**-13]))
+        exact = preactivation(tensors)
+        low = preactivation(dict(tensors, mel=truncate(x)))
+        self.assertTrue(torch.all(exact[:, :, 0] == 2**-13))
+        self.assertTrue(torch.all(low[:, :, 0] == -(2**-13)))
+        self.assertFalse(torch.count_nonzero(exact[:, :, 1:]))
+        self.assertFalse(torch.count_nonzero(low[:, :, 1:]))
+
     def test_profiler_boundary(self):
         spin = SimpleNamespace(name="at::cuda::spin_kernel(long)")
         fill = SimpleNamespace(name="fill")
