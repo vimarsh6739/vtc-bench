@@ -27,6 +27,15 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "dilated2d_double",
+    "slow_conv_fma_mask_joint_double",
+    "slow_conv_fma_mask_bias_double",
+    "slow_conv_fma_mask_weight_double",
+    "slow_conv_fma_mask_input_double",
+    "slow_conv_fma_joint_double",
+    "slow_conv_fma_bias_double",
+    "slow_conv_fma_weight_double",
+    "slow_conv_fma_input_double",
     "sampled_addmm_joint_double",
     "sampled_addmm_bias_double",
     "csr_amax_double",
@@ -61,6 +70,17 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "dilated3d",
+    "dilated2d_taps",
+    "dilated2d_1x1",
+    "slow_conv_dot_joint",
+    "slow_conv_dot_bias",
+    "slow_conv_dot_weight",
+    "slow_conv_dot_input",
+    "slow_conv_1x1_joint",
+    "slow_conv_1x1_bias",
+    "slow_conv_1x1_weight",
+    "slow_conv_1x1_input",
     "euclidean_dist_wide",
     "euclidean_dist",
     "special_log_softmax_interior",

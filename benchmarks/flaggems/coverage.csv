@@ -637,22 +637,22 @@ ops/_scaled_dot_product_attention_math.py:32:_sdpa_math_kernel,generic,entry,for
 ops/_scaled_dot_product_attention_math_for_mps.py:26:_fused_attn_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_scaled_grouped_mm_v2.py:124:_scaled_grouped_mm_v2_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_scaled_mm_v2.py:85:_scaled_mm_v2_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_slow_conv2d_backward.py:62:_gi_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:150:_gw_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:263:_gw_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:352:_gb_partial_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:388:_gb_final_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:774:_gi_dot_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:869:_gw_dot_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:978:_gw_dot_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:1053:_gb_dot_part_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_backward.py:1095:_gb_dot_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_forward.py:48:_conv2d_fwd_dot_kernel,generic,entry,forward,multiple,candidate,family,ops/_slow_conv2d_forward.py:327:_conv2d_bwd_input_kernel|ops/_slow_conv2d_forward.py:422:_conv2d_bwd_weight_kernel|ops/_slow_conv2d_forward.py:501:_conv2d_bwd_bias_kernel,,"Compare active subsets separately from the full input, weight and bias chain."
-ops/_slow_conv2d_forward.py:153:_conv2d_fwd_1x1_kernel,generic,entry,forward,multiple,candidate,family,ops/_slow_conv2d_forward.py:327:_conv2d_bwd_input_kernel|ops/_slow_conv2d_forward.py:422:_conv2d_bwd_weight_kernel|ops/_slow_conv2d_forward.py:501:_conv2d_bwd_bias_kernel,,"Compare active subsets separately from the full input, weight and bias chain."
-ops/_slow_conv2d_forward.py:232:_conv2d_fwd_fma_kernel,generic,entry,forward,multiple,candidate,family,ops/_slow_conv2d_forward.py:327:_conv2d_bwd_input_kernel|ops/_slow_conv2d_forward.py:422:_conv2d_bwd_weight_kernel|ops/_slow_conv2d_forward.py:501:_conv2d_bwd_bias_kernel,,"Compare active subsets separately from the full input, weight and bias chain."
-ops/_slow_conv2d_forward.py:327:_conv2d_bwd_input_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_forward.py:422:_conv2d_bwd_weight_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_slow_conv2d_forward.py:501:_conv2d_bwd_bias_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_slow_conv2d_backward.py:62:_gi_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_mask_input_double|slow_conv_fma_mask_joint_double,
+ops/_slow_conv2d_backward.py:150:_gw_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_mask_joint_double|slow_conv_fma_mask_weight_double,
+ops/_slow_conv2d_backward.py:263:_gw_reduce_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_mask_joint_double,
+ops/_slow_conv2d_backward.py:352:_gb_partial_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_mask_bias_double,
+ops/_slow_conv2d_backward.py:388:_gb_final_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_mask_bias_double,
+ops/_slow_conv2d_backward.py:774:_gi_dot_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_1x1_input|slow_conv_1x1_joint|slow_conv_dot_input|slow_conv_dot_joint,
+ops/_slow_conv2d_backward.py:869:_gw_dot_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_1x1_joint|slow_conv_1x1_weight|slow_conv_dot_joint|slow_conv_dot_weight,
+ops/_slow_conv2d_backward.py:978:_gw_dot_reduce_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_1x1_joint|slow_conv_dot_joint,
+ops/_slow_conv2d_backward.py:1053:_gb_dot_part_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_1x1_bias|slow_conv_1x1_joint|slow_conv_dot_bias|slow_conv_dot_joint,
+ops/_slow_conv2d_backward.py:1095:_gb_dot_reduce_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_1x1_bias|slow_conv_1x1_joint|slow_conv_dot_bias|slow_conv_dot_joint,
+ops/_slow_conv2d_forward.py:48:_conv2d_fwd_dot_kernel,generic,entry,forward,multiple,validated,observed,ops/_slow_conv2d_backward.py:1053:_gb_dot_part_kernel|ops/_slow_conv2d_backward.py:1095:_gb_dot_reduce_kernel|ops/_slow_conv2d_backward.py:774:_gi_dot_kernel|ops/_slow_conv2d_backward.py:869:_gw_dot_kernel|ops/_slow_conv2d_backward.py:978:_gw_dot_reduce_kernel,slow_conv_dot_bias|slow_conv_dot_input|slow_conv_dot_joint|slow_conv_dot_weight,
+ops/_slow_conv2d_forward.py:153:_conv2d_fwd_1x1_kernel,generic,entry,forward,multiple,validated,observed,ops/_slow_conv2d_backward.py:1053:_gb_dot_part_kernel|ops/_slow_conv2d_backward.py:1095:_gb_dot_reduce_kernel|ops/_slow_conv2d_backward.py:774:_gi_dot_kernel|ops/_slow_conv2d_backward.py:869:_gw_dot_kernel|ops/_slow_conv2d_backward.py:978:_gw_dot_reduce_kernel,slow_conv_1x1_bias|slow_conv_1x1_input|slow_conv_1x1_joint|slow_conv_1x1_weight,
+ops/_slow_conv2d_forward.py:232:_conv2d_fwd_fma_kernel,generic,entry,forward,multiple,validated,observed,ops/_slow_conv2d_backward.py:150:_gw_kernel|ops/_slow_conv2d_backward.py:263:_gw_reduce_kernel|ops/_slow_conv2d_backward.py:352:_gb_partial_kernel|ops/_slow_conv2d_backward.py:388:_gb_final_kernel|ops/_slow_conv2d_backward.py:62:_gi_kernel|ops/_slow_conv2d_forward.py:327:_conv2d_bwd_input_kernel|ops/_slow_conv2d_forward.py:422:_conv2d_bwd_weight_kernel|ops/_slow_conv2d_forward.py:501:_conv2d_bwd_bias_kernel,slow_conv_fma_bias_double|slow_conv_fma_input_double|slow_conv_fma_joint_double|slow_conv_fma_mask_bias_double|slow_conv_fma_mask_input_double|slow_conv_fma_mask_joint_double|slow_conv_fma_mask_weight_double|slow_conv_fma_weight_double,
+ops/_slow_conv2d_forward.py:327:_conv2d_bwd_input_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_input_double|slow_conv_fma_joint_double,
+ops/_slow_conv2d_forward.py:422:_conv2d_bwd_weight_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_joint_double|slow_conv_fma_weight_double,
+ops/_slow_conv2d_forward.py:501:_conv2d_bwd_bias_kernel,generic,entry,backward,derivative,comparator,none,,slow_conv_fma_bias_double|slow_conv_fma_joint_double,
 ops/_sobol_engine_ff_.py:26:_sobol_engine_ff_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_sobol_engine_initialize_state_.py:193:_sobol_init_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_sobol_engine_scramble_.py:28:sobol_scramble_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1947,7 +1947,7 @@ ops/igammac.py:939:_log_gamma_lanczos,generic,helper,device,helper,separate,none
 ops/igammac.py:970:_igammac_backward_kernel,generic,entry,backward,derivative,comparator,none,,igammac,
 ops/igammac_.py:30:lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/igammac_.py:36:igammac_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/im2col.py:54:im2col_kernel,generic,entry,forward,single,validated,observed,ops/col2im.py:43:col2im_kernel,im2col,
+ops/im2col.py:54:im2col_kernel,generic,entry,forward,single,validated,observed,ops/col2im.py:43:col2im_kernel,dilated2d_1x1|dilated2d_double|dilated2d_taps|im2col,
 ops/index_add.py:457:_index_add_dense,generic,entry,forward,single,validated,observed,ops/index_select.py:58:_select_dense,index_add_bfloat|index_add_dense,
 ops/index_add.py:549:_index_add_cast_kernel,generic,entry,forward,multiple,validated,observed,ops/index_select.py:58:_select_dense,index_add_bfloat,
 ops/index_add.py:570:_index_add_inplace_unique_indices,generic,entry,forward,auxiliary,separate,none,,,Recompute flags for unique updates. Include both BF16 cast directions for the atomic path.
@@ -3180,17 +3180,17 @@ ops/slice_scatter.py:256:assign_kernel,generic,entry,forward,multiple,validated,
 ops/slogdet.py:37:_slogdet_register_kernel,generic,entry,forward,factorization,separate,host,@ops/slogdet.py:425:backward,,Implicit derivative through a solver or factorization
 ops/slogdet.py:104:_slogdet_blocked_kernel,generic,entry,forward,factorization,separate,host,@ops/slogdet.py:425:backward,,Implicit derivative through a solver or factorization
 ops/slogdet.py:201:_slogdet_complex_kernel,generic,entry,forward,complex,separate,host,@ops/slogdet.py:425:backward,,Complex or conjugate gradient contract
-ops/slow_conv_dilated2d.py:97:_scd2d_fwd_kernel,generic,entry,forward,multiple,candidate,host,@ops/slow_conv_dilated2d_backward.py:23:slow_conv_dilated2d_backward,,The derivative uses im2col and transposed convolution.
-ops/slow_conv_dilated2d.py:247:_scd2d_fwd_pd0_kernel,generic,entry,forward,multiple,candidate,host,@ops/slow_conv_dilated2d_backward.py:23:slow_conv_dilated2d_backward,,The derivative uses im2col and transposed convolution.
-ops/slow_conv_dilated2d.py:330:_scd2d_fwd_f64_kernel,generic,entry,forward,multiple,candidate,host,@ops/slow_conv_dilated2d_backward.py:23:slow_conv_dilated2d_backward,,The derivative uses im2col and transposed convolution.
-ops/slow_conv_dilated3d.py:78:_conv3d_mixed,generic,entry,forward,multiple,candidate,unique,ops/slow_conv_dilated3d_backward.py:27:_slow_conv_dilated3d_backward_weight_kernel,,Account for the complete launch chain
-ops/slow_conv_dilated3d_backward.py:27:_slow_conv_dilated3d_backward_weight_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/slow_conv_dilated2d.py:97:_scd2d_fwd_kernel,generic,entry,forward,multiple,validated,observed,ops/im2col.py:54:im2col_kernel|ops/slow_conv_transpose2d.py:149:_sct2d_fma,dilated2d_taps,
+ops/slow_conv_dilated2d.py:247:_scd2d_fwd_pd0_kernel,generic,entry,forward,multiple,validated,observed,ops/im2col.py:54:im2col_kernel|ops/slow_conv_transpose2d.py:149:_sct2d_fma,dilated2d_1x1,
+ops/slow_conv_dilated2d.py:330:_scd2d_fwd_f64_kernel,generic,entry,forward,multiple,validated,observed,ops/im2col.py:54:im2col_kernel|ops/slow_conv_transpose2d.py:149:_sct2d_fma,dilated2d_double,
+ops/slow_conv_dilated3d.py:78:_conv3d_mixed,generic,entry,forward,multiple,validated,observed,ops/slow_conv_dilated3d_backward.py:27:_slow_conv_dilated3d_backward_weight_kernel|ops/slow_conv_transpose3d.py:78:_sct3d_fwd_kernel,dilated3d,
+ops/slow_conv_dilated3d_backward.py:27:_slow_conv_dilated3d_backward_weight_kernel,generic,entry,backward,derivative,comparator,none,,dilated3d,
 ops/slow_conv_transpose2d.py:49:_sct2d_dot,generic,entry,forward,multiple,candidate,family,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,,Account for the complete launch chain
-ops/slow_conv_transpose2d.py:149:_sct2d_fma,generic,entry,forward,multiple,candidate,family,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,,Account for the complete launch chain
+ops/slow_conv_transpose2d.py:149:_sct2d_fma,generic,entry,forward,multiple,candidate,family,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,dilated2d_1x1|dilated2d_double|dilated2d_taps,Account for the complete launch chain
 ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/slow_conv_transpose3d.py:78:_sct3d_fwd_kernel,generic,entry,forward,host,separate,host,@ops/slow_conv_transpose3d_backward.py:22:slow_conv_transpose3d_backward,,Check for an equivalent handwritten Triton comparator
+ops/slow_conv_transpose3d.py:78:_sct3d_fwd_kernel,generic,entry,forward,host,comparator,host,@ops/slow_conv_transpose3d_backward.py:22:slow_conv_transpose3d_backward,dilated3d,
 ops/smm.py:47:smm_mark_row_starts_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/smm.py:70:smm_compact_rows_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/smm.py:116:smm_coo_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

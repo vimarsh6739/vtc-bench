@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 590 FP32, 12 FP16, 2 BF16 and 22 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 457 one-to-one backward comparisons
-are the primary group. 167 comparisons include more than one backward
+The current checkpoint contains 601 FP32, 12 FP16, 2 BF16 and 31 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 466 one-to-one backward comparisons
+are the primary group. 178 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 552 distinct differentiated
-definitions. These include 550 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 559 distinct differentiated
+definitions. These include 557 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 552 | Actual differentiated source exercised against FP64 |
-| comparator | 358 | Handwritten side of a validated comparison |
+| validated | 559 | Actual differentiated source exercised against FP64 |
+| comparator | 373 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 32 | Review queue of potential additional pairs |
-| separate | 22,296 | Other roles or blockers documented per definition |
+| candidate | 25 | Review queue of potential additional pairs |
+| separate | 22,281 | Other roles or blockers documented per definition |
 
-The provisional worklist of 611 includes 552 validated definitions and
+The provisional worklist of 611 includes 559 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-32 leads, 0 look like direct pairs, 32 need launch accounting, 0
+25 leads, 0 look like direct pairs, 25 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2843,4 +2843,59 @@ python run-benchmark.py flaggems --op special_logit special_log_softmax_small sp
 python benchmarks/flaggems/distance_probe.py ref
 python benchmarks/flaggems/distance_probe.py vtc
 for part in row tile carry scan log1p; do python benchmarks/flaggems/scan_probes.py "$part"; done
+```
+
+## Slow and dilated convolutions
+
+* Three NCHW forward definitions select the 1×1 dot, general implicit
+  dot and FP64 scalar paths. Retain the original channel loop. Pass the
+  inverse permutation of a dense filter as a view to the strided reverse
+  and return the weight-layout shadow. Inactive bias no longer aliases
+  the input in the reverse launch. Both arguments are available in
+  autograd. The separate ATen output-mask schema lacks a bias value,
+  so use a zero point for that affine argument. Validate overwrites and
+  out buffers as well as repeated pullbacks on noncontiguous inputs.
+* The 16 profiles separate raw one-argument activities, split weight
+  reductions and joint results. The frozen FP32 bias-only program takes
+  both two-stage reduction branches (lines 1156 and 1362 of
+  `_slow_conv2d_backward.py`). Count the entire four-launch sequence.
+  The FP64 standalone mask and autograd programs have different kernels,
+  so each has its own comparison. All 130 tests passed.
+* The joint dot initially reported that the tape exceeds the scratch
+  offset range, or has no provable constant upper bound. The standalone
+  example uses an unused argument aliasing the left matrix. Its input-only
+  reverse works and the joint reverse fails. Making the loop static or
+  removing the alias both work. Keep the latter fix. The second example
+  gathers channels and filter taps. Its dynamic joint reverse still fails
+  with disjoint arguments. Specialize the flattened contraction width in
+  the dilated 2D kernel and the filter and channel sizes in 3D. Future
+  work could improve read-only alias analysis and replay of indexed loads.
+* Dilated 2D has three forward definitions. Its handwritten backward
+  combines transposed convolution, im2col and native batched matmul.
+  Use full backward timing with a single batch. On two batches the
+  frozen reshape tries to fit 48 results into a 24-element filter.
+  The fork accumulates both batches correctly. The two files passed
+  236 forward and 39 backward tests.
+* For 3D the frozen filter gradient permutes the three axes. With unit
+  stride and padding and dilation (1,2,3), the largest filter error is
+  69.15 vs the requested FP64 geometry but only 6.1e-6 vs (3,1,2).
+  The generated pullback agrees with the requested geometry to 1.3e-5
+  absolute on this diagnostic. The paired runner uses equal parameters
+  along all three axes. The standalone diagnostic retains the asymmetric
+  case. At 64 channels and filter size 3³ the original FP64 forward also
+  exceeded the device's shared memory limit (122,880 vs 101,376 bytes),
+  with and without bias. Both failed tests reproduced in the frozen tree.
+  Use one load stage for wide FP64 tiles in the fork. All 86 tests passed.
+* Both shapes passed on both sides for all 20 profiles. Timing of
+  multi-launch paths covers the whole operation including zeroing,
+  layout conversion and native device work.
+
+```sh
+python run-benchmark.py flaggems --op slow_conv_1x1_{input,weight,bias,joint} slow_conv_dot_{input,weight,bias,joint} slow_conv_fma_{input,weight,bias,joint}_double slow_conv_fma_mask_{input,weight,bias,joint}_double dilated2d_1x1 dilated2d_taps dilated2d_double dilated3d --check-only
+python run-benchmark.py flaggems --op slow_conv_1x1_input slow_conv_dot_joint slow_conv_fma_weight_double slow_conv_fma_mask_bias_double dilated2d_taps dilated3d --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_slow_conv2d_{forward,backward}.py tests/test_slow_conv_dilated{2,3}d{,_backward}.py)
+(cd flaggems-ref && PYTHONPATH=src python -m pytest -q tests/test_slow_conv_dilated3d.py -k shape5)
+for mode in input joint static disjoint gather gather_static; do python benchmarks/flaggems/conv_probe.py "$mode"; done
+python benchmarks/flaggems/convolution_issues.py ref
+python benchmarks/flaggems/convolution_issues.py vtc
 ```
