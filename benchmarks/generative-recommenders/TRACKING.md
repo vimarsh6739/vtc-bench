@@ -37,6 +37,16 @@ separate LayerNorm, addmm and attention launches have their own entries.
 The fused backward kernels that also reconstruct a forward activation
 are identified under [gating and dropout](#fused-normalization-gating-and-dropout).
 
+## Validation progress
+
+The published runner has 34 definitions at this pin. The two attention
+definitions below are tested in the integration checkout while the
+upstream property tests run. Commands involving the attention port on the
+reference already work. VTC attention commands need the upcoming pin.
+All 121 paired FP32 configurations locally passed three replays of each
+backward and each step per arm. These checks include no timings. To
+repeat them after pinning, use §--op all --config all --check-replays§.
+
 ## Compiler follow-up
 
 The links below lead to exact commands and the local changes used
@@ -71,8 +81,8 @@ when interpreting correctness failures.
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs, 4 packed TMA calls and 6 fork tests passed, property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs and partial-wave test passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs, 16 fixed upstream calls and 121 STU examples passed locally. Broader tests running before pin. | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs and partial wave passed locally. Awaiting 22. | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
@@ -646,6 +656,24 @@ These include two backward calls with a seed sharing Q/K/V storage,
 an empty batch, strided inputs, packed gradient destinations, TMA cache updates,
 and the wide key tile.
 
+**Training after cache inference.** At seed 42 the upstream STU file
+failed in `test_triton` only when run after `test_cached_forward`.
+The cache test leaves TF32 enabled. With the same inputs and TF32 off,
+both checkouts passed a fixed STU forward and input-gradient comparison.
+With TF32 on, in both checkouts 1,973 of 2,000 outputs failed the FP32
+comparison before backward. The maximum absolute difference was
+0.00198245. The reference uses the [Triton 3.9 ports](compat/).
+The fork restores both cuDNN and matmul precision flags in test cleanup.
+The flags inside the cache test and the original tolerances are unchanged.
+All three tests passed together with 20 cached, one target-invariance
+and 100 training examples. To reproduce in the FBGEMM environment run
+the two commands below. Both exit nonzero after testing both settings.
+
+```sh
+python benchmarks/generative-recommenders/repros/stu_precision.py ref
+python benchmarks/generative-recommenders/repros/stu_precision.py vtc
+```
+
 **Control flow and temporary memory.** On the real primal an unbounded
 ragged loop failed with `'memref.alloc' op Triton tape exceeds the scratch
 offset range`. Bounding the loop and guarding its body compiled but kept
@@ -672,9 +700,10 @@ half the number of tiles rounded up. The fork specializes the number
 of waves for reverse, retains the original descending traversal and
 guards inactive programs in the last wave. The regression covers
 350 tiles on 170 programs with a 10-program final wave in both
-directions. Reducing storage across this outer loop remains an optimization opportunity. Its reference is the original
-nonpersistent attention backward. This case measures the same derivative
-but does not represent a current upstream training dispatch.
+directions. Reducing storage across this outer loop remains an
+optimization opportunity. Its reference is the original nonpersistent
+attention backward. This experiment measures the same derivative on a
+grid outside current upstream training dispatch.
 
 ### Fused normalization, gating and dropout
 
@@ -781,9 +810,8 @@ python -m pytest -q --hypothesis-seed=42 "$tests/hstu_compute_test.py::HSTUCompu
 ```
 
 **37** differentiates the checked-in Helion-generated Triton source.
-The one-warp forward retains `libdevice.rsqrt` and the original fast
-division for the passive
-dropout scale and retains both Philox counter conventions. The fork
+The one-warp forward retains `libdevice.rsqrt`, fast division for the
+passive dropout scale and both Philox counter conventions. The fork
 checks the public autograd wrapper and low-level API with padded seeds.
 All five paired cases, including reconstruction of Y, passed. There is
 no direct upstream unit test for this definition.

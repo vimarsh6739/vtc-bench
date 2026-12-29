@@ -12,6 +12,10 @@ HERE = Path(__file__).resolve().parent
 PACKAGE = "generative_recommenders"
 # Verify the source and the complete result. A revision change requires review.
 PORTS = {
+    "triton_hstu_attention": (
+        "05070d908aba24b7f8189e367fdfffc5f3edf72b445c2fbc75062d2a614273d6",
+        "abb65becabc6bc1f7ba68f98fdc556841239f1684b24f529d395260a1d87605f",
+    ),
     "triton_addmm": (
         "b32ec27e224b8f5b7acbb5748789318516d360375f3956f30d082e9f5f340629",
         "fda45db32ee2f74e2b524ad7d4dd82e8a41c25f71c5094821d22c600b4b65693",
