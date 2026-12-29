@@ -219,7 +219,14 @@ def save(path, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--op", choices=[*OPS, "all"], action="append")
+    parser.add_argument(
+        "--op",
+        choices=[*OPS, "all"],
+        action="extend",
+        nargs="+",
+        metavar="NAME",
+        help="One or more operators, or all. Repeatable. Use --list for names.",
+    )
     parser.add_argument("--config", choices=("tail", "dense"), default="tail")
     parser.add_argument(
         "--dtype",
@@ -236,7 +243,10 @@ def main():
     )
     args = parser.parse_args()
     if args.list:
-        print(*OPS, sep="\n")
+        print(
+            *(OPS if not args.op or "all" in args.op else dict.fromkeys(args.op)),
+            sep="\n",
+        )
         return
     if args.replays < 5:
         parser.error("Use at least five replays")

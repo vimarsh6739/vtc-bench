@@ -289,13 +289,14 @@ def evaluate(case, dtype, generated, seed, repeats):
         )
     grads, launches = observe(step)
     replay = case.replay_launches if generated else 0
-    if replay:
-        verify_launches(launches[:replay], replay, False)
     preprocess, active_launches = separate_preprocess(
-        launches[replay:], case.preprocess if generated else ()
+        launches, case.preprocess if generated else ()
     )
+    recomputation = active_launches[:replay]
+    if replay:
+        verify_launches(recomputation, replay, False)
     reverse, postprocess = separate_postprocess(
-        active_launches, case.postprocess if generated else ()
+        active_launches[replay:], case.postprocess if generated else ()
     )
     verify_launches(
         reverse,
@@ -311,7 +312,7 @@ def evaluate(case, dtype, generated, seed, repeats):
         active=case.active,
         kernel_scope=case.kernel_scope,
         forward=primals,
-        recomputation=launches[:replay],
+        recomputation=recomputation,
         derivative=reverse,
         preprocess=preprocess,
         postprocess=postprocess,

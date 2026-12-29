@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 443 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 345 one-to-one backward comparisons
-are the primary group. 109 comparisons include more than one backward
+The current checkpoint contains 453 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 354 one-to-one backward comparisons
+are the primary group. 110 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 431 distinct differentiated
-definitions. These include 430 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 440 distinct differentiated
+definitions. These include 439 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 431 | Actual differentiated source exercised against FP64 |
-| comparator | 282 | Handwritten side of a validated comparison |
+| validated | 440 | Actual differentiated source exercised against FP64 |
+| comparator | 289 | Handwritten side of a validated comparison |
 | blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 113 | Review queue of potential additional pairs |
-| separate | 22,423 | Other roles or blockers documented per definition |
+| candidate | 105 | Review queue of potential additional pairs |
+| separate | 22,415 | Other roles or blockers documented per definition |
 
-The provisional worklist of 559 includes 431 validated definitions and
+The provisional worklist of 560 includes 440 validated definitions and
 15 [reproduced blockers](blockers.csv). Of the
-113 leads, 32 look like direct pairs, 58 need launch accounting, 23
+105 leads, 32 look like direct pairs, 58 need launch accounting, 15
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1821,4 +1821,53 @@ tuples on this Triton build, handled by the runner's host adapter.
 
 ```bash
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{amin,amax,aminmax}.py -k single_kernel)
+```
+
+### Selected pooling values and standalone bitonic sort
+
+The ten comparisons here passed FP32 tail and dense and FP16 and BF16
+tail on both arms. The ordinary pooling files passed 78 tests with 11
+skips, adaptive 2D passed 31, fractional pooling passed 32 with six skips,
+and the selected adaptive 3D tests passed 65 with one skip. The full
+sort backward file passed 88, including the native-compute guard.
+
+* Both ordinary max pools, both fractional pools and adaptive 2D read
+  each winning input using the position already returned by the primal.
+  The reverse specialization accepts those positions. It needs neither
+  window sampling nor an extra tape. The forward tuners remain in place.
+  Standalone backward has no forward configuration object and uses a
+  16 × 16 tile. Narrow inputs and cotangents are packed as FP32 for
+  overlapping contributions, with a final conversion to the caller dtype.
+  This also avoids the native FP16 accumulation order in fractional 3D.
+  These copies are part of the low-precision backward scope.
+* Fractional 2D takes H,W samples. PyTorch takes W,H for that operator.
+  On a frozen 9 × 9 increasing input, kernel 3, output 5 × 5 and samples
+  (0.125, 0.5), passing identical samples to native PyTorch mismatches
+  16 of 25 positions. Reordering only the PyTorch arguments fixes all
+  16. The two FlagGems arms see identical samples. The 3D order already
+  agrees. Each benchmark interval ratio is exactly 3/2 with samples in
+  multiples of 1/8.
+* Adaptive 3D uses the direct scan, the cooperative global scan, or a
+  separate depth reduction. Identity only emits indices. The fourth
+  case exercises depth followed by spatial pooling. It verifies the
+  additional passive position merge and replays the depth partials.
+  The test makes the winning depth unambiguous to avoid comparing
+  different tie orders between a flat traversal and the two-pass primal.
+* The frozen public sort uses radix passes. The single-kernel case
+  explicitly invokes the existing bitonic `sort_kernel`. Values come
+  from the winning permutation in both the indexed specialization and
+  full bitonic route. The public radix autograd binding uses this same
+  value selection with its saved permutation, so inputs can still be
+  mutated after forward. No radix performance result is inferred.
+  Unaligned seeds would trigger a native clone in the VTC binding.
+  Pack them with the existing Triton copy kernel to satisfy the library
+  execution contract. Regular aligned seeds need no copy.
+
+```bash
+python benchmarks/flaggems/pooling_probe.py
+python run-benchmark.py flaggems --op max_pool2d max_pool3d adaptive_max_pool2d --check-only
+python run-benchmark.py flaggems --op fractional_max_pool2d fractional_max_pool3d --check-only
+python run-benchmark.py flaggems --op adaptive_max_pool3d_depth adaptive_max_pool3d_depth_spatial --check-only
+python run-benchmark.py flaggems --op max_dim_rows sort_bitonic --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sort_backward.py)
 ```

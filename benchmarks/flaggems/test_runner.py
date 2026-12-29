@@ -301,3 +301,24 @@ def test_discrete_outputs_require_exact_values_and_dtype():
     for wrong in (want + torch.tensor([1, 0]), want.double(), want.unsqueeze(0)):
         with pytest.raises(AssertionError, match="discrete output"):
             check({"y1": wrong}, target, torch.float16)
+
+
+def test_grouped_and_repeated_operator_flags():
+    names = subprocess.check_output(
+        [
+            sys.executable,
+            "-S",
+            "run-benchmark.py",
+            "flaggems",
+            "--op",
+            "min",
+            "max",
+            "--op",
+            "max",
+            "sort_bitonic",
+            "--list",
+        ],
+        cwd=HERE.parents[1],
+        text=True,
+    ).splitlines()
+    assert names == ["min", "max", "sort_bitonic"]

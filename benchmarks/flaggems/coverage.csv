@@ -859,14 +859,14 @@ ops/adaptive_avg_pool3d_backward.py:224:_plane_kernel,generic,entry,backward,der
 ops/adaptive_avg_pool3d_backward.py:276:_rows_body,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:333:_exact_rows_auto_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,generic,entry,backward,derivative,comparator,none,,adaptive_avg_pool3d_tile|adaptive_avg_pool3d_vec,
-ops/adaptive_max_pool2d.py:35:adaptive_max_pool2d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/adaptive_max_pool2d_backward.py:35:adaptive_max_pool2d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/adaptive_max_pool2d_backward.py:35:adaptive_max_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/adaptive_max_pool3d.py:41:_kernel_direct,generic,entry,forward,selection,candidate,unique,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/adaptive_max_pool3d.py:162:_kernel_cooperative,generic,entry,forward,selection,candidate,unique,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/adaptive_max_pool3d.py:305:_d_reduce_kernel,generic,entry,forward,stage,separate,unique,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/adaptive_max_pool2d.py:35:adaptive_max_pool2d_forward_kernel,generic,entry,forward,selection,validated,observed,ops/adaptive_max_pool2d_backward.py:35:adaptive_max_pool2d_backward_kernel,adaptive_max_pool2d,
+ops/adaptive_max_pool2d_backward.py:35:adaptive_max_pool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,adaptive_max_pool2d,
+ops/adaptive_max_pool3d.py:41:_kernel_direct,generic,entry,forward,selection,validated,observed,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,adaptive_max_pool3d_depth_spatial|adaptive_max_pool3d_direct,
+ops/adaptive_max_pool3d.py:162:_kernel_cooperative,generic,entry,forward,selection,validated,observed,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,adaptive_max_pool3d_cooperative,
+ops/adaptive_max_pool3d.py:305:_d_reduce_kernel,generic,entry,forward,stage,validated,observed,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,adaptive_max_pool3d_depth|adaptive_max_pool3d_depth_spatial,
 ops/adaptive_max_pool3d.py:352:_merge_outd1_indices_kernel,generic,entry,forward,stage,separate,unique,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/adaptive_max_pool3d.py:389:_fill_identity_indices_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,adaptive_max_pool3d_cooperative|adaptive_max_pool3d_depth|adaptive_max_pool3d_depth_spatial|adaptive_max_pool3d_direct,
 ops/add.py:35:add_func,generic,pointwise,forward,single,validated,observed,ops/add.py:67:_add_backward_kernel,add,
 ops/add.py:43:add_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
 ops/add.py:51:add_func_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
@@ -1724,10 +1724,10 @@ ops/foreach_norm_backward.py:322:_inf_tie_count_kernel,generic,entry,backward,de
 ops/foreach_norm_backward.py:365:_f64_norm_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/fp8_matmul.py:59:_fp8_matmul_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/frac_.py:30:frac_func,generic,pointwise,forward,inplace,separate,host,@ops/frac_.py:43:backward,,In-place or aliasing semantics need review
-ops/fractional_max_pool2d.py:20:fractional_max_pool2d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/fractional_max_pool2d.py:138:fractional_max_pool2d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/fractional_max_pool2d.py:138:fractional_max_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/fractional_max_pool3d.py:45:fractional_max_pool3d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/fractional_max_pool3d_backward.py:52:fractional_max_pool3d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/fractional_max_pool3d_backward.py:52:fractional_max_pool3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/fractional_max_pool2d.py:20:fractional_max_pool2d_forward_kernel,generic,entry,forward,selection,validated,observed,ops/fractional_max_pool2d.py:138:fractional_max_pool2d_backward_kernel,fractional_max_pool2d,
+ops/fractional_max_pool2d.py:138:fractional_max_pool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,fractional_max_pool2d,
+ops/fractional_max_pool3d.py:45:fractional_max_pool3d_forward_kernel,generic,entry,forward,selection,validated,observed,ops/fractional_max_pool3d_backward.py:52:fractional_max_pool3d_backward_kernel,fractional_max_pool3d,
+ops/fractional_max_pool3d_backward.py:52:fractional_max_pool3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,fractional_max_pool3d,
 ops/frexp.py:28:_frexp_grad,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/frexp.py:47:_frexp_func,generic,pointwise,forward,host,separate,host,@ops/frexp.py:129:backward,,The exponent output is passive. Backward uses an independent scaling operation.
 ops/frobenius_norm.py:69:frobenius_norm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2471,10 +2471,10 @@ ops/max.py:585:evenly_distribute_slab_kernel,generic,entry,backward,derivative,c
 ops/max.py:629:evenly_distribute_scale_kernel,generic,entry,backward,derivative,comparator,none,,max|max_staged,
 ops/max_pool1d.py:61:max_pool1d_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/max_pool1d_with_indices.py:56:max_pool1d_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/max_pool2d_with_indices.py:67:max_pool2d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/max_pool2d_with_indices.py:157:max_pool2d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/max_pool2d_with_indices.py:157:max_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/max_pool3d_with_indices.py:77:max_pool3d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/max_pool3d_with_indices_backward.py:82:max_pool3d_with_indices_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/max_pool3d_with_indices_backward.py:82:max_pool3d_with_indices_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/max_pool2d_with_indices.py:67:max_pool2d_forward_kernel,generic,entry,forward,selection,validated,observed,ops/max_pool2d_with_indices.py:157:max_pool2d_backward_kernel,max_pool2d,
+ops/max_pool2d_with_indices.py:157:max_pool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,max_pool2d,
+ops/max_pool3d_with_indices.py:77:max_pool3d_forward_kernel,generic,entry,forward,selection,validated,observed,ops/max_pool3d_with_indices_backward.py:82:max_pool3d_with_indices_backward_kernel,max_pool3d,
+ops/max_pool3d_with_indices_backward.py:82:max_pool3d_with_indices_backward_kernel,generic,entry,backward,derivative,comparator,none,,max_pool3d,
 ops/max_unpool2d.py:34:max_unpool2d_kernel,generic,entry,forward,single,validated,observed,ops/max_unpool2d.py:192:max_unpool2d_backward_kernel,max_unpool2d,
 ops/max_unpool2d.py:192:max_unpool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,max_unpool2d,
 ops/max_unpool3d.py:24:max_unpool3d_kernel,generic,entry,forward,single,validated,observed,ops/max_unpool3d.py:214:max_unpool3d_backward_staged_kernel|ops/max_unpool3d.py:252:max_unpool3d_backward_kernel,max_unpool3d|max_unpool3d_staged,
@@ -3223,7 +3223,7 @@ ops/softshrink.py:263:softshrink_kernel,generic,entry,forward,single,validated,o
 ops/softshrink_backward.py:29:softshrink_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/sort.py:38:offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sort.py:47:copy_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/sort.py:77:_sort_scatter_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/sort.py:77:_sort_scatter_kernel,generic,entry,backward,derivative,comparator,none,,sort_bitonic,
 ops/sort.py:264:uint_to_uint,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sort.py:270:int_to_uint,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sort.py:288:floating_to_uint,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3233,7 +3233,7 @@ ops/sort.py:371:sweep,generic,entry,forward,stage,separate,unique,ops/sort.py:77
 ops/sort.py:481:compute_tile_hist,generic,entry,forward,stage,separate,unique,ops/sort.py:77:_sort_scatter_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/sort.py:518:exclusive_scan_tile_hist,generic,entry,forward,stage,separate,unique,ops/sort.py:77:_sort_scatter_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/sort.py:544:scatter_with_tile_prefix,generic,entry,forward,stage,separate,unique,ops/sort.py:77:_sort_scatter_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/sort.py:737:sort_kernel,generic,entry,forward,selection,candidate,unique,ops/sort.py:77:_sort_scatter_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/sort.py:737:sort_kernel,generic,entry,forward,selection,validated,observed,ops/sort.py:77:_sort_scatter_kernel,sort_bitonic,
 ops/sparse_broadcast_to.py:57:_sb_fused_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/sparse_broadcast_to.py:186:_sb_idx_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/sparse_broadcast_to.py:220:_sb_val_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

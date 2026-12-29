@@ -28,7 +28,7 @@ Installing FlagGems would introduce a second copy of the operators.
 
 ### Workloads and checks
 
-* Repeat `--op` to choose a subset. The default is `swiglu`. Use
+* Supply multiple names after `--op` or repeat the flag to choose a subset. The default is `swiglu`. Use
   `--config tail` (default, based on 67 × 73) or `--config dense`
   (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
   The default is FP32. The native Hadamard kernels, scaled_softmax,

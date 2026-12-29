@@ -6,6 +6,7 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "sort_bitonic",
     "index_add",
     "index_add_dense",
     "index_add_unique",
@@ -37,6 +38,30 @@ def make(op, config, rand, generated):
     import torch
 
     tail = config == "tail"
+    if op == "sort_bitonic":
+        import triton
+        from flag_gems.ops.sort import sort_kernel, sort_backward
+
+        rows, n = (31, 73) if tail else (1024, 256)
+        descending = not tail
+        x = rand(rows, n)
+        x = x.argsort(dim=-1).to(x.dtype)
+
+        def forward(a):
+            y = torch.empty_like(a)
+            idx = torch.empty_like(a, dtype=torch.int64)
+            sort_kernel[(rows,)](
+                a, y, idx, n, triton.next_power_of_2(n), descending, True
+            )
+            return y, idx
+
+        return Case(
+            {"x": x},
+            ("x",),
+            forward,
+            lambda a: torch.sort(a, dim=-1, descending=descending, stable=True),
+            lambda xs, ys, dy: sort_backward(dy[0], ys[1], -1),
+        )
     if op.startswith(("slice_", "select_")):
         select = op.startswith("select_")
         name = "select_scatter" if select else "slice_scatter"

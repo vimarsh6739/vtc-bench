@@ -186,6 +186,10 @@ def verify_dispatch(entry, row):
         ordered = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
         if derivatives != ordered:
             raise RuntimeError(f"Wrong vector derivative order {derivatives}")
+    if row["op"] == "adaptive_max_pool3d_depth_spatial":
+        if forward != primals + ["_merge_outd1_indices_kernel"]:
+            raise RuntimeError(f"Wrong adaptive pooling index merge {forward}")
+        forward = forward[:-1]
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")
