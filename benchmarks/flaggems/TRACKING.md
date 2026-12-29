@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 771 FP32, 27 FP16, 2 BF16 and 53 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 585 one-to-one backward comparisons
+The current checkpoint contains 781 FP32, 27 FP16, 2 BF16 and 55 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 594 one-to-one backward comparisons
 are the primary group. 262 comparisons include more than one backward
-launch on at least one side. 4 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 662 distinct differentiated
-definitions. These include 660 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
+Counting shared primals once, the cases exercise 672 distinct differentiated
+definitions. These include 670 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,227 definitions
-in 418 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,235 definitions
+in 426 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 662 | Actual differentiated source exercised against FP64 |
-| comparator | 434 | Handwritten side of a validated comparison |
+| validated | 672 | Actual differentiated source exercised against FP64 |
+| comparator | 435 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,142 | Other roles or blockers documented per definition |
+| separate | 22,131 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 689 includes 662 validated definitions,
+The reviewed comparison set of 699 includes 672 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3822,4 +3822,45 @@ CUDA real data, outside the upstream CPU or unsupported-layout branches.
 python run-benchmark.py flaggems --op experimental_gelu_inplace experimental_gelu_tanh_inplace experimental_erfinv_inplace --check-only
 python run-benchmark.py flaggems --op experimental_exp_inplace experimental_cos_inplace --replays 7
 (cd flaggems-vtc && PYTHONPATH=src TORCHINDUCTOR_COMPILE_THREADS=1 TORCHINDUCTOR_CACHE_DIR="$(mktemp -d)" python -m pytest -q --quick tests/test_vtc_experimental_inplace.py tests/test_{silu,silu_backward}.py)
+```
+
+## Flat experimental outputs and integer boundaries
+
+* The experimental arctanh log difference is differentiable despite
+  the unsupported external instruction in the generic entry. Use
+  combined reverse of the out-of-place SiLU, softplus, threshold,
+  arctanh and inverse-erf vectors, with beta, threshold and value
+  passive. Inverse erf keeps the unused high polynomial's root off
+  its singularity at zero. Sigmoid reuses its real saved output.
+* Both generic `frac_func` and `trunc_func` originally failed with
+  `no reverse derivative for external function __nv_truncf`.
+  [Isolated reproducer](trunc_probe.py) uses the same expression in
+  32 lanes. In both primals express truncation with floor for
+  nonnegative values and ceil otherwise, matching the experimental
+  vector implementations and preserving the FP32 computation type.
+  A reverse rule for libdevice truncation would remove the need for
+  this caller-side change.
+* The generic handwritten fractional-part callback returns its seed,
+  including at integer inputs. Use that callback with both primals.
+  Report a joint value and VJP time and verify the generated variant
+  emits a single combined-reverse launch. The ordinary fork autograd
+  path also uses VTC and tests higher-order propagation through the
+  seed. The truncation comparator instead explicitly fills a fresh
+  buffer with zeros. The generated VJP has a zero-initialized input
+  shadow. Both generic rules are point-independent by ATen convention,
+  so their original backward APIs still need no saved input. Check the
+  generated kernel name as well as zero values in the upstream
+  truncation profiler regression.
+* All ten definitions passed both FP32 profiles and FP16 and BF16 tails.
+  Experimental frac and trunc also passed both FP64 profiles. The 26
+  vector regressions passed. Frozen frac, trunc, arctanh, atanh backward,
+  softplus and threshold selections gave 410 passes and 19 skips. On the
+  fork the four generic frac/trunc suites gave 89 passes and 16 skips.
+
+```bash
+python benchmarks/flaggems/trunc_probe.py external
+python benchmarks/flaggems/trunc_probe.py native
+python run-benchmark.py flaggems --op experimental_arctanh experimental_erfinv experimental_silu experimental_threshold experimental_softplus --check-only
+python run-benchmark.py flaggems --op experimental_frac_double experimental_trunc_double --config dense --check-only
+python run-benchmark.py flaggems --op frac experimental_frac experimental_trunc trunc experimental_sigmoid experimental_cos_inplace --replays 5
 ```
