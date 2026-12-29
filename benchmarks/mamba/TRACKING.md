@@ -1,0 +1,97 @@
+# Mamba Triton coverage
+
+The reference is [state-spaces/mamba at e9594ce](https://github.com/state-spaces/mamba/tree/e9594ce1c732d97440f0332fdc43170a2294dbfa).
+The [implementation branch](https://github.com/vimarsh6739/mamba/tree/vtc)
+starts at that commit. The inventory counts definitions in the entire tree,
+including unused code and both branches of version tests. Files in the
+tables are relative to `mamba_ssm/ops/triton/`.
+
+There are **50 launchable definitions**. Twelve training primals have
+handwritten derivative work, 33 kernels perform backward work, and five
+other primals have no standalone derivative to replace. Eight more JIT
+definitions are device helpers. There are no handwritten Triton JVPs.
+Tiles, dtypes, optional inputs, fused recomputation and alternate call
+sites do not add definitions. Mamba-1's CUDA selective scan, CuTe step
+and TileLang MIMO are separate languages. The Triton stages they use
+are included below.
+
+## Training primals
+
+| ID | Source | Triton definition | Status | Scope and original derivative |
+| --- | --- | --- | --- | --- |
+| swiglu | k_activations.py | `_swiglu_fwd_kernel` | Pending | Split XY, optional recomputation and preallocated destinations |
+| gated-norm | layernorm_gated.py | `_layer_norm_fwd_1pass_kernel` | Pending | Grouped LN or RMS, gate either side, weight and bias reductions |
+| layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | Pending | Residual, dropout, parallel branch, affine reduction and optional recomputation |
+| bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | Pending | One invocation per active factor with optional accumulated residual |
+| state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | Pending | Recurrent scan, two outputs, block reduction and optional state conversion |
+| chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | Pending | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | Pending | Separate x and B kernels and an alternative stable decay reduction |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | Pending | Multiple kernels for one scan. CB is a separate BMM primal |
+| angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | Pending | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
+| segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | Pending | Three log outputs. Two backward launches include exponentiation from the consumer |
+| segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | Pending | Distinct packed-sequence indexing and two backward launches |
+| siso | mamba3/mamba3_siso_fwd.py | `mamba3_siso_fwd_kernel` | Pending | Recurrent SISO with rotary PTX, state I/O, grouped Q/K and several specialized reverse passes |
+
+## Handwritten reverse definitions
+
+The ID refers to the training primal above. Shared work and alternatives
+are counted once. These are mappings, not additional training targets.
+
+| ID | Source | Triton definition | Work |
+| --- | --- | --- | --- |
+| swiglu | k_activations.py | `_swiglu_bwd_kernel` | XY, optionally also output |
+| gated-norm | layernorm_gated.py | `_layer_norm_bwd_kernel` | Activation, affine partials, gate and optional output |
+| layer-norm | layer_norm.py | `_layer_norm_bwd_kernel` | Activation, affine partials, residual and dropout |
+| bmm | ssd_bmm.py | `_bmm_chunk_bwd_kernel` | One side of product |
+| state-passing | ssd_state_passing.py | `_state_passing_bwd_kernel` | Reverse recurrence and decay partials |
+| chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_bwd_kernel` | Step, rate, bias after external prefix pullback |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_dx_kernel` | x, dt and decay |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_db_kernel` | B and optional decay |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_ddAcs_stable_kernel` | Stable decay alternative |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dz_kernel` | Gate, D, ungated seed, optional recomputation |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dstates_kernel` | Previous states |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dc_kernel` | C and optional decay |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dx_kernel` | x and dt |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dcb_kernel` | CB and optional decay |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_unstable_kernel` | Decay and skip via output identity |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_stable_kernel_old` | Earlier stable alternative |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_stable_kernel` | Stable within-chunk decay |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_prev_kernel` | Previous-state decay alternative |
+| chunk-scan + chunk-state | ssd_combined.py | `_chunk_scan_chunk_state_bwd_dx_kernel` | Shared x, dt and D for fused SSD |
+| angle-dt | mamba3/angle_dt.py | `angle_dt_bwd_kernel` | Angle, time and initial state |
+| segsum | mamba3/mamba3_mimo_utils.py | `bwd_dadt_cumsum_fused_kernel` | Prefix and suffix |
+| segsum | mamba3/mamba3_mimo_utils.py | `bwd_segsum_dadt_kernel` | Segment matrix |
+| segsum-varlen | mamba3/mamba3_mimo_utils.py | `bwd_dadt_cumsum_fused_kernel_varlen` | Packed prefix and suffix |
+| segsum-varlen | mamba3/mamba3_mimo_utils.py | `bwd_segsum_dadt_kernel_varlen` | Packed segment matrix |
+| MIMO | mamba3/mamba3_mimo_utils.py | `bwd_dtrap_ddt_kernel` | Trapezoid scheduling from non-Triton MIMO computation |
+| MIMO | mamba3/mamba3_mimo_utils.py | `bwd_dtrap_ddt_kernel_varlen` | Packed equivalent, no matching Triton training primal |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dzdo` | Gate and ungated output seed |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dqkv` | Main reverse scan |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_rotary_bias_angles` | Rotary and angles |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dk_state_post` | Key state |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_ddt_dtrap_dinput_states` | Time, trapezoid and initial states |
+| siso / MIMO | mamba3/grouped_head_reduction.py | `_reduce_grouped_qk_grads_and_bias_partial_kernel` | Grouped Q/K and bias partials |
+| siso / MIMO | mamba3/grouped_head_reduction.py | `_finalize_qk_bias_kernel` | Final bias reduction |
+
+## Other launchable definitions
+
+| ID | Source | Triton definition | Why there is no paired backward |
+| --- | --- | --- | --- |
+| update | selective_state_update.py | `_selective_scan_update_kernel` | Decode mutates the state cache |
+| rotary-step | mamba3/mamba3_mimo_rotary_step.py | `rotary_qk_inference_kernel` | Inference rotary step |
+| siso-step | mamba3/mamba3_siso_step.py | `mamba3_siso_step_kernel` | Single-token decoding |
+| varlen-state | ssd_chunk_state.py | `_chunk_state_varlen_kernel` | Combined SSD explicitly rejects backward with return_varlen_states |
+| scan-wip | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel_wip` | Experimental helper has no training caller or backward |
+
+## Device helpers
+
+| ID | Source | Triton definition | Use |
+| --- | --- | --- | --- |
+| legacy | softplus.py | `softplus` | Version-guarded implementation |
+| current | softplus.py | `softplus` | Other branch of the same guard |
+| rotary | mamba3/utils.py | `cos_approx` | Inline PTX |
+| rotary | mamba3/utils.py | `sin_approx` | Inline PTX |
+| angle | mamba3/utils.py | `tanh_approx` | Inline PTX |
+| angle | mamba3/utils.py | `sech2_approx` | Backward helper |
+| gate | mamba3/utils.py | `sigmoid_approx` | Builtin sigmoid |
+| gate | mamba3/utils.py | `silu` | SiLU expression |
