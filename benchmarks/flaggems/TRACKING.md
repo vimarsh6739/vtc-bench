@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 576 FP32, 12 FP16, 2 BF16 and 20 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 447 one-to-one backward comparisons
-are the primary group. 161 comparisons include more than one backward
+The current checkpoint contains 580 FP32, 12 FP16, 2 BF16 and 22 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 449 one-to-one backward comparisons
+are the primary group. 165 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 544 distinct differentiated
-definitions. These include 542 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 545 distinct differentiated
+definitions. These include 543 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 544 | Actual differentiated source exercised against FP64 |
-| comparator | 354 | Handwritten side of a validated comparison |
+| validated | 545 | Actual differentiated source exercised against FP64 |
+| comparator | 355 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 33 | Review queue of potential additional pairs |
-| separate | 22,310 | Other roles or blockers documented per definition |
+| candidate | 32 | Review queue of potential additional pairs |
+| separate | 22,309 | Other roles or blockers documented per definition |
 
-The provisional worklist of 601 includes 544 validated definitions and
+The provisional worklist of 601 includes 545 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-33 leads, 0 look like direct pairs, 33 need launch accounting, 0
+32 leads, 0 look like direct pairs, 32 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2759,4 +2759,39 @@ python run-benchmark.py flaggems --op sparse_addmm_full sparse_addmm_vector spar
 python run-benchmark.py flaggems --op sparse_addmm_full sparse_addmm_weight_csc sparse_addmm_joint sparse_addmm_values_csc --replays 7
 python benchmarks/flaggems/precision_issues.py --op sparse_addmm_weight --dtype fp64
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sparse_addmm{,_backward}.py)
+```
+
+## Sampled addmm
+
+* For fixed CSR support, dense cotangents have distinct semantics for
+  the input and the two factors. ATen applies the structural mask to the
+  product only. The additive input receives a dense gradient even where
+  it has no stored value. Express this as a dense-output specialization
+  of the original primal, separating the additive point and the
+  write-only output. The original in-place sparse forward is unchanged.
+  Use a zero additive point since the expression is affine in this argument.
+  Reconstruct the index map from the CSR structure inside the pullback.
+  An incoming CSR gradient can have different support. Return its indices
+  and pack the generated values in that order. Reduce broadcast batches
+  with the original FlagGems sum.
+* The additive-only comparisons isolate one reverse vs one multiplication.
+  The product comparisons include the index-map launch on the generated
+  side and the original masking, scaling and batched matrix multiplies
+  on the handwritten side. The reference uses dense FP64 autograd and
+  a fixed Boolean mask, including a structurally present zero.
+* Launch constraint observed with `sampled_addmm_joint_double --config dense`.
+  A 64 × 64 × 32 FP64 reverse tile required 114,688 bytes of shared memory
+  against 101,376 available on this machine. The 32 × 32 × 32 reverse uses
+  49,152 bytes with no reported spills. The new 64-column regression guards
+  this change. Future scheduling work can inspect the live ranges of the
+  two dot pullbacks. No changes to the forward policy.
+* Upstream forward and backward files with regressions reported 2,056 and
+  33 passes respectively. FP32 and FP64, both shapes, and the bias-only
+  and joint FP32 timing paths were exercised.
+
+```sh
+python run-benchmark.py flaggems --op sampled_addmm_bias sampled_addmm_left sampled_addmm_right sampled_addmm_joint sampled_addmm_bias_double sampled_addmm_joint_double --check-only
+python run-benchmark.py flaggems --op sampled_addmm_joint_double --config dense --check-only
+python run-benchmark.py flaggems --op sampled_addmm_bias sampled_addmm_joint --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sparse_sampled_addmm{,_backward}.py)
 ```

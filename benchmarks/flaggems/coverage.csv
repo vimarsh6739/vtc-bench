@@ -1113,7 +1113,7 @@ ops/block_diag.py:98:block_diag_varlen_general_kernel,generic,entry,forward,host
 ops/bmm.py:32:_gradient_product,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/bmm.py:82:_matrix_gradients_kernel,generic,entry,backward,derivative,comparator,none,,bmm,
 ops/bmm.py:367:_bmm_zero_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/bmm.py:393:bmm_kernel,generic,entry,forward,multiple,validated,observed,ops/bmm.py:82:_matrix_gradients_kernel,bmm,
+ops/bmm.py:393:bmm_kernel,generic,entry,forward,multiple,validated,observed,ops/bmm.py:82:_matrix_gradients_kernel,bmm|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right,
 ops/bmm_w8a8.py:18:channel_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/bmm_w8a8_fp8.py:22:bmm_w8a8_fp8_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/bmm_w8a8_fp8.py:162:_bmm_w8a8_fp8_pack_b,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2581,7 +2581,7 @@ ops/mul.py:117:_widen_fp8,generic,helper,device,helper,separate,none,,,Device su
 ops/mul.py:126:_store_mul_result,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:200:_mul_contiguous_tile,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul,
-ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_scalar,
+ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_scalar|sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right,
 ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_2d,
 ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_nd,
 ops/mul.py:438:mul_generic_nd_runtime_meta_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_runtime,
@@ -3270,9 +3270,9 @@ ops/sparse_mask.py:285:_sparse_lookup_gather_kernel,generic,entry,forward,single
 ops/sparse_mask.py:344:_sparse_lookup_scatter_kernel,generic,entry,backward,derivative,comparator,none,,sparse_lookup,
 ops/sparse_resize_.py:35:_relayout_values_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/sparse_sampled_addmm.py:72:_csr_value_index_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/sparse_sampled_addmm.py:101:sparse_sampled_addmm_kernel,generic,entry,forward,multiple,candidate,family,ops/sparse_sampled_addmm.py:355:_csr_grad_dense_kernel|ops/sparse_sampled_addmm.py:377:_sample_grad_kernel,,Account for the complete launch chain
+ops/sparse_sampled_addmm.py:101:sparse_sampled_addmm_kernel,generic,entry,forward,multiple,validated,observed,ops/bmm.py:393:bmm_kernel|ops/mul.py:275:mul_scalar_kernel|ops/sparse_sampled_addmm.py:377:_sample_grad_kernel,sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right,
 ops/sparse_sampled_addmm.py:355:_csr_grad_dense_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/sparse_sampled_addmm.py:377:_sample_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/sparse_sampled_addmm.py:377:_sample_grad_kernel,generic,entry,backward,derivative,comparator,none,,sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right,
 ops/spdiags.py:33:spdiags_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_airy_ai.py:35:special_airy_ai_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_bessel_j0.py:67:_j0_rational,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

@@ -27,6 +27,8 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "sampled_addmm_joint_double",
+    "sampled_addmm_bias_double",
     "csr_amax_double",
     "csr_mean_double",
     "sparse_sum_project_double",
@@ -59,6 +61,10 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "sampled_addmm_joint",
+    "sampled_addmm_right",
+    "sampled_addmm_left",
+    "sampled_addmm_bias",
     "sparse_addmm_values_csc",
     "sparse_addmm_joint",
     "sparse_addmm_values",

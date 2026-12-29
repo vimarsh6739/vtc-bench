@@ -6,6 +6,12 @@ else:
     from contracts import Case
 
 OPS = (
+    "sampled_addmm_bias",
+    "sampled_addmm_left",
+    "sampled_addmm_right",
+    "sampled_addmm_joint",
+    "sampled_addmm_bias_double",
+    "sampled_addmm_joint_double",
     "sparse_addmm_full",
     "sparse_addmm_vector",
     "sparse_addmm_scalar",
@@ -35,6 +41,9 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
     import triton
+
+    if op.startswith("sampled_addmm_"):
+        return _sampled_case(op, config, rand, generated)
 
     if op.startswith("sparse_addmm_"):
         return _addmm_case(op, config, rand, generated)
@@ -316,4 +325,59 @@ def _addmm_case(op, config, rand, generated):
         backward,
         handwritten_launches=count,
         postprocess=("_csr_values_in_csc_order",) if csc else (),
+    )
+
+
+def _sampled_case(op, config, rand, generated):
+    from importlib import import_module
+    import torch
+
+    m = import_module("flag_gems.ops.sparse_sampled_addmm")
+    variant = op.removeprefix("sampled_addmm_").removesuffix("_double")
+    names = ("bias", "left", "right")
+    active = names if variant == "joint" else (variant,)
+    needs = tuple(name in active for name in names)
+    batches, rows, k, cols = (2, 19, 39, 35) if config == "tail" else (2, 64, 64, 64)
+    mask = (torch.arange(rows)[:, None] * 3 + torch.arange(cols)[None, :]) % 4 == 1
+    # Keep one structurally present zero. The additive point is sparse,
+    # but ATen allows a dense gradient at every additive coordinate.
+    mask = mask.expand(batches, -1, -1).contiguous()
+    bias = rand(batches, rows, cols) * mask
+    bias[:, 0, 1] = 0.0
+    left = rand(batches, rows, k)
+    right = rand(batches, k, cols)
+    pattern = mask.to(torch.float32).to_sparse_csr()
+    crow, col = pattern.crow_indices(), pattern.col_indices()
+    ctx = {}
+    beta, alpha = -0.75, 1.25
+
+    def forward(bias, left, right, crow, col):
+        row = torch.repeat_interleave(
+            torch.arange(rows, device=col.device),
+            crow[0].diff(),
+            output_size=col.shape[1],
+        )
+        values = bias[:, row, col[0]]
+        x = torch.sparse_csr_tensor(crow, col, values, size=bias.shape)
+        args = (x, left, right)
+        leaves = [arg.requires_grad_() for arg, use in zip(args, needs) if use]
+        out = m.sparse_sampled_addmm(*args, beta=beta, alpha=alpha)
+        ctx.update(out=out, leaves=leaves)
+        return m._grad_to_dense(out.detach())
+
+    def reference(bias, left, right, crow, col):
+        return beta * bias + alpha * (left @ right) * mask
+
+    def backward(xs, ys, dy):
+        return torch.autograd.grad(ctx["out"], ctx["leaves"], dy[0], retain_graph=True)
+
+    product = any(needs[1:])
+    return Case(
+        dict(bias=bias, left=left, right=right, crow=crow, col=col),
+        active,
+        forward,
+        reference,
+        backward,
+        handwritten_launches=sum(needs) + 2 * product,
+        preprocess=("_csr_value_index_kernel",) if product else (),
     )
