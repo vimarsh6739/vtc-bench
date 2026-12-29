@@ -199,6 +199,12 @@ are counted once. These are mappings, not additional training targets.
   decay gradient. Deterministic mode gives feature blocks independent
   copies of the decay and sums their FP32 gradients. The width-4099
   test checks exact repeats plus both seeds against FP64.
+- **Gated-norm determinism** uses a [per-row layout](https://github.com/vimarsh6739/mamba/commit/d670539bc)
+  for the two shared affine inputs only in deterministic mode.
+  Without it, repeated 4096×128 FP32 weight gradients varied by up
+  to 3.53e−5. Both gate placements and grouped normalization now
+  check exact repeated derivatives. The upstream file passes 40
+  tests and skips 24 on this device.
 
 ## Compiler observations
 
