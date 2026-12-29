@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 864 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 660 one-to-one backward comparisons
-are the primary group. 289 comparisons include more than one backward
+The current checkpoint contains 879 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 670 one-to-one backward comparisons
+are the primary group. 294 comparisons include more than one backward
 launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 743 distinct differentiated
-definitions. These include 741 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 748 distinct differentiated
+definitions. These include 746 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,309 definitions
-in 477 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,312 definitions
+in 479 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 743 | Actual differentiated source exercised against FP64 |
-| comparator | 442 | Handwritten side of a validated comparison |
+| validated | 748 | Actual differentiated source exercised against FP64 |
+| comparator | 448 | Handwritten side of a validated comparison |
 | blocked | 37 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,043 | Other roles or blockers documented per definition |
+| separate | 22,032 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 780 includes 743 validated definitions,
+The reviewed comparison set of 785 includes 748 validated definitions,
 37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -4268,4 +4268,80 @@ python benchmarks/flaggems/overwrite_probe.py runtime
 python benchmarks/flaggems/overwrite_probe.py static
 python benchmarks/flaggems/margin_store_probe.py
 python run-benchmark.py flaggems --op multi_margin multi_margin_mean --config dense --check-only
+```
+
+## Renormalization by row, axis or selected embedding
+
+* The embedding row kernel receives sorted indices and visits each
+  selected row once even for duplicate IDs. Its reverse uses private
+  copies of the pre-mutation point and populated shadow. One case
+  selects every row, allowing an isolated comparison to _renorm_bwd_row.
+  The other cases call the full bridge, including a repeated index
+  sort on the generated side. The reference copies then updates rows
+  or builds byte flags then launches the fused kernel. Only the
+  original pre-mutation clone and indices cross the autograd boundary.
+  Like the primal, comparison widths stop at 65,536. A larger width
+  explicitly errors on the generated route.
+* The frozen general power computes the norm of [2, 0, …] as slightly
+  greater than the limit of 2 at order 3.5. It stores 1.99999976
+  and its first generated VJP returned nearly zero at unit seed.
+  The mathematical norm is exactly 2 and the VJP is 1. The handwritten
+  callback also gives 1 using base-two powers. Using exp2 and log2 for
+  general powers in the original JIT fixes this boundary in both
+  directions. The L2 arithmetic is unchanged. The two public entries
+  and strided cotangents passed 24 tests with three skips.
+* Row norm alone reuses its output against the vector norm backward.
+  The ordinary renorm operator replays its norm stage, reverses the
+  scaling with both inputs active and accumulates the norm contribution
+  into the existing input shadow. Its profiler test now requires those
+  exact three launches, including the two generated entries and no
+  handwritten fallback. The two distinct in-place definitions also
+  differentiate without saving intermediates. Give their plane and
+  tile loops constant extents. Use explicit positive powers for AD and
+  choose the zero subgradient at an L1 zero. The standalone row, full
+  chain and both overwrites passed both FP32 shapes at orders 1, 2
+  and 3. All except the FP32 row-output path also passed FP16 and
+  BF16 tail. The fork tests additionally cover order 3.5.
+* The raw frozen renorm suite had 23 compilation failures because
+  SELF_STRIDES.value receives an unwrapped tuple. The common
+  [host adapter](compat.py) supplies explicit constexpr tuples without
+  changing the JIT. The 40 new tests and 21 full-file FP32 backward
+  selections passed on the fork. The BF16 quick suite had 37 passes
+  and six failures against same-dtype intermediates. A rerun with
+  the CPU option including the new tests had 73 passes and ten failures.
+  The number varies with random draws. No numerical assertions changed.
+  For two inputs of 0.75 and seed 1.0078125, intermediate BF16 dot
+  rounding yields −0.0017395 in torch and the reference. VTC gives
+  zero and double autograd gives 4.48e-8. The original primal lacks
+  the 1e-7 norm offset used by torch for clipping. At seed 417, on
+  4,096 independent two-element reductions, VTC relative L2 versus
+  FP64 is 0.00081–0.00102 across the three powers, compared with
+  0.00114–0.00146 for same-dtype torch.
+
+## High-multiplicity Cartesian scatter
+
+A repeated dense validation of the generic K>8 Cartesian product
+caught an intermittent failure at input 8. Each destination has 512
+contributors. In 64 repeats, the original hand FP32 scatter exceeded
+the 3e-6 relative bound twice, and [the initial generated path](https://github.com/vimarsh6739/FlagGems/commit/63acbdc66)
+four times. Peak errors were 4.69e-6 and 6.17e-6. These counts depend
+on atomic order. [The new packed route](https://github.com/vimarsh6739/FlagGems/commit/96f62de8f)
+uses double accumulators for CUDA FP32 inputs. The runner calls
+the frozen callback with the same promoted seed, returning FP32
+adjoints and including the conversions in full-backward timing.
+Both widened paths achieved peak relative L2 4.33e-8 in 64 repeats.
+Lower-precision inputs continue to accumulate in FP32. The fork passed
+64 tests. Block-local reductions before the scatter could remove some
+atomic traffic while controlling cancellation.
+
+```bash
+python run-benchmark.py flaggems --op embedding_renorm_row embedding_renorm_duplicate embedding_renorm_flags --check-only
+python run-benchmark.py flaggems --op renorm_norms{,_l1,_cubic} renorm_scale{,_l1,_cubic} renorm_last{,_l1,_cubic} renorm_tile{,_l1,_cubic} --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{embedding_renorm_,embedding_renorm_backward,vtc_embedding_renorm,renorm,renorm_,vtc_renorm,cartesian_prod}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_renorm.py -k 'dtype1 and backward')
+for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.embedding_renorm_threshold(flag_gems); r.renorm_rounding(flag_gems)'; done
+python benchmarks/flaggems/cartesian_precision.py ref
+python benchmarks/flaggems/cartesian_precision.py ref --widen-reference
+python benchmarks/flaggems/cartesian_precision.py vtc
+python run-benchmark.py flaggems --op cartesian_prod_generic --config dense --check-only
 ```

@@ -584,6 +584,75 @@ def division_launcher(fg):
         assert reused < 1.0e-6
 
 
+def embedding_renorm_threshold(fg):
+    """One nonzero entry has exactly its own p-norm for each positive order."""
+    import torch
+
+    a = torch.zeros((3, 73), device=fg.device)
+    a[:, 0] = a.new_tensor([2.0, 2.25, 1.5])
+    ids = torch.arange(3, device=a.device)
+    y = fg.embedding_renorm_(a.clone(), ids, 2.0, 3.5)
+    dw = fg.embedding_renorm_backward(torch.ones_like(a), a, ids, 2.0, 3.5)
+    point = a.cpu().double().requires_grad_()
+    n = torch.linalg.vector_norm(point, 3.5, dim=1)
+    ref = point * torch.where(n > 2.0, 2.0 / (n + 1.0e-7), 1.0)[:, None]
+    (gold,) = torch.autograd.grad(ref, point, torch.ones_like(ref))
+    print(
+        "embedding limit",
+        float(y[0, 0]),
+        float(dw[0, 0]),
+        "FP64",
+        float(ref.detach()[0, 0]),
+        float(gold[0, 0]),
+    )
+
+
+def renorm_rounding(fg):
+    """The upstream cancellation example in same dtype, double and FP32 opmath."""
+    from importlib import import_module
+    import torch
+
+    m = import_module("flag_gems.ops.renorm")
+    if hasattr(m, "row_norms_vjp"):
+        fn = m.renorm_backward
+    else:
+        from compat import explicit_tuples
+
+        fn = explicit_tuples(m.renorm_backward, "renorm_backward_kernel")
+
+    def evaluate(a, g, p):
+        x = a.detach().requires_grad_()
+        y = torch.renorm(x, p, 1, 1.0)
+        return torch.autograd.grad(y, x, g)[0]
+
+    a = torch.full((2, 1), 0.75, device=fg.device, dtype=torch.bfloat16)
+    g = torch.full_like(a, 1.0078125)
+    print(
+        "renorm BF16 collinear",
+        float(fn(g, a, 1.0, 1, 1.0)[0, 0]),
+        "torch",
+        float(evaluate(a, g, 1.0)[0, 0]),
+        "FP64",
+        float(evaluate(a.cpu().double(), g.cpu().double(), 1.0)[0, 0]),
+    )
+    torch.manual_seed(417)
+    for p in (1.0, 2.0, 3.0):
+        a = torch.randn(2, 4096, device=fg.device, dtype=torch.bfloat16)
+        g = torch.randn_like(a)
+        gold = evaluate(a.cpu().double(), g.cpu().double(), p)
+        calc = fn(g, a, p, 1, 1.0)
+        actual = evaluate(a, g, p)
+        print(
+            "order",
+            p,
+            "relative L2 vs FP64 (FlagGems, torch)",
+            [
+                float((v.cpu().double() - gold).norm() / gold.norm())
+                for v in (calc, actual)
+            ],
+        )
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -612,3 +681,5 @@ if __name__ == "__main__":
     fmod_multiples(flag_gems)
     division_launcher(flag_gems)
     division_broadcast(flag_gems)
+    embedding_renorm_threshold(flag_gems)
+    renorm_rounding(flag_gems)

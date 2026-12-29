@@ -126,6 +126,29 @@ def make(op, config, rand, generated):
         else:
             shape = (11, 5, 17) if config == "tail" else (16, 16, 16)
         args = {f"x{i}": rand(n) for i, n in enumerate(shape)}
+        if (
+            op.endswith("generic")
+            and not generated
+            and args["x0"].dtype == torch.float32
+        ):
+            from types import SimpleNamespace
+            from flag_gems.ops.cartesian_prod import _CartesianProd
+
+            def widened(xs, ys, dy):
+                # The public hand callback selects accumulator precision
+                # from the seed. Use the same FP64 scatter as the fork and
+                # include both boundary casts in full-backward timing.
+                ctx = SimpleNamespace(
+                    n=len(xs),
+                    sizes=shape,
+                    needs_input_grad=(False, False) + (True,) * len(xs),
+                )
+                grads = _CartesianProd.backward(ctx, dy[0].double())[2:]
+                return tuple(t.float() for t in grads)
+
+            return Case(
+                args, tuple(args), fg.cartesian_prod, torch.cartesian_prod, widened
+            )
         return autograd_case(args, tuple(args), fg.cartesian_prod, torch.cartesian_prod)
     if op in HOPPER_MUL:
         from importlib import import_module

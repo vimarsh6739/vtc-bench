@@ -53,6 +53,8 @@ Installing FlagGems would introduce a second copy of the operators.
   `instance_eval` compares against the frozen fixed-statistics batch
   gradient. Its original instance counterpart applies training terms in
   evaluation. See [the reproducer](reference_issues.py).
+  The generic Cartesian product uses FP64 atomics in both FP32 runs.
+  See [the cancellation probe](cartesian_precision.py) for the native scatter.
   Both multi-margin comparisons issue the original handwritten kernel
   with one warp. The default multi-warp launch can overwrite the target
   gradient with zero. See the [repeated comparison](margin_store_probe.py).

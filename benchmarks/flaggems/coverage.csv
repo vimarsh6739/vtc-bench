@@ -1575,14 +1575,14 @@ ops/embedding_bag_backward.py:569:_eb_backward_sparse_packed,generic,entry,backw
 ops/embedding_dense_backward.py:27:_embedding_dense_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/embedding_dense_backward.py:54:_embedding_dense_backward_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/embedding_dense_backward.py:71:_embedding_dense_backward_kernel_scale_by_freq,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/embedding_renorm_.py:30:embedding_renorm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/embedding_renorm_backward.py:62:_copy_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/embedding_renorm_backward.py:71:_zero_i8,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/embedding_renorm_backward.py:80:_mark_i8,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/embedding_renorm_.py:30:embedding_renorm_kernel,generic,entry,forward,multiple,validated,observed,ops/embedding_renorm_backward.py:105:_renorm_bwd_row|ops/embedding_renorm_backward.py:165:_renorm_bwd_fused|ops/embedding_renorm_backward.py:62:_copy_kernel|ops/embedding_renorm_backward.py:71:_zero_i8|ops/embedding_renorm_backward.py:80:_mark_i8,embedding_renorm_duplicate|embedding_renorm_flags|embedding_renorm_row,
+ops/embedding_renorm_backward.py:62:_copy_kernel,generic,entry,backward,derivative,comparator,none,,embedding_renorm_duplicate,
+ops/embedding_renorm_backward.py:71:_zero_i8,generic,entry,backward,derivative,comparator,none,,embedding_renorm_flags,
+ops/embedding_renorm_backward.py:80:_mark_i8,generic,entry,backward,derivative,comparator,none,,embedding_renorm_flags,
 ops/embedding_renorm_backward.py:89:_p2,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/embedding_renorm_backward.py:96:_p2_safe,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/embedding_renorm_backward.py:105:_renorm_bwd_row,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/embedding_renorm_backward.py:165:_renorm_bwd_fused,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/embedding_renorm_backward.py:105:_renorm_bwd_row,generic,entry,backward,derivative,comparator,none,,embedding_renorm_duplicate|embedding_renorm_row,
+ops/embedding_renorm_backward.py:165:_renorm_bwd_fused,generic,entry,backward,derivative,comparator,none,,embedding_renorm_flags,
 ops/embedding_sparse_backward.py:29:_masked_copy_rows_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/embedding_spmdm.py:121:embedding_spmdm_fwd_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/embedding_spmdm_grad.py:88:embedding_spmdm_grad_table_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -2952,13 +2952,13 @@ ops/remainder.py:49:rem_tt,generic,pointwise,forward,single,validated,observed,o
 ops/remainder.py:55:rem_ts,generic,pointwise,forward,single,validated,observed,ops/remainder.py:70:remainder_backward_kernel,remainder_ts,
 ops/remainder.py:61:rem_st,generic,pointwise,forward,single,validated,observed,ops/remainder.py:70:remainder_backward_kernel,remainder_st,
 ops/remainder.py:70:remainder_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,remainder|remainder_st|remainder_ts,
-ops/renorm.py:31:renorm_kernel_norms,generic,entry,forward,stage,separate,unique,ops/renorm.py:120:renorm_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/renorm.py:77:renorm_kernel_scale,generic,entry,forward,stage,separate,unique,ops/renorm.py:120:renorm_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/renorm.py:120:renorm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/renorm.py:31:renorm_kernel_norms,generic,entry,forward,stage,validated,observed,ops/renorm.py:120:renorm_backward_kernel|ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,renorm_norms|renorm_norms_cubic|renorm_norms_l1|renorm_scale|renorm_scale_cubic|renorm_scale_l1,
+ops/renorm.py:77:renorm_kernel_scale,generic,entry,forward,stage,validated,observed,ops/renorm.py:120:renorm_backward_kernel,renorm_scale|renorm_scale_cubic|renorm_scale_l1,
+ops/renorm.py:120:renorm_backward_kernel,generic,entry,backward,derivative,comparator,none,,renorm_last|renorm_last_cubic|renorm_last_l1|renorm_scale|renorm_scale_cubic|renorm_scale_l1|renorm_tile|renorm_tile_cubic|renorm_tile_l1,
 ops/renorm_.py:28:_renorm_term,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/renorm_.py:42:_renorm_norm,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/renorm_.py:54:_renorm_last_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/renorm_.py:182:_renorm_tile_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/renorm_.py:54:_renorm_last_kernel,generic,entry,forward,inplace,validated,observed,ops/renorm.py:120:renorm_backward_kernel,renorm_last|renorm_last_cubic|renorm_last_l1,
+ops/renorm_.py:182:_renorm_tile_kernel,generic,entry,forward,inplace,validated,observed,ops/renorm.py:120:renorm_backward_kernel,renorm_tile|renorm_tile_cubic|renorm_tile_l1,
 ops/repeat.py:463:repeat_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/repeat_interleave.py:37:_validate_repeats,generic,entry,forward,auxiliary,separate,none,,,Prefix indices can be non-differentiable even where the copied values are active.
 ops/repeat_interleave.py:52:_validate_repeats_gcu300,generic,entry,forward,auxiliary,separate,none,,,Prefix indices can be non-differentiable even where the copied values are active.
@@ -3803,7 +3803,7 @@ ops/vector_norm.py:287:v_norm_kernel,generic,entry,forward,single,validated,obse
 ops/vector_norm.py:316:l1_norm_kernel_1,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l1_full,
 ops/vector_norm.py:337:l1_norm_kernel_2,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l1_full,
 ops/vector_norm.py:352:_vnorm_sign,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,generic,entry,backward,derivative,comparator,none,,linalg_norm|vector_l1|vector_l1_full|vector_l2|vector_l2_full,
+ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,generic,entry,backward,derivative,comparator,none,,linalg_norm|renorm_norms|renorm_norms_cubic|renorm_norms_l1|vector_l1|vector_l1_full|vector_l2|vector_l2_full,
 ops/vector_norm.py:428:_vnorm_backward_inf_kernel,generic,entry,backward,derivative,comparator,none,,vector_max|vector_max_full|vector_min|vector_min_full,
 ops/view_as_complex_copy.py:43:_view_as_complex_copy_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/view_as_complex_copy.py:71:_view_as_complex_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
