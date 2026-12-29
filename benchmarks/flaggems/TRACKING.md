@@ -5,20 +5,71 @@ The two submodules share [the fork](https://github.com/vimarsh6739/FlagGems/tree
 Changes are staged on [integrate/flaggems](https://github.com/vimarsh6739/vtc-bench/tree/integrate/flaggems).
 The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e412ddd5d7c96813331fc5f243e957b9c423).
 
-## Review in progress
+## Validated scope
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
 The current checkpoint contains 911 FP32, 28 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
 passed independent FP64 checks. The 692 one-to-one backward comparisons
-are the primary group. 305 comparisons include more than one backward
-launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
+are the primary group. 305 comparisons include multiple launches, replay or additional
+GPU work that requires a full-step comparison. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
 Counting shared primals once, the cases exercise 776 distinct differentiated
 definitions. These include 774 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
 The CLI and timing scopes are in the [runner guide](README.md).
+
+### Validation evidence and remaining work
+
+The [validation snapshot](validation.csv) contains one paired tail result
+per case, using each case's default precision and seed 42. It aggregates
+checks at successive commits. Of 1,009 records, 772 used a clean fork
+checkout and 237 were tested before the operator commit. The frozen
+tree was clean throughout. For each record we rechecked input identity,
+device and software agreement, the current launch manifest and the
+original error thresholds. The L2 and Linf columns give the maximum
+relative L2 and peak-normalized absolute error over outputs and derivatives
+for the corresponding checkout. No performance ranking follows from
+these checks. Reproduce from the pinned commits with the runner guide.
+
+All 819 reviewed comparison candidates now have a decision. The 43
+blocked definitions comprise 30 missing external reverse rules, four
+atomic update paths, three custom scans with external math, two active
+bit operations, two loops with external math and two subgradient
+differences. See the [individual reproductions](blockers.csv).
+The denominator covers reviewed pairs, not every floating-point kernel
+in the repository. Hardware-specific overrides, algorithms requiring
+different multi-stage comparators, and aliases without an independent
+derivative remain separate. In particular clone, ravel and tensor-driven
+reshapes often return only a host view in reverse. Their GPU denominator
+would be zero in an isolated backward comparison. The two runtime
+templates belong to the validated total and are additional to the static
+AST count.
+
+The optional reduced-precision sweep stopped after seven full batches
+at [the earlier pin](https://github.com/vimarsh6739/vtc-bench/commit/e781f98).
+524 of those 525 FP16 pairs passed. For the one exception,
+`logsumexp_wide`, the frozen gradient relative L2 is 0.0026492 on the
+tail and 0.0020144 on dense FP16. In BF16 it is 0.025177 and 0.022482.
+The generated gradients pass all four with relative L2 at most 0.00165.
+The original backward subtracts the rounded saved output before promoting
+to FP32 and rounds the exponential before multiplying the seed. This is
+a likely source of precision loss. Keep the passing default FP32 case.
+Report both low precisions as unavailable for paired timing. Inspect
+both workers with the command below. No exhaustive low-precision claim
+is made.
+
+A clean [timing checkpoint](https://github.com/vimarsh6739/vtc-bench/commit/7834edb)
+at [fork 3f9abc365](https://github.com/vimarsh6739/FlagGems/commit/3f9abc3650e4363332aa5e4d868cf49fd1ef9e11)
+produced matching scopes and finite VTC / handwritten ratios on all
+ten smoke cases. The following commands reproduce those runs.
+
+```bash
+python benchmarks/flaggems/precision_issues.py --op logsumexp_wide
+python run-benchmark.py flaggems --op fmod_ts arccosh_flat dropout addr_inplace embedding_renorm_row renorm_scale put_inplace_layout cumprod_axis_long prelu_shared --replays 5
+python run-benchmark.py flaggems --op cartesian_prod_generic --config dense --replays 5
+```
 
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
 activity combinations and grid specializations are configurations. For

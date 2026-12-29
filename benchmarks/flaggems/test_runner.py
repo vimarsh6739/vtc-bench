@@ -601,3 +601,48 @@ def test_multi_margin_reference_uses_ordered_stores():
     row["derivative"][0]["warps"] = 4
     with pytest.raises(RuntimeError, match="one warp"):
         verify_dispatch(entry, row)
+
+
+def test_wide_logsumexp_precision():
+    from .benchmark import select_dtypes
+
+    for config in ("tail", "dense"):
+        for dtype in ("fp16", "bf16"):
+            available, skipped = select_dtypes(
+                ["logsumexp_wide", "logsumexp"], dtype, config
+            )
+            assert available == {"logsumexp": dtype}
+            assert "precision_issues.py" in skipped["logsumexp_wide"]
+        assert select_dtypes(["logsumexp_wide"], None, config) == (
+            {"logsumexp_wide": "fp32"},
+            {},
+        )
+
+
+def test_validation_snapshot():
+    import csv
+    from .benchmark import select_dtypes
+
+    with (HERE / "validation.csv").open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    # Snapshot records are tied to an operator and its default dtype.
+    active, _ = select_dtypes(OPS, None)
+    assert len(rows) == len(active) == len({r["op"] for r in rows})
+    entries = manifest()
+    for r in rows:
+        assert active[r["op"]] == r["dtype"]
+        assert r["vtc_checkout"] in ("clean", "precommit")
+        assert re.fullmatch("[0-9a-f]{64}", r["inputs_sha256"])
+        phase = entries[r["op"]]["phase"]
+        assert r["scope"] in (
+            ("single", "multiple") if phase == "backward" else (phase,)
+        )
+        l2, linf = {
+            "fp64": (1e-11, 1e-10),
+            "fp32": (3e-6, 1e-5),
+            "fp16": (0.002, 0.005),
+            "bf16": (0.008, 0.016),
+        }[r["dtype"]]
+        for arm in ("ref", "vtc"):
+            assert 0 <= float(r[arm + "_l2"]) <= l2
+            assert 0 <= float(r[arm + "_linf"]) <= linf

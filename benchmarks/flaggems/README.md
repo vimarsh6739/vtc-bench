@@ -2,6 +2,13 @@
 
 [Inventory and open issues](TRACKING.md) · [Operator to source and fork commit](integrations.csv)
 
+The [validation snapshot](validation.csv) records a seed, input digest,
+timing scope and worst normalized errors against FP64 for each of the
+1,009 default cases. The [coverage ledger](coverage.csv) counts each
+definition once. The default checks were run incrementally during
+integration. Use the all-operator command below to regenerate a full
+JSON report against the two current pins.
+
 Use the [VTC CUDA environment](../../README.md#artifact-evaluation).
 The runner imports each pinned source tree directly and uses separate
 FlagGems code and tuning caches. Run these commands from the repository root.
@@ -32,7 +39,7 @@ Installing FlagGems would introduce a second copy of the operators.
   `--config tail` (default, based on 67 × 73) or `--config dense`
   (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
   The default is FP32. The native Hadamard kernels, scaled_softmax,
-  flash_* cases, sdpa_wide, vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
+  `flash_*`, `median_*_half`, median_sort, square_half, sdpa_wide, vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
   Names ending in `_double` use FP64, including cuDNN-compatible
   and sparse matrix cases. The CLI lists the available names.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
@@ -41,6 +48,10 @@ Installing FlagGems would introduce a second copy of the operators.
   sinc separately. The reference misses the numerical bounds there.
   Use the same script with `--op bce_logits_both` for the excluded
   BF16 tail. The dense BF16 case stays in the paired set.
+  For `logsumexp_wide`, both reduced-precision reference gradients
+  fail in both profiles. Diagnose with
+  `python benchmarks/flaggems/precision_issues.py --op logsumexp_wide`.
+  Its FP32 comparison stays enabled.
   An explicit `--op all --dtype fp32` reports these exclusions in the
   JSON `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components

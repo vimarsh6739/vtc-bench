@@ -40,7 +40,12 @@ def diagnose(arm, op, config, kind):
         tuple(x.double() for x in upstream),
     )
     results, launches = observe(lambda: case.backward(gpu, actual, seeds))
-    print(arm, op, config, kind, [k["kernel"] for k in launches], flush=True)
+    # A first call can include hundreds of autotuning trials.
+    from collections import Counter
+
+    print(
+        arm, op, config, kind, dict(Counter(k["kernel"] for k in launches)), flush=True
+    )
     names = [f"out{i}" for i in range(len(actual))] + ["d" + k for k in case.active]
     for key, a, b in zip(names, actual + results, ref + expected, strict=True):
         err = a.detach().cpu().double() - b

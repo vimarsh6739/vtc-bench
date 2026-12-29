@@ -391,6 +391,12 @@ def select_dtypes(ops, requested, config="tail"):
                 "Frozen CUDA erf expects FP32 or FP64. See precision_issues.py --op nvidia_gelu"
             )
             continue
+        if op == "logsumexp_wide" and requested in ("fp16", "bf16"):
+            skipped[op] = (
+                "Frozen wide logsumexp dx exceeds FP64 limits on both profiles. "
+                "See precision_issues.py --op logsumexp_wide"
+            )
+            continue
         if op == "sinc" and requested in ("fp16", "bf16"):
             skipped[op] = (
                 "Frozen sinc backward exceeds FP64 limits. See precision_issues.py"
