@@ -29,6 +29,21 @@ python run-benchmark.py liger --op softmax --check-only
 python run-benchmark.py liger --op softmax
 ```
 
+## NeMo Speech
+
+The [Speech suite](benchmarks/nemo/) covers ten training primals
+and 58 paired configurations. Seven primals have direct single-kernel
+backward comparisons. See the [compiler measurements](benchmarks/nemo/performance.md)
+for the dev35 baseline and the dev38 compiler.
+
+```sh
+git submodule update --init -- nemo-ref nemo-vtc
+python -m pip install -r benchmarks/nemo/requirements.txt
+python run-benchmark.py nemo --list
+python run-benchmark.py nemo --op rnnt-kl --check-only
+python run-benchmark.py nemo --op rnnt-kl --phase both
+```
+
 ## Single-kernel JVPs
 
 The [forward-mode suite](benchmarks/jvp/) compares handwritten and

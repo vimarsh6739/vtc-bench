@@ -56,9 +56,10 @@ a 128-lane CTC case and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both
 all 58 standard comparisons. The three reference diagnostics stay
 outside the timing set.
 
-The [dev38 compiler](#dev38-validation) passes all 58 comparisons with
-each caller at seed 42. The [TF32 check](#tf32-relu-boundary) at
-seed 2027 has one shared numerical failure.
+The [dev38 report](performance.md#dev38-results) separates the compiler
+changes from the two caller edits. Both callers pass all 58 comparisons
+with this compiler at seed 42. The [TF32 check](#tf32-relu-boundary)
+at seed 2027 has one shared numerical failure.
 
 ## Optimization progress
 
@@ -321,6 +322,10 @@ CUDA skips. The 14 JVP cases and 111 Liger cases passed FP64 checks
 on both arms. The [ASR suite](UPSTREAM.md) passed 766 tests, including
 the 21 checks on a non-current GPU. Only the test requiring 64 GiB
 of device memory skipped.
+
+See [validation details](performance.md#accuracy-and-regressions)
+and the [counter measurements](performance.md#remaining-bottlenecks)
+for the regression suites and the work still executed by these kernels.
 
 ## Compiler follow-up
 
@@ -772,9 +777,9 @@ program and the phase used 15,508,992 additional bytes versus 6,008,832
 for the original. The small FP32 chunked variant reported 4,686 spills
 versus 376. The new caller eliminates redundant target projections.
 With the dev38 compiler, the production scratch drops to 299,520 bytes
-per program and the FP32 chunked case reports 28 spills. A caller-side
-improvement would let the two halves of a chunk keep their original
-leading offsets, avoiding a temporary concatenation.
+per program and peak extra memory drops to 12,833,792 bytes. The FP32
+chunked case reports 28 spills. Letting the two halves of a chunk keep
+their original leading offsets would avoid a temporary concatenation.
 
 All six paired fixed-tile production tests passed as well. Like the
 six tests for the plain projection, they check every candidate that

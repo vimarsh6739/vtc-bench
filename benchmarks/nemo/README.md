@@ -6,7 +6,7 @@ imports source files directly, without initializing NeMo models or
 installing either tree. See [the inventory](TRACKING.md) for the mapping
 from operator to kernel and the exact scope of each comparison.
 See [compiler measurements](performance.md) for the 58-case dev35
-control, the dev36 changes and the commands to reproduce both.
+control, the compiler changes through dev38 and the reproduction commands.
 The [initial validation report](VALIDATION.md) covers the original 53 paired cases,
 two reference discrepancies and two timing smoke tests. See
 [NeMo correctness tests](UPSTREAM.md) for the larger ASR dependencies
@@ -215,8 +215,10 @@ GEMMs. A single chunk also includes GEMMs, so only atomic mode reports a
 kernel ratio. In `packed`, the FP64 comparison checks the exact locations
 of negative-infinity scores outside the pruned lattice. All gradients
 must be finite. The `production` case uses the model's hidden and vocabulary
-widths on a short batch. Fixed-tile runs use the first candidate except for
-the FP32 chunked projection, which needs the second on SM120. See the
+widths on a short batch. Fixed-tile runs use the first candidate except
+for the plain FP32 chunked projection. That comparison keeps the second
+tile on both arms. The first exceeded the SM120 shared-memory limit in
+the dev35 reverse and now fits on dev38. See the
 [resource probe and rationale](TRACKING.md#fused-rnn-t-vocabulary-projection).
 
 `rnnt-joint-kl` also checks the KL score and uses a detached teacher
