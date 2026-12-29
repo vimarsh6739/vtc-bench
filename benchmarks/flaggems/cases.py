@@ -15,6 +15,7 @@ class Case:
     differentiable: tuple[int, ...] = (0,)
     handwritten_launches: int = 1
     generated_launches: int = 1
+    replay_launches: int = 0
     phase = "backward"
 
 
@@ -53,7 +54,13 @@ RESIZE = tuple(
 )
 FUSED_RMS = ("fused_rms_none", "fused_rms_x", "fused_rms_all")
 SAVED_UNARY = ("sqrt", "rsqrt", "tanh", "reciprocal", "sigmoid")
+WEIGHT_NORM = ("wn_first", "wn_last", "wn_middle", "wn_split")
 OPS = (
+    "addr",
+    "dot",
+    "dot_staged",
+    *WEIGHT_NORM,
+    "rms_norm_loop",
     *SAVED_UNARY,
     "rms_norm",
     *FUSED_RMS,
@@ -106,6 +113,34 @@ def make_case(op, config, dtype, generated):
     def rand(*shape):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
 
+    if op in ("dot", "dot_staged"):
+        staged = op == "dot_staged"
+        n = (
+            (10493 if staged else 1001)
+            if config == "tail"
+            else (65536 if staged else 3072)
+        )
+        return Case(
+            {"x": rand(n), "y": rand(n)},
+            ("x", "y"),
+            fg.dot,
+            torch.dot,
+            lambda xs, ys, dy: fg.dot_backward(dy[0], *xs),
+            generated_launches=2 if staged else 1,
+        )
+
+    if op == "addr":
+        beta, alpha = -0.5, 0.75
+        return Case(
+            {"a": rand(rows, cols), "u": rand(rows), "v": rand(cols)},
+            ("a", "u", "v"),
+            lambda a, u, v: fg.addr(a, u, v, beta=beta, alpha=alpha),
+            lambda a, u, v: torch.addr(a, u, v, beta=beta, alpha=alpha),
+            lambda xs, ys, dy: fg.addr_backward(
+                dy[0], xs[1], xs[2], beta=beta, alpha=alpha
+            ),
+        )
+
     if op in SAVED_UNARY:
         from importlib import import_module
 
@@ -127,9 +162,49 @@ def make_case(op, config, dtype, generated):
 
         return Case({"x": x}, ("x",), getattr(fg, op), getattr(torch, op), backward)
 
-    if op == "rms_norm":
+    if op in WEIGHT_NORM:
+        shape = (7, 11, 13) if config == "tail" else (16, 128, 64)
+        if op == "wn_split":
+            shape = (1041, 67) if config == "tail" else (4096, 256)
+        elif op == "wn_last" and config == "dense":
+            shape = (8, 64, 256)  # Stay on the unsplit path.
+        dim = (
+            0
+            if op.endswith("first")
+            else (1 if op.endswith("middle") else len(shape) - 1)
+        )
+        wshape = [n if i == dim else 1 for i, n in enumerate(shape)]
+        axes = tuple(i for i in range(len(shape)) if i != dim)
+        inputs = {"v": rand(*shape), "g": rand(*wshape)}
+
+        def reference(v, g):
+            norm = torch.linalg.vector_norm(v, dim=axes, keepdim=True)
+            return v * g / norm, norm
+
+        from flag_gems.ops._weight_norm import _forward, _backward
+
+        def forward(v, g):
+            out, norm = _forward(v, g, dim, True)
+            return out, norm.reshape(wshape)
+
+        def backward(xs, ys, dy):
+            return _backward(*xs, ys[1].view(-1), dy[0], dim)
+
+        return Case(
+            inputs,
+            ("v", "g"),
+            forward,
+            reference,
+            backward,
+            generated_launches=3 if op == "wn_split" else 1,
+            replay_launches=2 if op == "wn_split" else 0,
+        )
+
+    if op in ("rms_norm", "rms_norm_loop"):
         from flag_gems.ops.rms_norm import rms_norm_forward, rms_norm_backward
 
+        if op == "rms_norm_loop":
+            rows, cols = (35, 4097) if config == "tail" else (128, 8192)
         eps = 0.002
         shape = (cols,)
         return Case(

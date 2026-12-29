@@ -23,7 +23,8 @@ def verify_dispatch(entry, row):
     """A numerically correct special case can still launch a different kernel."""
     if row["phase"] != entry["phase"] or row["op"] != entry["op"]:
         raise ValueError("Wrong derivative for the selected operator")
-    primal = entry["primal"].rsplit(":", 1)[-1]
+    primals = [s.rsplit(":", 1)[-1] for s in entry["primal"].split("|")]
+    primal = primals[0]
     handwritten = {s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")}
     generated = row["arm"] == "vtc"
     if row["phase"] == "forward_jvp":
@@ -36,6 +37,18 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if len(primals) > 1:
+        if forward != primals:
+            raise RuntimeError(f"Wrong forward sequence {forward}")
+        if generated:
+            replayed = [definition(k) for k in row["recomputation"]]
+            if replayed != primals[: len(replayed)] or derivatives != [
+                prefix + p for p in reversed(primals)
+            ]:
+                raise RuntimeError(
+                    f"Wrong replay or pullback order {replayed}, {derivatives}"
+                )
+            return
     if forward and primal not in forward:
         raise RuntimeError(f"Expected primal {primal}, observed {forward}")
     expected = {prefix + primal} if generated else handwritten

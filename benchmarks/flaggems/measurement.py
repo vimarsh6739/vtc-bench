@@ -216,8 +216,11 @@ def evaluate(case, dtype, generated, seed, repeats):
             "Zero cotangent produced stale contributions or was modified"
         )
     grads, launches = observe(step)
+    replay = case.replay_launches if generated else 0
+    if replay:
+        verify_launches(launches[:replay], replay, False)
     verify_launches(
-        launches,
+        launches[replay:],
         case.generated_launches if generated else case.handwritten_launches,
         generated,
     )
@@ -228,7 +231,8 @@ def evaluate(case, dtype, generated, seed, repeats):
         types={k: str(x.dtype) for k, x in named(y_keys + g_keys, ys + grads).items()},
         active=case.active,
         forward=primals,
-        derivative=launches,
+        recomputation=launches[:replay],
+        derivative=launches[replay:],
         errors=errors,
     )
     if repeats:

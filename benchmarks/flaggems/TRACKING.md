@@ -9,13 +9,13 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 55 FP32 tail comparisons for 53 distinct
-differentiated definitions. Both checkouts passed independent FP64 checks.
-There are 50 one-to-one backward comparisons, three multi-launch backwards
-and two value-plus-JVP cases. The multi-launch references are replication
-padding in 2D, weighted fused RMSNorm with both gradients and RMSNorm.
-The GLU JVP uses an existing primal. The higher-order case differentiates
-the handwritten GLU backward itself.
+The current checkpoint contains 63 FP32 tail comparisons. Both checkouts
+passed independent FP64 checks. The 55 one-to-one backward comparisons
+are the primary group. Six comparisons include more than one backward
+launch on at least one side. Two GLU cases compare value and tangent jointly.
+Counting shared primals once, the cases exercise 64 distinct differentiated
+definitions. The long dot has two stages, and a weight-normalization path
+has three. Each of these full chains has one handwritten comparator.
 The CLI and timing scopes are in the [runner guide](README.md).
 
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
@@ -253,4 +253,42 @@ handwritten RMSNorm backward has three launches including the final sum.
 ```bash
 python -m pytest -q --quick tests/test_{sqrt,rsqrt,reciprocal,tanh,sigmoid}.py
 python -m pytest -q --quick tests/test_rms_norm.py -k 'pitched_rows or vjp_tail'
+```
+
+### Reduction chains and matrix updates
+
+* The width-4097 RMSNorm loop and the middle-axis ATen weight norm
+  failed with `'memref.alloc' op Triton tape exceeds the scratch offset range`.
+  The compiler sees an overly large bound for the dynamic trip count.
+  The RMSNorm width is already a tuning key. Specializing it, or the
+  two reduced extents for the middle-axis kernel, makes the actual
+  bound visible. Restore the runtime extent in either kernel and run
+  the commands below to reproduce. Bounded loop storage and rematerializing
+  indices are compiler opportunities.
+* `wn_first`, `wn_middle` and `wn_last` are the single-kernel ATen
+  weight norm paths. The original saved statistic is passed to reverse
+  only on a matching specialization. The split path for large last-axis
+  reductions is a different comparison. Its original backward is one
+  kernel. `wn_split` recomputes two intermediate buffers inside backward
+  and chains the three VTC pullbacks. The last one accumulates into
+  the input shadow written by the first. No new forward state is saved.
+  The JSON records the two recomputation launches separately and
+  includes them in the backward timing. The four paths passed all 21
+  targeted tests including tails, long rows and repeated seeds.
+* Below 4,096 elements, `dot` has a single primal and reverse. For
+  `dot_staged`, the second kernel only sums partials. Its reverse can
+  run at zero and provide the seeds of the original first kernel. The
+  forward materializes unit strides for slices. Default FP32 opmath
+  is preserved and the standalone FP64 callback has a wider specialization.
+  The dot files passed 21 tests with one backend skip.
+* `addr` differentiates all three operands. The affine input does not
+  affect the Jacobian, so its missing value can be zero. All 18 quick
+  tests passed including the updated launch census. The FP16 path
+  has one generated arithmetic kernel plus four initializations and
+  six casts. A mixed-precision shadow independent of the primal storage
+  type could reduce that overhead.
+
+```bash
+python -m pytest -q --quick tests/test__weight_norm.py tests/test_dot{,_backward}.py tests/test_addr.py
+python -m pytest -q --quick tests/test_rms_norm.py -k 'vjp_tail or empty_rows or compact_fallback or operator_contract_rms_norm_forward'
 ```

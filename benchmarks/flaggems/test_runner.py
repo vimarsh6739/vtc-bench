@@ -37,7 +37,7 @@ def test_entries_refer_to_frozen_sources():
     for entry in manifest().values():
         sha = entry["commit"]
         assert re.fullmatch("[0-9a-f]{40}", sha)
-        assert entry["primal"] in sources
+        assert set(entry["primal"].split("|")) <= sources
         assert set(entry["handwritten"].split("|")) <= sources
         # Activity variants can share one commit for their common primal.
         assert owners.setdefault(sha, entry["primal"]) == entry["primal"]
