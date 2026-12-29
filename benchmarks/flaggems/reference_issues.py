@@ -509,6 +509,28 @@ def ldexp_complex_exponent(fg):
     print("computed", vjp.tolist(), "complex VJP", gold.tolist())
 
 
+def fmod_multiples(fg):
+    """Check the divisor VJP at two exactly representable multiples."""
+    import torch
+
+    x = torch.tensor([1.671875, 0.578125] * 8, device=fg.device, requires_grad=True)
+    y = torch.tensor([0.8359375, -0.578125] * 8, device=fg.device, requires_grad=True)
+    seed = torch.ones_like(x)
+    a, b = (t.detach().cpu().double().requires_grad_() for t in (x, y))
+    val = fg.fmod_tensor(x, y)
+    ref = torch.fmod(a, b)
+    torch.testing.assert_close(val.cpu(), ref.float(), rtol=0.0, atol=0.0)
+    _, got = torch.autograd.grad(val, (x, y), seed)
+    _, gold = torch.autograd.grad(ref, (a, b), seed.cpu().double())
+    print("fmod divisor", got[:2].tolist(), "FP64", gold[:2].tolist())
+    from importlib import import_module
+
+    if hasattr(import_module("flag_gems.ops.fmod"), "scalar_value_vjp"):
+        torch.testing.assert_close(got.cpu(), gold.float(), rtol=0.0, atol=0.0)
+    else:
+        assert not torch.equal(got.cpu(), gold.float())
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -534,3 +556,4 @@ if __name__ == "__main__":
     nearest3d_window(flag_gems)
     arcsinh_cancellation(flag_gems)
     ldexp_complex_exponent(flag_gems)
+    fmod_multiples(flag_gems)

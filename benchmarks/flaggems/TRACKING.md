@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 847 FP32, 27 FP16, 2 BF16 and 65 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 649 one-to-one backward comparisons
+The current checkpoint contains 851 FP32, 27 FP16, 2 BF16 and 66 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 651 one-to-one backward comparisons
 are the primary group. 283 comparisons include more than one backward
-launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 726 distinct differentiated
-definitions. These include 724 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
+Counting shared primals once, the cases exercise 730 distinct differentiated
+definitions. These include 728 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,298 definitions
-in 472 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,301 definitions
+in 473 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 726 | Actual differentiated source exercised against FP64 |
+| validated | 730 | Actual differentiated source exercised against FP64 |
 | comparator | 443 | Handwritten side of a validated comparison |
 | blocked | 37 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,059 | Other roles or blockers documented per definition |
+| separate | 22,055 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 763 includes 726 validated definitions,
+The reviewed comparison set of 767 includes 730 validated definitions,
 37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -4156,4 +4156,39 @@ python run-benchmark.py flaggems --op ldexp_inplace ldexp_inplace_double ldexp_i
 for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.ldexp_complex_exponent(flag_gems)'; done
 python benchmarks/flaggems/ldexp_probe.py bits
 python benchmarks/flaggems/ldexp_probe.py libdevice
+```
+
+### Remainders at exact truncation boundaries
+
+Four additional fmod definitions yield two VJPs and three joint
+forward-plus-VJP cases. The scalar-divisor callback returns its seed on
+the host, so the joint measurements include the value in both workers.
+The original public forwards retain libdevice for signed zero,
+exceptional inputs and extreme quotients. For finite, bounded quotients
+the differentiated specialization uses the truncated-quotient reduction.
+The tensor and scalar dividend comparisons include the explicit hand
+divisor kernel. Low-precision paired inputs use power-of-two divisors
+to avoid merging distinctly rounded quotients in the frozen callback.
+The fork tests also use unrestricted random finite divisor magnitudes
+above 0.5. Both shapes passed at default precision and the four standard
+cases passed FP16 and BF16. The fork passed 970 tests with 29 skips.
+
+Two exact multiples exposed a numerical issue in the previously
+integrated tensor form as well. At (1.671875, 0.8359375) and
+(0.578125, −0.578125), approximate FP32 division can cross the truncation
+boundary. The [original integration](https://github.com/vimarsh6739/FlagGems/commit/cd6be6b55)
+and the frozen derivative both produced divisor gradients [−1, 0] at
+unit seed. [The correction](https://github.com/vimarsh6739/FlagGems/commit/c36d24e33)
+uses `tl.div_rn` before truncation and gives the FP64 result [−2, 1].
+The small independent probe below demonstrates the change in both
+value and gradient. This is an arithmetic choice in the primal.
+Preserving correctly rounded divides near discontinuous operations is
+important when optimizing generated code.
+
+```bash
+python run-benchmark.py flaggems --op fmod fmod_inplace fmod_st fmod_ts fmod_ts_double fmod_inplace_scalar --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_fmod{,_,_backward,_scalar_}.py tests/test_vtc_fmod.py)
+for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.fmod_multiples(flag_gems)'; done
+python benchmarks/flaggems/quotient_probe.py normal
+python benchmarks/flaggems/quotient_probe.py exact
 ```

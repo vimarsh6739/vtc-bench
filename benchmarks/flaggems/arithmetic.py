@@ -6,6 +6,11 @@ else:
     from contracts import Case, JointVJP, autograd_case
 
 OPS = (
+    "fmod_ts",
+    "fmod_inplace",
+    "fmod_st",
+    "fmod_inplace_scalar",
+    "fmod_ts_double",
     "ldexp_inplace",
     "ldexp_inplace_double",
     "ldexp_inplace_complex",
@@ -260,6 +265,15 @@ def make(op, config, rand, generated):
             return (_operand_grad(dy[0], *xs, dy[0].shape, not left),)
 
         return Case(inputs, active, primal, torch.xlogy, hand)
+    if op in (
+        "fmod_inplace",
+        "fmod_inplace_scalar",
+        "fmod_st",
+        "fmod_ts",
+        "fmod_ts_double",
+    ):
+        return _other_fmod(op, config, rand, generated)
+
     if op == "fmod" or op.startswith("remainder"):
         n = 2057 if config == "tail" else 16384
         x = rand(n)
@@ -536,4 +550,60 @@ def _ldexp_overwrite(op, config, rand, generated):
             ("_flat_copy_kernel", "zeros_kernel") if cx and not integer else casts * 3
         ),
         postprocess=casts * 2,
+    )
+
+
+def _other_fmod(op, config, rand, generated):
+    from importlib import import_module
+    import torch
+
+    m = import_module("flag_gems.ops.fmod_")
+    orig = import_module("flag_gems.ops.fmod")
+    n = 2057 if config == "tail" else 16384
+    x = rand(n)
+    x[:8] = x.new_tensor([0.625, 0.0, -0.0, -1.0, -2.0, 1.0, 3.0, -0.75])
+    if op in ("fmod_inplace_scalar", "fmod_ts", "fmod_ts_double"):
+        inplace = op == "fmod_inplace_scalar"
+
+        def joint(t, g):
+            if generated:
+                return (m if inplace else orig).scalar_value_vjp(g, t, -0.75)
+            val = m.fmod_(t.clone(), -0.75) if inplace else orig.fmod_scalar(t, -0.75)
+            return val, orig._FmodScalar.backward(None, g)[0]
+
+        return JointVJP(dict(x=x), ("x",), joint, lambda t: torch.fmod(t, -0.75))
+    y = rand(n)
+    y = torch.where(y < 0.0, y - 0.5, y + 0.5)
+    if y.dtype in (torch.float16, torch.bfloat16):
+        # Distinguish storage rounding in the original VJP from tensor
+        # promotion before division. Keep the quotient exactly representable.
+        y = y.sign() * torch.exp2(y.abs().floor().clamp(max=4) - 2)
+    if op == "fmod_st":
+        x = x.new_tensor(1.75)
+
+        def backward(xs, ys, dy):
+            if generated:
+                return m.divisor_vjp(dy[0], 1.75, xs[1])
+            return orig.fmod_other_grad(dy[0], *xs)
+
+        return Case(
+            dict(x=x, y=y), ("y",), lambda t, b: m.fmod(1.75, b), torch.fmod, backward
+        )
+    y[:8] = y.new_tensor([0.125, -1.0, 1.0, -1.0, 1.0, 0.25, -0.75, -0.25])
+
+    def backward(xs, ys, dy):
+        if generated:
+            return m.tensor_vjp(dy[0], *xs)
+        # Use the original backward callback and check both returned values.
+        from types import SimpleNamespace
+
+        ctx = SimpleNamespace(saved_tensors=xs, needs_input_grad=(True, True))
+        return orig._FmodTensor.backward(ctx, dy[0])
+
+    return Case(
+        dict(x=x, y=y),
+        ("x", "y"),
+        lambda t, b: m.fmod_(t.clone(), b),
+        torch.fmod,
+        backward,
     )

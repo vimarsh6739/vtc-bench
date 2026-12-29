@@ -28,6 +28,7 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "fmod_ts_double",
     "ldexp_inplace_integral_complex_double",
     "ldexp_inplace_complex_double",
     "ldexp_inplace_double",

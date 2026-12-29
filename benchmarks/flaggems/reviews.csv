@@ -473,6 +473,9 @@ ops/fmax.py:29:fmax_kernel,selection,unique,ops/fmax.py:99:fmax_backward_kernel,
 ops/fmin.py:30:fmin_kernel,selection,unique,ops/fmin.py:80:_fmin_backward_kernel,
 ops/fmod.py:59:fmod_func,multiple,unique,ops/fmod.py:137:fmod_other_grad,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
 ops/fmod.py:77:fmod_func_tensor_scalar,host,host,@ops/fmod.py:176:backward|@ops/fmod.py:196:backward,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
+ops/fmod_.py:43:fmod_tt,inplace,explicit,ops/fmod.py:137:fmod_other_grad,The hand divisor derivative consumes the truncated quotient. With a scalar divisor the dividend cotangent is a host pass-through.
+ops/fmod_.py:60:fmod_ts,host,none,,The hand divisor derivative consumes the truncated quotient. With a scalar divisor the dividend cotangent is a host pass-through.
+ops/fmod_.py:77:fmod_st,single,explicit,ops/fmod.py:137:fmod_other_grad,The hand divisor derivative consumes the truncated quotient. With a scalar divisor the dividend cotangent is a host pass-through.
 ops/frac_.py:30:frac_func,host,host,@ops/frac_.py:43:backward,The identity autograd callback has no launch. Compare joint value and gradient.
 ops/fractional_max_pool2d.py:20:fractional_max_pool2d_forward_kernel,selection,unique,ops/fractional_max_pool2d.py:138:fractional_max_pool2d_backward_kernel,
 ops/fractional_max_pool3d.py:45:fractional_max_pool3d_forward_kernel,selection,unique,ops/fractional_max_pool3d_backward.py:52:fractional_max_pool3d_backward_kernel,

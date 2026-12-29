@@ -1710,12 +1710,12 @@ ops/fmax.py:99:fmax_backward_kernel,generic,entry,backward,derivative,comparator
 ops/fmin.py:30:fmin_kernel,generic,entry,forward,selection,validated,observed,ops/fmin.py:80:_fmin_backward_kernel,fmin,
 ops/fmin.py:80:_fmin_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,fmin,
 ops/fmod.py:59:fmod_func,generic,pointwise,forward,multiple,validated,observed,ops/fmod.py:137:fmod_other_grad,fmod,
-ops/fmod.py:77:fmod_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/fmod.py:176:backward|@ops/fmod.py:196:backward,,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
-ops/fmod.py:137:fmod_other_grad,generic,pointwise,backward,derivative,comparator,none,,fmod,
+ops/fmod.py:77:fmod_func_tensor_scalar,generic,pointwise,forward,host,validated,observed,@ops/fmod.py:196:backward,fmod_ts|fmod_ts_double,
+ops/fmod.py:137:fmod_other_grad,generic,pointwise,backward,derivative,comparator,none,,fmod|fmod_inplace|fmod_st,
 ops/fmod_.py:28:_div_rz,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/fmod_.py:43:fmod_tt,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/fmod_.py:60:fmod_ts,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/fmod_.py:77:fmod_st,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/fmod_.py:43:fmod_tt,generic,pointwise,forward,inplace,validated,observed,ops/fmod.py:137:fmod_other_grad,fmod_inplace,
+ops/fmod_.py:60:fmod_ts,generic,pointwise,forward,host,validated,observed,@ops/fmod.py:196:backward,fmod_inplace_scalar,
+ops/fmod_.py:77:fmod_st,generic,pointwise,forward,single,validated,observed,ops/fmod.py:137:fmod_other_grad,fmod_st,
 ops/foreach_clamp_max_scalar_list_.py:35:_clamp_max_scalar_fn,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/foreach_maximum_backward.py:90:foreach_maximum_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/foreach_norm_backward.py:91:_aten_pow_scalar,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
