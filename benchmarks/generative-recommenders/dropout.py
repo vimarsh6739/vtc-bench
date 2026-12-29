@@ -136,9 +136,10 @@ def layer_dropout(op, config, dtype, seed, rand, case):
     return case(inputs, forward, reference, auxiliary=reconstructed if config == "replay" else None)
 
 
-def group_dropout(config, seed, rand, case):
+def gated_dropout(op, config, seed, rand, case):
+    group = op == "group-dropout"
     n, heads, width = 71, 3, 47
-    d = heads * width
+    d = heads * width if group else 93
     concat = config in ("concat", "replay")
     silu = config in ("concat", "silu")
     training = config != "eval"
@@ -147,8 +148,8 @@ def group_dropout(config, seed, rand, case):
     inputs = dict(
         x=rand(n, d),
         u=rand(n, d),
-        weight=rand(heads, precision=torch.float32),
-        bias=rand(heads, precision=torch.float32),
+        weight=rand(heads if group else d, precision=torch.float32),
+        bias=rand(heads if group else d, precision=torch.float32),
     )
     options = dict(
         eps=eps,
@@ -156,17 +157,28 @@ def group_dropout(config, seed, rand, case):
         dropout_ratio=probability,
         silu_u=silu,
         concat_ux=concat,
-        num_heads=heads,
-        linear_dim=width,
     )
+    if group:
+        options.update(num_heads=heads, linear_dim=width)
+        fwd = ops.triton_group_norm_mul_dropout_fwd
+        bwd = ops.triton_group_norm_mul_dropout_bwd
+        pitch = d
+    else:
+        fwd = ops.helion_layer_norm_mul_dropout_fwd
+        bwd = ops.helion_layer_norm_mul_dropout_bwd
+        pitch = 1 << (d - 1).bit_length()
     count = 3 if concat else 1
-    keep = inline_mask(rng_seed, n, d, count, probability, count * d, False) if training else 1.0
+    keep = (
+        inline_mask(rng_seed, n, d, count, probability, count * pitch, not group and concat)
+        if training
+        else 1.0
+    )
     extra = {}
 
-    class Group(torch.autograd.Function):
+    class Gated(torch.autograd.Function):
         @staticmethod
         def forward(ctx, x, u, w, b):
-            y, m, r, *meta = ops.triton_group_norm_mul_dropout_fwd(x, u, w, b, seed=rng_seed, **options)
+            y, m, r, *meta = fwd(x, u, w, b, seed=rng_seed, **options)
             ctx.save_for_backward(x, u, w, b, m, r)
             ctx.meta = meta
             return y
@@ -174,7 +186,7 @@ def group_dropout(config, seed, rand, case):
         @staticmethod
         def backward(ctx, dy):
             *launch, returned = ctx.meta
-            dx, du, dw, db, y = ops.triton_group_norm_mul_dropout_bwd(
+            dx, du, dw, db, y = bwd(
                 dy, *ctx.saved_tensors, *launch, seed=returned, compute_y=config == "replay", **options
             )
             if config == "replay":
@@ -182,7 +194,10 @@ def group_dropout(config, seed, rand, case):
             return dx, du, dw, db
 
     def reference(x, u, w, b):
-        z = F.group_norm(x.reshape(n, heads, width), heads, w, b, eps).reshape(n, d)
+        if group:
+            z = F.group_norm(x.reshape(n, heads, width), heads, w, b, eps).reshape(n, d)
+        else:
+            z = F.layer_norm(x, (d,), w, b, eps)
         if silu:
             u = F.silu(u)
         y = z * u
@@ -193,4 +208,4 @@ def group_dropout(config, seed, rand, case):
     def reconstructed(oracle):
         return {"replayed_y": oracle[0] if oracle is not None else extra.pop("y")}
 
-    return case(inputs, Group.apply, reference, auxiliary=reconstructed if config == "replay" else None)
+    return case(inputs, Gated.apply, reference, auxiliary=reconstructed if config == "replay" else None)

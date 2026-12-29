@@ -195,4 +195,11 @@ OPS = {
         ("default", "concat", "silu", "replay", "eval"),
         single=False,
     ),
+    "helion-dropout": Op(
+        "triton/triton_hstu_linear.py",
+        "_helion_ln_mul_dropout_fwd",
+        ("_helion_ln_mul_dropout_bwd_dx_du", "_helion_ln_mul_dropout_bwd_dwdb"),
+        ("default", "concat", "silu", "replay", "eval"),
+        single=False,
+    ),
 }

@@ -210,10 +210,10 @@ def make_case(op, config, dtype, seed, *, generated):
 
         return layer_dropout(op, config, dtype, seed, rand, Case)
 
-    if op == "group-dropout":
-        from dropout import group_dropout
+    if op in ("group-dropout", "helion-dropout"):
+        from dropout import gated_dropout
 
-        return group_dropout(config, seed, rand, Case)
+        return gated_dropout(op, config, seed, rand, Case)
 
     if op == "position":
         from generative_recommenders.ops.triton.triton_position import (
