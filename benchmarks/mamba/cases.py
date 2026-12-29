@@ -1,0 +1,102 @@
+"""Per-definition math and launch boundaries. Only workers import Mamba."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+# The first entry is the representative configuration.
+CONFIGS = {
+    "swiglu": ("default", "tail"),
+    "layer-norm": ("default", "parallel", "rms"),
+    "gated-norm": ("default", "pre-gate", "no-gate"),
+}
+
+
+@dataclass
+class Case:
+    inputs: dict
+    oracle: Callable
+    forward: Callable
+    handwritten: tuple[str, ...]
+    # Raw stages return (outputs, saved) and receive inputs, outputs, saved, seeds.
+    backward: Callable | None = None
+    active: tuple[str, ...] | None = None
+
+
+def make_case(op, config, dtype, generated):
+    import torch
+    from torch.nn import functional as F
+
+    def rand(*shape):
+        return torch.randn(shape).to(dtype)
+
+    if op == "swiglu":
+        from mamba_ssm.ops.triton.k_activations import swiglu
+
+        def oracle(xy):
+            x, y = xy.chunk(2, -1)
+            return F.silu(x) * y
+
+        xy = rand(257, 2 * (512 if config == "default" else 129))
+        return Case({"xy": xy}, oracle, lambda xy: swiglu(xy), ("_swiglu_bwd_kernel",))
+
+    if op == "gated-norm":
+        from mamba_ssm.ops.triton.layernorm_gated import layernorm_fn
+
+        width = 512
+        before = config != "pre-gate"
+        rms = config != "no-gate"
+        group = 64 if rms else width
+        data = {"x": rand(193, width), "weight": torch.randn(width)}
+        if config != "pre-gate":
+            data["bias"] = torch.randn(width)
+        if config != "no-gate":
+            data["z"] = rand(193, width)
+
+        def oracle(x, weight, bias=None, z=None):
+            u = x if before else x * F.silu(z)
+            u = u.reshape(-1, group)
+            if not rms:
+                u = u - u.mean(-1, keepdim=True)
+            value = (u * (u.square().mean(-1, keepdim=True) + 1e-5).rsqrt()).reshape_as(x) * weight
+            if bias is not None:
+                value = value + bias
+            return value * F.silu(z) if before and z is not None else value
+
+        def forward(x, weight, bias=None, z=None):
+            return layernorm_fn(x, weight, bias, z, 1e-5, group, before, rms)
+
+        return Case(data, oracle, forward, ("_layer_norm_bwd_kernel",))
+
+    if op == "layer-norm":
+        from mamba_ssm.ops.triton.layer_norm import layer_norm_fn
+
+        shape = (131, 384)
+        data = {"x": rand(*shape), "weight": torch.randn(shape[-1])}
+        parallel = config == "parallel"
+        rms = config == "rms"
+        if not rms:
+            data["bias"] = torch.randn(shape[-1])
+        if parallel:
+            data.update(
+                residual=rand(*shape),
+                x1=rand(*shape),
+                weight1=torch.randn(shape[-1]),
+                bias1=torch.randn(shape[-1]),
+            )
+
+        def forward(x, weight, bias=None, **kw):
+            return layer_norm_fn(x, weight, bias, **kw, eps=1e-5, prenorm=parallel, is_rms_norm=rms)
+
+        def oracle(x, weight, bias=None, **kw):
+            if parallel:
+                x = x + kw["x1"] + kw["residual"]
+            u = x if rms else x - x.mean(-1, keepdim=True)
+            u = u * (u.square().mean(-1, keepdim=True) + 1e-5).rsqrt()
+            out = u * weight if rms else u * weight + bias
+            if parallel:
+                return out, u * kw["weight1"] + kw["bias1"], x
+            return out
+
+        return Case(data, oracle, forward, ("_layer_norm_bwd_kernel",))
+
+    raise ValueError(op)

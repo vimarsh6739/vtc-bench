@@ -1,9 +1,9 @@
 """Cross-check the ledger against all Triton definitions in the frozen checkout."""
 
 import ast
+import re
 from collections import Counter
 from pathlib import Path
-import re
 
 
 def audit():
@@ -22,7 +22,7 @@ def audit():
     counts = {}
     listed = Counter()
     for part in ledger.split("\n## ")[1:]:
-        rows = re.findall(r"^\| [^|]+ \| ([^|]+\.py) \| `(\w+)` \|", part, re.M)
+        rows = re.findall(r"^\| [^|]+ \| ([^|]+\.py) \| `(\w+)` \|", part, re.MULTILINE)
         if rows:
             counts[part.splitlines()[0]] = len(rows)
             listed.update(rows)

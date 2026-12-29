@@ -41,6 +41,17 @@ python run-benchmark.py jvp --op qgdn-pre --check-only
 python run-benchmark.py jvp --op qgdn-pre
 ```
 
+## Mamba
+
+The [Mamba suite](benchmarks/mamba/) pairs individual Triton primals
+with upstream and generated reverse work. See the [kernel inventory](benchmarks/mamba/TRACKING.md).
+
+```sh
+git submodule update --init -- mamba-ref mamba-vtc
+python run-benchmark.py mamba --list
+python run-benchmark.py mamba --op swiglu --check-only
+```
+
 ## Artifact evaluation
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev35`](https://github.com/EnzymeAD/vtc/commit/9f3c7a7a42b4f1248d115b84fbab195eb7f0dc9f), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.

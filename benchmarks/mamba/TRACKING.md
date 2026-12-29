@@ -20,8 +20,8 @@ are included below.
 | ID | Source | Triton definition | Status | Scope and original derivative |
 | --- | --- | --- | --- | --- |
 | swiglu | k_activations.py | `_swiglu_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1a8b1d8) | Split XY, optional recomputation and preallocated destinations |
-| gated-norm | layernorm_gated.py | `_layer_norm_fwd_1pass_kernel` | Pending | Grouped LN or RMS, gate either side, weight and bias reductions |
-| layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | Pending | Residual, dropout, parallel branch, affine reduction and optional recomputation |
+| gated-norm | layernorm_gated.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/f78dfee) | Grouped LN or RMS, gate either side, weight and bias reductions |
+| layer-norm | layer_norm.py | `_layer_norm_fwd_1pass_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/1c5cbc1) | Residual, dropout, parallel branch, affine reduction and optional recomputation |
 | bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | Pending | One invocation per active factor with optional accumulated residual |
 | state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | Pending | Recurrent scan, two outputs, block reduction and optional state conversion |
 | chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | Pending | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
@@ -95,3 +95,39 @@ are counted once. These are mappings, not additional training targets.
 | angle | mamba3/utils.py | `sech2_approx` | Backward helper |
 | gate | mamba3/utils.py | `sigmoid_approx` | Builtin sigmoid |
 | gate | mamba3/utils.py | `silu` | SiLU expression |
+
+## Validation and integration notes
+
+- **SwiGLU** uses the original forward autotuner. Plain reverse borrows the
+  seed. The optional recomputation path copies the seed into the supplied
+  output layout. Strided packed destinations, repeated backward and zero
+  gradients passed FP64 checks in FP32, FP16 and BF16.
+- **Gated norm** binds the two pointer-presence heuristics explicitly for
+  reverse. Existing FP32 mean and reciprocal standard deviation are passive
+  saved outputs. Shared affine gradients accumulate in FP32. The upstream
+  suite passed 40 cases with 24 upstream skips. Three extra FP64 checks
+  cover padded recomputation, both gate orders and saved-statistic integrity.
+- **LayerNorm** passes the three pointer heuristics directly at both
+  launch sites to put the existing autotuner directly over the JIT
+  function. Its body is unchanged. Autograd retains the input, optional
+  residual and second input by reference in place of the accumulated
+  residual. This can keep more input storage alive. It reuses forward
+  RNG seeds, mean and reciprocal standard deviation. Tests cover parallel
+  outputs, prenorm residual seeds, mixed precision, row scaling, masks
+  and the linear wrapper's recomputation. Row scale stays passive.
+
+## Compiler observations
+
+**Active inline PTX, Mamba-3 angle and SISO.** VTC dev35 on sm_120
+reports `could not compute the adjoint` for `tt.elementwise_inline_asm`
+with each of `tanh.approx.f32`, `sin.approx.f32` and `cos.approx.f32`.
+These are unsupported AD operations. The corresponding math builtins
+differentiate and pass FP64 forward and reverse checks on the same inputs.
+These commands require VTC and CUDA but do not import Mamba.
+
+```sh
+for fn in tanh sin cos; do
+  python benchmarks/mamba/inline_ptx.py "$fn"  # expected compilation error
+  python benchmarks/mamba/inline_ptx.py "$fn" --builtin
+done
+```
