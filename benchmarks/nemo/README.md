@@ -5,6 +5,8 @@ in an isolated environment with the two pinned submodules. The runner
 imports source files directly, without initializing NeMo models or
 installing either tree. See [the inventory](TRACKING.md) for the mapping
 from operator to kernel and the exact scope of each comparison.
+See [compiler measurements](performance.md) for the 58-case dev35
+control, the dev36 changes and the commands to reproduce both.
 The [initial validation report](VALIDATION.md) covers the original 53 paired cases,
 two reference discrepancies and two timing smoke tests. See
 [NeMo correctness tests](UPSTREAM.md) for the larger ASR dependencies

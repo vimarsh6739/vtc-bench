@@ -95,29 +95,45 @@ builds then took large BF16 KL from 73.6 to 48.4 µs and paired production
 projection from 555.3 to 459.2 µs. These last two comparisons change the
 primal program presented to the compiler.
 
-The development compiler also passed all 124 Triton lit tests through
+The development compiler passed all 124 Triton lit tests through
 the nested-cache fix. The previous compiler failed the four-warp
 barrier probe, the two-tile saved reduction and the bounded recurrence
 with two early exits. Focused GPU tests now pass all three. In a separate
 CTC trial, marking the actual 1,027-class loss as a saved output passed
-the FP64 check. The small FP32, BF16 and large BF16 trials generated
-identical native reverse instructions with and without the saved loss.
-The caller keeps its existing seed-only launch.
+the FP64 check. On the final dev36 build, the four standard cases and
+the wide diagnostic generated identical reverse instructions with and
+without the saved loss. The caller keeps its existing seed-only launch.
+
+### Dev36 validation
+
+See the [compiler measurements](performance.md) for the
+compiler-only comparison and the two caller changes. The updated
+[compiler](https://github.com/EnzymeAD/Enzyme-JAX/compare/315893296f94e125e106e6e510394e4035d81911...7cc764483a116697d32f2929021ee162d76a6cbe)
+and [VTC](https://github.com/EnzymeAD/vtc/commit/498a26431f5272f0a7b63d1fc2cf5882a9b8dd68)
+pass all 58 standard pairs at seed 42. VTC also passes all three
+diagnostics. The frozen failures remain separate from timings.
+
+Re-run these checks from the benchmark root with the pinned dev36 build.
+
+| Area | Script and arguments in `benchmarks/nemo/repro/` | Result on RTX 5090 |
+| --- | --- | --- |
+| Reverse barriers | `barrier.py` | Correct inverse rotation in all five trials each at one and four warps |
+| Nested pointer analysis | `saved_reduction.py` | Both one and two class blocks pass |
+| Loop lowering | `loop.py bounded` and `loop.py exits` | Both pass. The second used to leave a dead branch cache |
+| Large offsets | `large_offsets.py vtc` | Maximum relative L2 2.42e-7 with the last head at 65,600 or 2,147,483,712 elements |
+| Lattice cancellation | `lattice_accuracy.py vtc` | FP32 target mass error 3.33e-7. Replace `vtc` with `ref` for the frozen failure |
+| Packed CTC | `ctc_accuracy.py vtc` | All entries within the original upstream tolerance against FP64 |
 
 ## Compiler follow-up
 
-The integrated callers work with the pinned compiler. The focused
-probes below keep the failures and costs reproducible for later work.
-
 | Area | Affected kernels | Evidence and next investigation |
 | --- | --- | --- |
-| Correctness | RNN-T lattice | [Barrier probe](repro/barrier.py) loses inter-warp contributions. Check reverse ordering across iterations. The integrated recurrence carries a diagonal in registers. |
-| Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) exercises device-dependent lengths and multiple exits. Reduce the gap between shape-derived scratch bounds and actual lengths. |
-| Saved outputs | CTC and vocabulary projection | [Nested reduction](repro/saved_reduction.py) fails pointer analysis with two class tiles. Prove that read-only loop accesses cannot alias the saved store. |
-| Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) shows recompilation with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
-| Resource pressure | Both projections, packed convolution and attention | [FP32 tile probe](repro/chunk_resources.py) exceeds SM120 shared memory. Check spills, scratch and reuse of the projected logits. |
+| Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) with `unbounded` still needs a bound on tape length. Reduce the gap between shape-derived scratch bounds and actual lengths. |
+| Replay and storage | CTC and vocabulary projection | The optional saved outputs now compile. Reusing only the final loss or log normalizer leaves intermediate recurrence storage intact. Investigate storing less of the recurrence and replaying only cheap terms. |
+| Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) still compiles three variants with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
+| Resource pressure | Both projections, packed convolution and attention | [FP32 tile probe](repro/chunk_resources.py) still asks for 114,688 shared bytes on SM120. Inspect spills, shared storage and reuse of projected logits. |
 | Deterministic reductions | Packed convolution and attention | The caller replicates inputs for overlapping windows or issues ordered reverse launches. Explore fixed-order reductions with lower temporary storage and more parallelism. |
-| Numerical accuracy | CTC | [Production probe](repro/ctc_accuracy.py) measures FP32 cancellation. Preserve the FP64 checks when optimizing recurrence arithmetic. |
+| Numerical accuracy | CTC and RNN-T lattice | Keep the independent FP64 checks and mass identities when optimizing recurrence arithmetic. |
 
 ## Ten training primals
 
@@ -216,12 +232,13 @@ The original alpha recurrence uses a global store, `tl.debug_barrier`
 and a cross-warp read of the preceding diagonal. Its generated reverse
 lost contributions nondeterministically for a 65 by 66 lattice. Run
 `python benchmarks/nemo/repro/barrier.py` to isolate this without NeMo.
-The one-warp control gives an exact inverse rotation. With four warps
-one run missed 44 of 128 entries. Counts can vary. The generated IR
-lacks an inter-iteration barrier between reverse scatter additions and
-the next reads. This appears to be a synchronization issue in reverse
-generation. The integrated primal carries the previous diagonal
-directly through the loop and uses a masked register gather.
+On dev35 the one-warp control gave an exact inverse rotation, while
+one four-warp run missed 44 of 128 entries. The generated IR lacked an
+inter-iteration barrier between reverse scatter additions and the next
+reads. Dev36 preserves this synchronization in the reverse sweep.
+The integrated primal still carries the previous diagonal directly
+through the loop. Dev36 inverts its masked register rotation with one
+gather, eliminating a loop of per-lane reductions.
 
 Both original empty and invalid exits now share a branch, preserving
 the distinction between infinity and NaN. An unreachable terminal state
@@ -243,13 +260,14 @@ To isolate two separate tape-lowering issues, run
 `python benchmarks/nemo/repro/loop.py bounded` for the passing control.
 With `unbounded` the compiler reports
 `cannot prove a constant upper bound for Triton tape length`. This is a
-documented limitation for GPU lengths. With `exits`, the same bounded
-loop with two early returns fails to parse the generated MLIR with an
-unregistered dialect. The lattice had residual Enzyme tape operations.
-A nested conditional also produced `memref.cast ... unsupported use of a
-Triton tape`. The explicit bound and single exit are caller workarounds.
-Compiler opportunities include path-sensitive lowering of loop tapes
-and a tighter scratch bound for ragged lengths.
+documented limitation for GPU lengths. With `exits` the bounded loop
+has two early returns. On dev35 the generated MLIR still contained
+Enzyme cache operations and Triton reported an unregistered dialect.
+Dev36 runs Enzyme's dead-cache cleanup once more if a cache survives
+reverse simplification. Both bounded probes now pass. A separate nested
+conditional originally produced `memref.cast ... unsupported use of a
+Triton tape`. The integrated kernel keeps the explicit bound and
+single exit.
 
 The separate `rnnt-loss/large-fp32` diagnostic uses the 65 × 66
 lattice of the FP64 case. The frozen target gradient exceeded both FP32
@@ -285,13 +303,13 @@ seed mask suppress it for ignored losses. Empty sequences use an early
 exit, and a shape-derived bound covers every possible frame count on
 a graph replay. The original forward still writes alpha. The combined
 reverse omits its writes and reads no saved alpha. The saved-output
-specialization rejected the nested class loop for 1,027 classes with
-`saved-output-args requires known pointer accesses`. To reproduce this compiler limitation, run
-`python benchmarks/nemo/repro/saved_reduction.py`. A disjoint output
-and one class block pass. With two blocks, the nested loop over a
-read-only input triggers the pointer error. More precise alias analysis
-for pointer bases across loop boundaries could permit reuse. The reverse
-uses a fresh zero buffer even for gaps and slack. A zero-width label array
+specialization used to reject the nested class loop for 1,027 classes
+with `saved-output-args requires known pointer accesses`. Run
+`python benchmarks/nemo/repro/saved_reduction.py`. Dev36 traces nested
+scratch views to their private allocation. Both class-block counts now
+pass. Marking the loss as saved did not change the native reverse
+instructions in the five cases tested. The reverse uses a fresh zero
+buffer even for gaps and slack. A zero-width label array
 gets a one-element unread placeholder because VTC cannot verify disjoint
 storage for an empty tensor and a borrowed output seed.
 
@@ -426,7 +444,13 @@ Both modes differentiate the same projection, streamed vocabulary
 normalization and score selection. The public forward keeps its original
 log-sum-exp store. Reverse skips the store and recomputes the reduction,
 so the caller no longer retains this output. The optional saved-output
-path hit the same nested-loop pointer analysis error as CTC. A chunk
+path originally hit the same nested-loop pointer analysis error as CTC.
+With dev36, a trial retaining the forward log normalizer and marking
+it as a passive saved output passed the atomic, chunked, production and
+packed FP64 checks. Production still executed the dot loop and four
+reductions, needed 603,648 scratch bytes per program and reported
+308 spills versus 302 without the saved output. The caller keeps the
+existing replay and frees the forward normalizer. A chunk
 offset and a packed/dense switch let the original primal select rows for
 backward-only pruning. Unused rows are masked before replaying the dot.
 An explicit BF16 dot option preserves operand rounding when widening
@@ -462,13 +486,14 @@ Three opportunities stand out on the tested RTX 5090.
   chunk tile (128, 32, 128 with four warps and four stages) requires
   114,688 shared bytes in reverse, exceeding the 101,376-byte limit.
   The comparison uses the second (128, 64, 128 with four warps and three
-  stages) in both arms. This tile works but reports 4,826 spills versus
-  1,190 in the original. This is a scheduling and register pressure issue.
+  stages) in both arms. This tile works but reported 4,826 spills on
+  dev35 and 4,464 on dev36 versus 1,190 in the original. Investigate
+  scheduling and register pressure.
 * Run `python run-benchmark.py nemo --op rnnt-joint --config production --check-only`.
-  Reverse used 603,648 bytes of global scratch per program and the phase
-  peaked at 8,630,784 additional bytes versus 5,095,424 originally.
-  Reusing the saved normalization and avoiding physical copies of
-  broadcast inputs could reduce the working set.
+  Both compiler builds used 603,648 bytes of global scratch per program.
+  The backward phase peaked at 8,630,784 additional bytes versus
+  5,095,424 for NeMo. Explore replaying less of the normalization and
+  avoiding physical copies of broadcast inputs.
 
 ### Zero-sized inputs
 
