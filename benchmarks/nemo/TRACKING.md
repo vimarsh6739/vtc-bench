@@ -40,15 +40,19 @@ overlapping test runs during integration.
 
 The 64 GiB attention fixture was the only skip. Both arms passed an
 additional large-stride offset probe on 32 GiB cards, described below.
-The full 64 GiB stress case is still unverified. No performance sweep
-or compiler change is part of this integration.
+The full 64 GiB stress case is still unverified.
 
 The [fresh-clone results](VALIDATION.md) give per-configuration errors,
 thresholds, launch counts, version pins and smoke timings. **All 53
-standard cases passed in both arms.** VTC also passed the two independent
+original cases passed in both arms.** VTC also passed the two independent
 diagnostics where the frozen gradient failed. The runner checks the
 generated reverse name and count, and an inventory test verifies that
 exactly the 15 standalone backward definitions have been removed.
+
+The dev35 follow-up adds four [larger vocabulary cases](README.md#larger-rnn-t-grids)
+and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both arms passed
+all 57 standard comparisons. The three reference diagnostics stay
+outside the timing set.
 
 ## Compiler follow-up
 
@@ -197,6 +201,19 @@ A nested conditional also produced `memref.cast ... unsupported use of a
 Triton tape`. The explicit bound and single exit are caller workarounds.
 Compiler opportunities include path-sensitive lowering of loop tapes
 and a tighter scratch bound for ragged lengths.
+
+The separate `rnnt-loss/large-fp32` diagnostic uses the 65 × 66
+lattice of the FP64 case. The frozen target gradient exceeded both FP32
+limits at seed 42 (relative L2 1.19e-5, relative maximum 1.89e-5).
+VTC reached 1.62e-6 and 2.43e-6. Each complete path emits each target
+once and consumes one blank per frame, so the corresponding gradients
+must each sum to the negative loss cotangent. The largest target sum
+error on the first example was 1.58e-5 for NeMo and 1.65e-7 for VTC.
+Replaying the same FP32 inputs in FP64 reduced NeMo's error to 1.25e-14.
+This is consistent with cancellation in the handwritten expression
+that subtracts the sequence log likelihood from a sum of log scores.
+Run `python benchmarks/nemo/repro/lattice_accuracy.py ref` (expected
+FP32 failure) and repeat with `vtc`. This case has no timing ratio.
 
 ### Packed CTC
 

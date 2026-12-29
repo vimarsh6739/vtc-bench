@@ -5,7 +5,7 @@ in an isolated environment with the two pinned submodules. The runner
 imports source files directly, without initializing NeMo models or
 installing either tree. See [the inventory](TRACKING.md) for the mapping
 from operator to kernel and the exact scope of each comparison.
-The [validation report](VALIDATION.md) covers all 53 paired cases,
+The [initial validation report](VALIDATION.md) covers the original 53 paired cases,
 two reference discrepancies and two timing smoke tests. See
 [NeMo correctness tests](UPSTREAM.md) for the larger ASR dependencies
 and exact test selection.
@@ -58,6 +58,15 @@ conversions and reductions. A kernel ratio is emitted only when both
 arms have one Triton kernel in that phase. Timings exclude Python and
 other host overhead. The runner checks the event order and the final
 replayed values.
+
+### Larger RNN-T grids
+
+The log probability and KL comparisons each have `large-bf16` and
+`large-fp32` cases. These use 3 × 127 × 33 rows of 1,025 classes
+(12,573 programs) to exercise multiple waves and non-power-of-two
+strides. The original tests use 264 programs. Use
+`python run-benchmark.py nemo --op rnnt-kl --config large-bf16 --phase both`.
+The default suite now has 57 comparisons.
 
 ### Reference diagnostics
 

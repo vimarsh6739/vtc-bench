@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 # The first configuration is the default for each operator.
 CONFIGS = {
-    "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64", "blank-only"),
-    "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64"),
+    "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64", "blank-only", "large-bf16", "large-fp32"),
+    "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64", "large-bf16", "large-fp32"),
     "rnnt-loss": ("fp32", "time-short", "bf16", "fp16", "fp64"),
     "ctc": ("fp32", "bf16", "fp16"),
     "depthwise": ("fp32", "asymmetric", "bf16", "fp16"),
@@ -30,7 +30,11 @@ CONFIGS = {
 
 
 # Independent diagnostic inputs with known FP64 mismatches in the frozen arm.
-DIAGNOSTICS = {"rnnt-logprobs": ("collision",), "ctc": ("wide",)}
+DIAGNOSTICS = {
+    "rnnt-logprobs": ("collision",),
+    "rnnt-loss": ("large-fp32",),
+    "ctc": ("wide",),
+}
 
 
 @dataclass
@@ -67,22 +71,24 @@ def configure_tuning(module, autotune):
 def make_case(op, config, autotune=False):
     import torch
 
+    large = config.startswith("large-")
+    config = config.removeprefix("large-")
     precision = config if config in ("fp16", "bf16", "fp64") else "fp32"
     dtype = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32, "fp64": torch.float64}[
         precision
     ]
 
+    vocab_shape = (3, 127, 33, 1025) if large else (3, 11, 8, 1025)
     if op == "rnnt-kl":
         from nemo.collections.asr.parts.turbo_transducer.rnnt_consistency_triton import (
             kl_loss_triton,
         )
 
         symmetric = config != "asymmetric"
-        shape = (3, 11, 8, 1025)
         tensors = {
-            "teacher": torch.randn(shape).to(dtype),
-            "student": torch.randn(shape).to(dtype),
-            "mask": torch.rand(shape[:-1]) > 0.25,
+            "teacher": torch.randn(vocab_shape).to(dtype),
+            "student": torch.randn(vocab_shape).to(dtype),
+            "mask": torch.rand(vocab_shape[:-1]) > 0.25,
         }
         active = ("teacher", "student") if symmetric else ("student",)
 
@@ -114,15 +120,15 @@ def make_case(op, config, autotune=False):
             rnnt_logprobs_triton,
         )
 
-        batch, time, steps, vocab = 3, 11, 8, 1025
+        batch, time, steps, vocab = vocab_shape
         if config == "blank-only":
             steps = 1
         blank = 0
         tensors = {
             "logits": torch.randn(batch, time, steps, vocab).to(dtype),
             "targets": torch.randint(1, vocab, (batch, steps - 1)),
-            "src": torch.tensor([time, 6, 1]),
-            "tgt": torch.tensor([steps - 1, min(steps - 1, 4), 0]),
+            "src": torch.tensor([time, 110, 63] if large else [time, 6, 1]),
+            "tgt": torch.tensor([32, 30, 16] if large else [steps - 1, min(steps - 1, 4), 0]),
         }
 
         if config == "collision":
@@ -159,7 +165,7 @@ def make_case(op, config, autotune=False):
             rnnt_loss_from_logprobs_triton,
         )
 
-        time, steps = (65, 66) if config == "fp64" else (13, 8)
+        time, steps = (65, 66) if large or config == "fp64" else (13, 8)
         if config == "time-short":
             time, steps = steps, time
         # Generate two log probabilities at each state. The third transition
