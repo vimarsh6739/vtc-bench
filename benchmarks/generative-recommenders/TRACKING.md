@@ -48,8 +48,8 @@ are identified under [gating and dropout](#fused-normalization-gating-and-dropou
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs and 12 upstream cases passed, property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs and partial-wave test passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | testing packed TMA and target window corrections, upstream property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | direct grid under revalidation after shared window correction | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
@@ -553,6 +553,48 @@ All passed. To run these in the FBGEMM environment use
 ```sh
 python benchmarks/generative-recommenders/repros/upstream_cases.py attention
 ```
+
+**Upstream TMA row strides.** The preprocessing API splits U, V, Q and K
+from one packed projection. Upstream constructs TMA descriptors with
+row strides of 64, 64 and 32 for a two-head case with dimensions 32 and
+16. The actual stride for each view is 192. The unmodified TMA forward
+has relative L2 error 2.202 against FP64 on these views, and 1.86e-7
+on their contiguous copies. The fork supplies the actual row stride and
+the span of the heads for each view, in full and cached attention. Both
+layouts then give 1.86e-7. The paired TMA case uses contiguous inputs.
+This is a caller-side forward issue. The descriptor reproducer below
+imports the unmodified reference directly.
+
+**Upstream diagonal overlap.** For 128 rows with 48 history items and
+80 targets, a window of 11 exposes a forward indexing error. On the
+32 × 64 schedule the history sweep starts at 37. Its single tile
+covers [37, 101) and the diagonal sweep starts at 96. Rows 96 through
+100 count 13 visible keys instead of 12. With 32 × 32 tiles all counts
+are correct. The standalone test uses TMA to run both fixed tiles in
+the original checkout. The pointer path has the same issue, including
+in the dormant persistent definition. The fork aligns the start of
+the separate history sweep down to a key-tile boundary so it ends
+before the diagonal. Existing attention masks exclude the additional
+early keys. The unfounded divisibility hint on a tile offset was removed.
+Both tests below return a nonzero exit on the reference.
+
+```sh
+p=benchmarks/generative-recommenders/repros
+python "$p/attention_stride.py" ref
+python "$p/attention_stride.py" vtc
+python "$p/attention_target.py" ref
+python "$p/attention_target.py" vtc
+```
+
+With the paired 129-row final sequence, 84 targets and a window of
+11, the frozen pointer port has a 0.0161 relative L2 error at 32 × 64
+and 1.54e-7 at 16 × 32, 32 × 128 and 64 × 64. The fork gives 1.54e-7
+at all four shapes. The paired `context-window` case uses 17 keys,
+keeping the sweeps separate for all upstream tile shapes. Both arms
+then give 1.59e-7 at these four shapes. The fork regression still
+exercises the exact 11-key counterexample. No tuning candidate was
+removed. The TLX-specific interval helper (19) has similar arithmetic
+and requires a separate check on supported hardware.
 
 **Caller interactions.** The original backward returned inference
 tensors. When Q, K and V are one leaf, PyTorch may accumulate the three
