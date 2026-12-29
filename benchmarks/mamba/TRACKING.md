@@ -510,6 +510,39 @@ PY
 done
 ```
 
+### Long angle scan at the 2π boundary
+
+[The angle stress test](angle_rounding.py) uses seed 42, 2,345 tokens,
+eight heads and 32 angles. In **each** precision the same single
+coordinate out of 600,320 on both trees was on the opposite side of
+the 2π wrap from FP64. The raw primal fails the peak error limit.
+The terminal state, all three input gradients, the zero cotangent,
+a repeat and mutation checks passed. The circular errors also meet
+the precision-specific limits. They do not override the raw failure.
+The standalone command exits nonzero on both trees and keeps this
+case separate from timing.
+
+| Precision | Time, head, channel | FP64 | Triton | PTX tanh then FP64 | Worst input gradient L2, upstream / VTC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FP32 | 1292, 3, 3 | 0.000008483 | 6.283165 | 6.283166 | 6.14e−6 / 1.42e−7 |
+| FP16 | 1765, 7, 15 | 0.00001882 | 6.28125 | 6.283182 | 2.07e−4 / 2.07e−4 |
+| BF16 | 1610, 3, 12 | 0.00001838 | 6.28125 | 6.283183 | 1.65e−3 / 1.65e−3 |
+
+The control samples just the upstream `tanh.approx.f32` helper,
+then computes the multiplication, prefix scan and modulo in FP64.
+This alone accounts for the turn choice at every discrepant
+coordinate. The absolute circular error in FP32 is at most 5.78e−5
+radians. The public forward retains the original PTX. This is a
+forward numerical issue, separate from differentiating inline assembly.
+A future change to the approximation should check both the raw angle
+and its rotary consumer.
+
+```sh
+for arm in ref vtc; do
+  python benchmarks/mamba/angle_rounding.py "$arm"
+done
+```
+
 **Blackwell SISO regression.** With `return_final_states=False`,
 `mamba3_siso_combined` returns a tensor. The upstream test unpacks
 `out_kernel, *_`, losing the batch dimension. Its shape assertion fails

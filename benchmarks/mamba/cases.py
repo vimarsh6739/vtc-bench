@@ -283,46 +283,15 @@ def make_case(op, config, dtype, generated):
         return Case(data, oracle, forward, tuple(f"_chunk_scan_bwd_{k}_kernel" for k in parts), backward)
 
     if op == "angle-dt":
-        import math
-
-        from mamba_ssm.ops.triton.mamba3.angle_dt import angle_dt_bwd, angle_dt_fwd
-
         packed, final = config == "packed", config != "plain"
         b, t, h, n = 1 if packed else 2, 149, 3, 13
-        lengths = (11, 75, 63)
+        lengths = (11, 75, 63) if packed else None
         data = {"angle": rand(b, t, h, n), "dt": 0.001 + 0.039 * torch.rand(b, h, t)}
         if final:
             data["init_state"] = torch.randn(len(lengths) if packed else b, h, n)
-        active = tuple(data)
         if packed:
             data["cu_seqlens"] = torch.tensor([0, 11, 86, t], dtype=torch.int32)
-
-        def oracle(angle, dt, init_state=None, cu_seqlens=None):
-            v = angle.tanh() * math.pi * dt.transpose(1, 2).unsqueeze(-1)
-            parts = v.squeeze(0).split(lengths) if packed else v.unbind()
-            sums = []
-            for i, part in enumerate(parts):
-                a = part.cumsum(0) + (init_state[i] if init_state is not None else 0)
-                sums.append(torch.remainder(a, 2 * math.pi))
-            full = torch.cat(sums).unsqueeze(0) if packed else torch.stack(sums)
-            return (full, torch.stack([s[-1] for s in sums])) if final else full
-
-        def forward(**values):
-            return angle_dt_fwd(**values, chunk_size=64, return_output_state=final), ()
-
-        def backward(inputs, outputs, state, seeds):
-            grads = angle_dt_bwd(
-                seeds[0],
-                inputs["angle"],
-                inputs["dt"],
-                "init_state" in inputs,
-                64,
-                seeds[1] if final else None,
-                inputs.get("cu_seqlens"),
-            )
-            return grads[: len(active)]
-
-        return Case(data, oracle, forward, ("angle_dt_bwd_kernel",), backward, active)
+        return angle_case(data, final=final, lengths=lengths)
 
     if op == "segsum":
         from mamba_ssm.ops.triton.mamba3 import mamba3_mimo_utils as mod
@@ -406,3 +375,41 @@ def make_case(op, config, dtype, generated):
         )
 
     raise ValueError(op)
+
+
+def angle_case(data, *, final, lengths=None):
+    """Shared binding and oracle for standard cases and the modulo-boundary diagnostic."""
+    import math
+
+    import torch
+    from mamba_ssm.ops.triton.mamba3.angle_dt import angle_dt_bwd, angle_dt_fwd
+
+    packed = lengths is not None
+    active = tuple(k for k in data if k != "cu_seqlens")
+
+    def oracle(angle, dt, init_state=None, cu_seqlens=None):
+        v = angle.tanh() * math.pi * dt.transpose(1, 2).unsqueeze(-1)
+        parts = v.squeeze(0).split(lengths) if packed else v.unbind()
+        sums = []
+        for i, part in enumerate(parts):
+            a = part.cumsum(0) + (init_state[i] if init_state is not None else 0)
+            sums.append(torch.remainder(a, 2 * math.pi))
+        full = torch.cat(sums).unsqueeze(0) if packed else torch.stack(sums)
+        return (full, torch.stack([s[-1] for s in sums])) if final else full
+
+    def forward(**values):
+        return angle_dt_fwd(**values, chunk_size=64, return_output_state=final), ()
+
+    def backward(inputs, outputs, state, seeds):
+        grads = angle_dt_bwd(
+            seeds[0],
+            inputs["angle"],
+            inputs["dt"],
+            "init_state" in inputs,
+            64,
+            seeds[1] if final else None,
+            inputs.get("cu_seqlens"),
+        )
+        return grads[: len(active)]
+
+    return Case(data, oracle, forward, ("angle_dt_bwd_kernel",), backward, active)
