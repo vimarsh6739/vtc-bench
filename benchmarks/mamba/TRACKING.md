@@ -212,6 +212,13 @@ are counted once. These are mappings, not additional training targets.
   There is no extra history. The cost is temporary input and gradient
   memory for the maximum tile count in the existing autotune space.
   FP64 checks cover an 80×80 state, a partial chunk and exact repeats.
+- **Chunk-scan mixed precision** uses the same [indexed loads](https://github.com/vimarsh6739/mamba/commit/7b1b3dc2f).
+  The long contraction now explicitly respects the input state stride
+  when advancing K. A 256-step BF16 reproducer compiles. CB and C
+  share groups, x and previous states feed multiple query tiles, and
+  the scalar skip can span the entire grid. Deterministic mode
+  separates these contributions before reduction. The packed BF16
+  test checks FP32 accumulation and bitwise repeats.
 
 ## Compiler observations
 
