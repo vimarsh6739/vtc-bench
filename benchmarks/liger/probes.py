@@ -120,7 +120,14 @@ def main():
     kernels = {k.__name__: k for k in probes}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", choices=kernels)
-    kernel = kernels[parser.parse_args().probe]
+    parser.add_argument(
+        "--check-replay", action="store_true",
+        help="Require zero global scratch and check both arms of a guarded or masked loop",
+    )
+    args = parser.parse_args()
+    kernel = kernels[args.probe]
+    if args.check_replay and kernel not in (guarded_load, masked_load):
+        parser.error("--check-replay requires guarded_load or masked_load")
     with_loop = kernel in (dynamic, bounded, conditional, guarded_load, masked_load)
     x = torch.linspace(0.125, 1.0, 256, device="cuda").reshape(16, 16)
     if kernel in (sigmoid, stable):
@@ -159,6 +166,21 @@ def main():
             f"{key} max error {(sample - ref).abs().max().item():.4g}, nonfinite {(~sample.isfinite()).sum().item()}"
         )
         torch.testing.assert_close(sample, ref, atol=2e-5, rtol=1e-5)
+
+    if args.check_replay:
+        if launch.metadata.global_scratch_size:
+            raise AssertionError("The guarded loop still saves tiles in global scratch")
+        # The same specialization must skip the read when the guard is
+        # false. Any use of the other entries would propagate NaNs.
+        x.fill_(float("nan"))
+        x[0, 0] = -1
+        dx.zero_()
+        y.fill_(float("nan"))
+        dy.fill_(1.0)
+        vjp[(1,)](vtc.Duplicated(x, dx), vtc.Duplicated(y, dy), 4)
+        torch.testing.assert_close(y, torch.zeros_like(y))
+        torch.testing.assert_close(dx, torch.zeros_like(dx))
+        print("inactive branch passed")
 
 
 if __name__ == "__main__":
