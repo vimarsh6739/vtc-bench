@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-BENCHMARKS = ["fla", "jvp", "liger"]
+BENCHMARKS = ["fla", "jvp", "liger", "nemo"]
 
 
 def main():

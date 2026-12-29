@@ -1,0 +1,91 @@
+"""Exercise measurement safeguards on CPU without a compiler or GPU."""
+
+import contextlib
+import io
+import unittest
+from types import SimpleNamespace
+
+import torch
+
+from benchmark import compare
+from measurement import check, fingerprint, validate_launches
+
+
+class TestProtocol(unittest.TestCase):
+    def test_check_all_outputs(self):
+        ref = torch.ones(16, dtype=torch.float64)
+        expected = {"y": ref, "dx": ref}
+        self.assertEqual(check(expected, expected, "fp32")["dx"]["l2"], 0)
+        for bad in (
+            {"y": ref},
+            {"y": ref, "dx": ref[:-1]},
+            {"y": ref, "dx": ref * float("nan")},
+            {"y": ref, "dx": ref + 1e-4},
+        ):
+            with self.assertRaises(AssertionError):
+                check(bad, expected, "fp32")
+
+    def test_missing_lattice_scores(self):
+        ref = torch.tensor([-torch.inf, -1.0, -2.0], dtype=torch.float64)
+        expected = {"target": ref}
+        self.assertEqual(check(expected, expected, "fp32")["target"]["l2"], 0)
+        for bad in (
+            [0, -1, -2],
+            [-torch.inf, -torch.inf, -2],
+            [-torch.inf, torch.nan, -2],
+            [-torch.inf, -1, -3],
+        ):
+            with self.assertRaises(AssertionError):
+                check({"target": torch.tensor(bad)}, expected, "fp32")
+        with self.assertRaises(AssertionError):
+            check({"d_hidden": ref}, {"d_hidden": ref}, "fp32")
+
+    def test_fingerprint(self):
+        x = torch.ones(2, 2)
+        self.assertEqual(fingerprint([x]), fingerprint([x.clone()]))
+        self.assertNotEqual(fingerprint([x]), fingerprint([x.t()]))
+        self.assertNotEqual(fingerprint([x, x]), fingerprint([x, x + 1]))
+
+    def test_detect_fallback(self):
+        case = SimpleNamespace(primal="primal", backward=("manual",))
+        launches = {"forward": [{"name": "primal"}], "backward": [{"name": "manual"}]}
+        validate_launches(case, launches, False)
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, True)
+        launches["backward"] = [{"name": "revdiffeprimal"}]
+        validate_launches(case, launches, True)
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, False)
+
+    def test_ordered_reverse_dispatch(self):
+        case = SimpleNamespace(primal="_attn", reverse_count=lambda: 2)
+        launches = {"forward": [{"name": "_attn"}], "backward": [{"name": "revdiffe_attn"}] * 2}
+        validate_launches(case, launches, True)
+        launches["backward"].pop()
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, True)
+        launches["backward"].append({"name": "revdiffe_attn_other"})
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, True)
+
+    def test_same_inputs_and_ratio_direction(self):
+        def arm(times, seed=0):
+            return {"signature": {"seed": seed}, "timings": {"backward": {"runs_us": {"phase": times}}}}
+
+        with self.assertRaises(ValueError):
+            compare(arm([1]), arm([1], seed=1))
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = compare(arm([9, 2, 1]), arm([3, 10, 4]))
+        self.assertEqual(result, {"backward": {"phase": 2}})
+
+    def test_multi_kernel_ratio_is_only_for_the_phase(self):
+        ref = {"signature": {}, "timings": {"backward": {"runs_us": {"phase": [6]}}}}
+        vtc = {"signature": {}, "timings": {"backward": {"runs_us": {"phase": [3], "kernel": [2]}}}}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(compare(ref, vtc), {"backward": {"phase": 0.5}})
+        with self.assertRaises(ValueError):
+            compare(ref, {"signature": {}, "timings": {}})
+
+
+if __name__ == "__main__":
+    unittest.main()

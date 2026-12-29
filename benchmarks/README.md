@@ -83,6 +83,7 @@ Each folder lists its inputs, run commands, upstream revision and any additional
 | --- | --- |
 | Liger Kernel | [Paired reverse-mode operators](liger/) with independent FP64 checks and separate kernel and GPU step timings |
 | Single-kernel JVPs | [Paired upstream and VTC kernels](jvp/) from Qwen influence scoring, MirrorOPD, DrainSinkhorn, latent bounded interfaces, rCM and Luma TVM |
+| NeMo Speech | [Ten training kernels](nemo/), including RNN-T, CTC, convolution and packed attention, with [independent FP64 checks](nemo/TRACKING.md) |
 | Language models | [Qwen3.5 next-token JVP](qwen_gdn_sensitivity/) and [LoRA training with a frozen gate scale](qwen_frozen_gate/). The gate VJP passes, but the whole optimizer update exceeds the benchmark’s error threshold. |
 | Vision and audio | [RoPE-ViT training step](mixed_rope/), [iMeanFlow velocity JVP](meanflow_rope/), [HDRNet low-light training](hdrnet/training/) and [Whisper word alignment](whisper_alignment/) |
 | Inverse problems and optimization | [M87 closure-phase fit](m87/), [two-depth hologram](hologram/), [MovieLens factorization](movielens/) and [AdamW validation hypergradient](adamw/) |
