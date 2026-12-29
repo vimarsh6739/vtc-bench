@@ -83,6 +83,33 @@ class ProtocolTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "cached source"):
                 ReferencePorts(checkout, cache, {"triton_layer_norm"})
 
+    def test_fork_preserves_jit_and_tuning(self):
+        def definitions(arm):
+            root = ROOT / f"{NAME}-{arm}" / "generative_recommenders" / "ops"
+            self.assertTrue(root.is_dir(), f"Initialize the {arm} submodule")
+            result = {}
+            for path in root.glob("triton*/*.py"):
+                for node in ast.walk(ast.parse(path.read_text())):
+                    if isinstance(node, ast.FunctionDef):
+                        decorators = [ast.unparse(d) for d in node.decorator_list]
+                        if any(d.partition("(")[0] == "triton.jit" for d in decorators):
+                            result[path.relative_to(root), node.name] = decorators
+                    if (
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and ast.unparse(node.func) == "vtc.autodiff"
+                    ):
+                        kwargs = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                        self.assertEqual(kwargs.get("fast_math"), "True", (path, node.lineno))
+            return result
+
+        reference, fork = definitions("ref"), definitions("vtc")
+        self.assertEqual(len(reference), 89)
+        for key, decorators in reference.items():
+            with self.subTest(kernel=key):
+                self.assertIn(key, fork)
+                self.assertEqual(fork[key], decorators)
+
     def test_inventory(self):
         root = ROOT / f"{NAME}-ref" / "generative_recommenders"
         self.assertTrue(root.exists(), "Initialize the reference submodule")
