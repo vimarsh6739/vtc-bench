@@ -105,6 +105,7 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "turing_safe_softmax",
     "hopper_softmax",
     "lu_unpack",
     "lu_upper",

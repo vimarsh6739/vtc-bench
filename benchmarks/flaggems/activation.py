@@ -6,6 +6,8 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "safe_softmax",
+    "turing_safe_softmax",
     "hopper_sqrt",
     "hopper_softmax",
     "nvidia_gelu",
@@ -119,6 +121,43 @@ def make(op, config, rand, generated):
         return _hopper_sqrt(op, config, rand, generated)
     if op == "hopper_softmax":
         return _hopper_softmax(op, config, rand, generated)
+    if op in ("safe_softmax", "turing_safe_softmax"):
+        from importlib import import_module
+        import torch
+
+        turing = op.startswith("turing")
+        mod = import_module(
+            "flag_gems.runtime.backend._nvidia.turing.ops._safe_softmax"
+            if turing
+            else "flag_gems.ops._safe_softmax"
+        )
+        if turing:
+            shape = (19, 4149) if config == "tail" else (128, 8192)
+        else:
+            shape = (35, 193) if config == "tail" else (512, 1024)
+        x = rand(*shape)
+        x[0].fill_(-torch.inf)
+        x[1, ::3] = -torch.inf
+        x[2, 0] = x[2, -1] = 8.0
+        x[3, -1] = 1000.0
+
+        def vjp(xs, ys, dy):
+            if generated:
+                return mod.safe_softmax_vjp(dy[0], xs[0], ys[0])
+            from flag_gems.ops.softmax import softmax_backward
+
+            return softmax_backward(dy[0], ys[0], -1, xs[0].dtype)
+
+        cast = ("_copy_value_kernel_rank_1",) if x.dtype != torch.float32 else ()
+        return Case(
+            dict(x=x),
+            ("x",),
+            mod._safe_softmax,
+            lambda a: torch.ops.aten._safe_softmax(a, -1),
+            vjp,
+            preprocess=cast * 2,
+            postprocess=cast,
+        )
     if op.startswith("nvidia_gelu"):
         return _nvidia_gelu(op, config, rand)
     import flag_gems as fg

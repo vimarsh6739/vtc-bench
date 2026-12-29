@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 734 FP32, 27 FP16, 2 BF16 and 51 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 562 one-to-one backward comparisons
-are the primary group. 247 comparisons include more than one backward
+The current checkpoint contains 738 FP32, 27 FP16, 2 BF16 and 51 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 564 one-to-one backward comparisons
+are the primary group. 249 comparisons include more than one backward
 launch on at least one side. 3 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 626 distinct differentiated
-definitions. These include 624 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 630 distinct differentiated
+definitions. These include 628 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,205 definitions
-in 397 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,209 definitions
+in 400 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 626 | Actual differentiated source exercised against FP64 |
+| validated | 630 | Actual differentiated source exercised against FP64 |
 | comparator | 432 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,180 | Other roles or blockers documented per definition |
+| separate | 22,176 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 653 includes 626 validated definitions,
+The reviewed comparison set of 657 includes 630 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3631,4 +3631,51 @@ python run-benchmark.py flaggems --op nvidia_add nvidia_gelu nvidia_gelu_tanh ma
 python benchmarks/flaggems/precision_issues.py --op nvidia_gelu --arm ref --dtype fp16
 python benchmarks/flaggems/precision_issues.py --op nvidia_gelu --arm vtc --dtype fp16
 (cd flaggems-vtc && ARCH=9 PYTHONPATH="$PWD/src" python -m pytest -q --quick tests/test_sqrt.py -k vtc_hopper)
+```
+
+### Safe normalization and shared-scalar writes
+
+The generic and Turing safe-softmax definitions have a zero output and
+zero VJP on a fully masked row. This differs from the ordinary Hopper
+softmax above. Enable strong zero here. Feed the actual FP32 saved
+probabilities when available. On rounded outputs, use combined reverse
+with FP32 logits and seed. Both compare with the original row backward
+on the matching value. The Turing streaming entry uses an optional
+constexpr replay width, since the row loop has multiple trips.
+
+The frozen generic grid writes at most 4096 columns. The final element
+of a 4097-wide row of zeros retains a prefilled sentinel of -123 instead
+of 1/4097. Limit its pullback explicitly to the covered width. In the
+Turing entry an all-masked prefix followed by a single finite element
+produces 4097 NaNs instead of a final probability of one. Avoid the
+undefined negative-infinity subtraction by choosing a finite shift for
+that empty prefix. The whole-row guard is unchanged. The matched timing
+inputs include masked rows, partial masks and dominant logits and avoid
+the broken prefix. The fork tests cover the additional prefix case.
+All 20 quick tests passed in `tests/test_safe_softmax.py`.
+
+For `fill_tensor_value`, the materialized pointwise wrapper and its
+scalar shadow share the value's zero stride. `hopper_fill_tensor` has
+one scalar device pointer. Only the value is active. In both cases the
+target merely supplies shape and dtype. The original value pullback
+calls both stages of the FlagGems sum. Keep the higher-order and
+cross-device schemas independent. The full fill suite passed 104
+quick tests, with three skips.
+
+The generated scalar sum has substantial cancellation sensitivity.
+At 16,384 elements the original FP32 atomic accumulation in the generic
+probe exceeded the 3e-6 relative error limit for 27 of 60 random seeds.
+Widen FP32 seeds and the scalar point and shadow to FP64, and use FP32
+for low-precision inputs. Narrow once. In the independent probe below,
+the three sizes had 8, 19 and 32 failures at FP32 and zero at FP64 on
+this GPU. Atomic order can change these counts. Both conversions appear
+in the complete timing. A block reduction before updating the shared
+scalar is a compiler opportunity. Both fill entries and generic safe
+softmax passed FP32, FP16 and BF16 on the tail profile and FP32 on
+dense. The Turing paths passed both FP32 profiles.
+
+```bash
+python benchmarks/flaggems/safe_probe.py
+python benchmarks/flaggems/fill_probe.py --samples 60
+python run-benchmark.py flaggems --op safe_softmax turing_safe_softmax fill_tensor_value hopper_fill_tensor --check-only
 ```

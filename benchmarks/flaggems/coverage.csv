@@ -629,7 +629,7 @@ ops/_rowwise_prune.py:66:_rowwise_prune_block_count_kernel,generic,entry,forward
 ops/_rowwise_prune.py:81:_rowwise_prune_block_prefix_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_rowwise_prune.py:98:_rowwise_prune_indices_multi_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_rowwise_prune.py:124:_rowwise_prune_scatter_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_safe_softmax.py:28:_safe_softmax_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/_safe_softmax.py:28:_safe_softmax_kernel,generic,entry,forward,independent,validated,observed,ops/softmax.py:416:softmax_backward_row_kernel,safe_softmax,
 ops/_sample_dirichlet.py:33:sample_gamma_marsaglia_tsang,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/_sample_dirichlet.py:115:sample_dirichlet_kernel,generic,entry,forward,random,separate,unique,ops/_dirichlet_grad.py:498:_dirichlet_grad_func,,Replay the exact random state and masks
 ops/_saturate_weight_to_fp16.py:29:saturate_weight_to_fp16_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1652,7 +1652,7 @@ ops/fft_irfftn.py:78:_ifft_kernel,generic,entry,forward,unpaired,separate,none,,
 ops/fft_rfft.py:43:_rfft_lastdim_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fft_rfft.py:115:_rfft_dft_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fill.py:32:fill_scalar_func,generic,pointwise,forward,host,separate,host,@ops/fill.py:84:backward|@ops/fill.py:107:backward|@ops/fill.py:119:backward|@ops/fill.py:131:backward|@ops/fill.py:142:backward,,The tensor value gradient is a reduction. The target itself has zero gradient.
-ops/fill.py:40:fill_tensor_func,generic,pointwise,forward,host,separate,host,@ops/fill.py:84:backward|@ops/fill.py:107:backward|@ops/fill.py:119:backward|@ops/fill.py:131:backward|@ops/fill.py:142:backward,,The tensor value gradient is a reduction. The target itself has zero gradient.
+ops/fill.py:40:fill_tensor_func,generic,pointwise,forward,multiple,validated,observed,ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2,fill_tensor_value,
 ops/fill_diagonal_.py:28:fill_diagonal_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fix.py:29:_fix_trunc_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/fix.py:48:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3208,7 +3208,7 @@ ops/softmax.py:101:prev_multiple_of,generic,helper,device,helper,separate,none,,
 ops/softmax.py:109:softmax_kernel_inner,generic,entry,forward,independent,validated,observed,ops/softmax.py:416:softmax_backward_row_kernel,softmax_inner,
 ops/softmax.py:193:softmax_backward_kernel_non_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:251:softmax_backward_kernel_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softmax.py:416:softmax_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,hopper_softmax|softmax_inner,
+ops/softmax.py:416:softmax_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,hopper_softmax|safe_softmax|softmax_inner|turing_safe_softmax,
 ops/softmax.py:450:softmax_backward_split_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:481:softmax_backward_split_apply_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:516:softmax_backward_strided_slab_kernel,generic,entry,backward,derivative,comparator,none,,softmax_non_inner,
@@ -3485,8 +3485,8 @@ ops/sub.py:80:sub_complex_real_b_func,generic,pointwise,forward,complex,separate
 ops/sub.py:89:sub_complex_real_a_func,generic,pointwise,forward,complex,separate,host,@ops/sub.py:172:backward,,Complex or conjugate gradient contract
 ops/sum.py:42:_sum_accumulate,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sum.py:51:_sum_tile,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,sum,
-ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,sum,
+ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,
+ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,
 ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,sum|sum_inner|sum_multi|sum_non_inner,
 ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
 ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,rms_norm|rms_norm_loop|sum_inner,
@@ -21087,8 +21087,8 @@ runtime/backend/_nvidia/hopper/ops/bmm_w8a8.py:1319:compute_piggy_body,nvidia,he
 runtime/backend/_nvidia/hopper/ops/bmm_w8a8.py:1381:compute_piggy_64x128,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/bmm_w8a8.py:1508:piggy_64x128_fp8_gemm,nvidia,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 runtime/backend/_nvidia/hopper/ops/copy_.py:30:_copy_bool_planes,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-runtime/backend/_nvidia/hopper/ops/fill.py:32:fill_scalar_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-runtime/backend/_nvidia/hopper/ops/fill.py:48:fill_tensor_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+runtime/backend/_nvidia/hopper/ops/fill.py:32:fill_scalar_kernel,nvidia,entry,forward,host,separate,none,,,The floating device scalar has a nontrivial cotangent. The Python scalar has no differentiable pointer.
+runtime/backend/_nvidia/hopper/ops/fill.py:48:fill_tensor_kernel,nvidia,entry,forward,multiple,validated,observed,ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2,hopper_fill_tensor,
 runtime/backend/_nvidia/hopper/ops/flash_attention_backward.py:37:_split_dkv,nvidia,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 runtime/backend/_nvidia/hopper/ops/flash_attention_backward.py:191:_split_small,nvidia,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 runtime/backend/_nvidia/hopper/ops/flash_attention_backward.py:322:_reduce_gqa,nvidia,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -21160,7 +21160,7 @@ runtime/backend/_nvidia/ops/gelu.py:64:gelu_backward_tanh,nvidia,pointwise,backw
 runtime/backend/_nvidia/ops/masked_scatter.py:33:_checked_dense,nvidia,entry,forward,multiple,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_checked|masked_scatter_checked_rows,
 runtime/backend/_nvidia/ops/nonzero.py:33:_count_tiles,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/ops/nonzero.py:42:_write_tiles,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-runtime/backend/_nvidia/turing/ops/_safe_softmax.py:27:_safe_softmax_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+runtime/backend/_nvidia/turing/ops/_safe_softmax.py:27:_safe_softmax_kernel,nvidia,entry,forward,independent,validated,observed,ops/softmax.py:416:softmax_backward_row_kernel,turing_safe_softmax,
 runtime/backend/_spacemit/ops/abs.py:37:abs_kernel,spacemit,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch
 runtime/backend/_spacemit/ops/add.py:36:add_kernel_tt,spacemit,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch
 runtime/backend/_spacemit/ops/add.py:93:add_kernel_ts,spacemit,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch

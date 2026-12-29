@@ -6,6 +6,8 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "fill_tensor_value",
+    "hopper_fill_tensor",
     "special_xlogy",
     "xlogy",
     "xlogy_ts",
@@ -50,6 +52,32 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op in ("fill_tensor_value", "hopper_fill_tensor"):
+        from importlib import import_module
+
+        mod = import_module(
+            "flag_gems.ops.fill"
+            if op == "fill_tensor_value"
+            else "flag_gems.runtime.backend._nvidia.hopper.ops.fill"
+        )
+        n = 3017 if config == "tail" else 16384
+        x = rand(n)
+        args = dict(x=x, value=rand())
+        if generated:
+            cast = ("_copy_value_kernel_rank_1",)
+            return Case(
+                args,
+                ("value",),
+                mod.fill_tensor,
+                torch.fill,
+                lambda xs, ys, dy: mod.fill_tensor_value_vjp(dy[0]),
+                handwritten_launches=2,
+                preprocess=cast,
+                postprocess=cast,
+            )
+        return autograd_case(
+            args, ("value",), mod.fill_tensor, torch.fill, handwritten_launches=2
+        )
     if op == "nvidia_add":
         from importlib import import_module
 
