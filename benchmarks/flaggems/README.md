@@ -40,6 +40,10 @@ Installing FlagGems would introduce a second copy of the operators.
   reference are bounded by (3e-6, 1e-5) for FP32, (2e-3, 5e-3) for FP16
   and (8e-3, 1.6e-2) for BF16. A failure on either checkout is reported
   independently and causes a nonzero exit. No ratio is produced for that case.
+* Verify the actual specialization names against [the ledger](integrations.csv).
+  The two workers must launch the stated primal and the declared handwritten
+  or generated kernels. Generated pointwise ranks are specializations of the
+  same scalar function. The launch log records the exact ranks and grids.
 * The default report is JSON in `results/flaggems`. Pass `--output` to
   retain independent runs. Reports include checkout revisions, dirty flags,
   hardware and software versions, input hashes, errors, kernel names, grids,

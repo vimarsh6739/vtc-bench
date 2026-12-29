@@ -53,11 +53,38 @@ def carried_offset(x, y, count, BOUNDED: tl.constexpr):
         off += stride * 32
 
 
+@triton.jit
+def nested_offset(x, y, planes, tiles, width):
+    pid = tl.program_id(0)
+    base = tl.program_id(1) * tiles * 32
+    for _ in range(
+        tl.minimum(tl.cdiv(planes - tl.program_id(1), tl.num_programs(1)), 4)
+    ):
+        for k in range(tl.minimum(tl.cdiv(tiles - pid, tl.num_programs(0)), 4)):
+            idx = (pid + k * tl.num_programs(0)) * 32 + tl.arange(0, 32)
+            live = idx < tiles * 32
+            j = idx % width
+            i = (idx // width) % (tiles * 32 // width)
+            off = base + i * width + j
+            tl.store(y + off, tl.load(x + off, live, other=0.0), live)
+        base += tl.num_programs(1) * 32 * tiles
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "fn",
-        choices=("erf", "exp", "pow", "control", "while", "for", "carried", "bounded"),
+        choices=(
+            "erf",
+            "exp",
+            "pow",
+            "control",
+            "while",
+            "for",
+            "carried",
+            "bounded",
+            "nested",
+        ),
     )
     fn = parser.parse_args().fn
     torch.manual_seed(42)
@@ -65,7 +92,9 @@ def main():
     y, dx = torch.empty_like(x), torch.zeros_like(x)
     seed = torch.randn_like(y)
     ref = x.cpu().double().requires_grad_()
-    if fn in ("carried", "bounded"):
+    if fn == "nested":
+        kernel, args, expected = nested_offset, (2, 2, 8), ref
+    elif fn in ("carried", "bounded"):
         kernel, args, expected = carried_offset, (4, fn == "bounded"), ref
     elif fn in ("for", "while"):
         kernel, args, expected = plane_loop, (4, fn == "while"), ref

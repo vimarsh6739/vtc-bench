@@ -15,9 +15,11 @@ import traceback
 if __package__:
     from .cases import OPS, make_case
     from .measurement import evaluate
+    from .dispatch import manifest, verify_dispatch
 else:
     from cases import OPS, make_case
     from measurement import evaluate
+    from dispatch import manifest, verify_dispatch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,6 +82,7 @@ def run(op, arm, args):
             commit=git(checkout, "rev-parse", "HEAD"),
             dirty=bool(git(checkout, "status", "--porcelain")),
         )
+        verify_dispatch(manifest()[op], row)
         return row
 
 

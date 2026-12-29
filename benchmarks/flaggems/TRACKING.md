@@ -9,13 +9,14 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint has 40 FP32 tail comparisons. Of these, 37
+The current checkpoint has 49 FP32 tail comparisons. Of these, 45
 are one handwritten backward kernel paired with one generated kernel.
-Replication padding in 2D compares a two-kernel backward with one pullback.
+Replication padding in 2D and the joint input and weight gradients of fused
+RMSNorm each compare a multi-launch backward with one pullback.
 Two GLU forward-mode cases measure value and tangent together. They reuse
 one existing primal and introduce the handwritten GLU backward as a
-higher-order primal. This gives 39 distinct differentiated definitions.
-Both checkouts passed independent FP64 checks for all 40 cases.
+higher-order primal. This gives 47 distinct differentiated definitions.
+Both checkouts passed independent FP64 checks for all 49 cases.
 The CLI and timing scopes are in the [runner guide](README.md).
 
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
@@ -173,3 +174,52 @@ discrepancy visible. This is an upstream convention issue.
   pixels via modulo arithmetic. Redundant writers store identical
   forward values. They do not define a unique reverse contribution.
   Masking both accesses on the last tile is a caller-side correction.
+
+* `python benchmarks/flaggems/reproduce.py carried` shows the dynamic
+  bound failure. The `bounded` control passes. The `nested` reproducer
+  fails with `unsupported Triton tape element type memref<?xtensor<32xi32>>`.
+  A bounded outer loop still needs the inner index vector for reversal.
+  The exact 2D resize kernel had a 256-element version of this failure.
+  Flattening the two grid-stride loops preserves their visit order. This
+  is an opportunity for rematerialization or nested loop storage lowering.
+* The original CUDA nearest 2D backward assigns each input a fixed-order
+  interval sum. It also accepts size and scale combinations that need
+  not describe the forward gather. Replacing the standalone callback
+  directly passed the accuracy tests but failed both exact repeat checks
+  on 37 × 41 → 13 × 17 cotangents. Reordered atomic adds changed results
+  by up to 9.54e-7. The raw `nearest2d_primal_vjp` comparison uses the
+  real clamped gather. The deterministic ATen helper remains separate.
+  A compiler transformation that inverts monotone scatter indices and
+  assigns one reduction per source element could address this limitation.
+  The same change could remove the widened scatter's initialization cost.
+
+### Resize and fused RMSNorm
+
+All six resize comparisons use one derivative launch per arm. The 1D
+and 2D nearest-exact comparisons use integer enlargement, where both
+rounding conventions agree. In 1D the raw VJP is also checked against
+the actual nonintegral primal. Ordinary nearest in 1D and 3D shares the
+original tuning configurations and heuristics. Every trial resets its
+own shadow. The reverse of these linear maps can run at zero without
+saving a primal tensor.
+
+The six nearest-exact test files had 70 passes. Ordinary resize had 965
+passes and seven skips with the experimental direct 2D replacement, plus
+the two deterministic mismatches above. The final separate entry passed
+the three raw checks and both original deterministic tests. Rechecking
+ordinary 1D and 3D backward including a wide grid gave 31 passes, two skips.
+
+For fused RMSNorm the existing autograd node knows both epsilon and
+the true reciprocal RMS. Reuse that output for unweighted and
+specialization-matched weighted pullbacks. With active half or BF16
+weights, use combined reverse on FP32 weights for shared accumulation.
+An independent standalone ATen callback accepts arbitrary statistics and
+does not receive epsilon. It cannot make the same saved-output promise.
+The autograd path and the benchmark explicitly select VTC. All 49 quick
+tests passed with 18 skips, including the three weighted activity sets.
+
+```bash
+# From flaggems-vtc with its src on PYTHONPATH
+python -m pytest -q --quick tests/test_upsample_nearest{,_exact}{1,2,3}d{,_backward}.py
+python -m pytest -q --quick tests/test_fused_rms_norm.py tests/test__fused_rms_norm_backward.py
+```

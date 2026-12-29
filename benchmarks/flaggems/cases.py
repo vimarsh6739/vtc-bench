@@ -46,7 +46,15 @@ UNARY = (
 PADDING = tuple(
     f"{mode}_pad{dim}d" for mode in ("replication", "reflection") for dim in (1, 2, 3)
 )
+RESIZE = tuple(
+    f"{prefix}{dim}d"
+    for prefix in ("upsample_nearest", "_upsample_nearest_exact")
+    for dim in (1, 2, 3)
+)
+FUSED_RMS = ("fused_rms_none", "fused_rms_x", "fused_rms_all")
 OPS = (
+    *FUSED_RMS,
+    *RESIZE,
     *PADDING,
     "addcmul_dense",
     "triu",
@@ -94,6 +102,79 @@ def make_case(op, config, dtype, generated):
 
     def rand(*shape):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
+
+    if op in FUSED_RMS:
+        from flag_gems.ops._fused_rms_norm import (
+            _fused_rms_norm_backward,
+            _fused_rms_norm_forward,
+        )
+
+        eps = 0.002
+        shape = (cols,)
+        tensors = {"x": rand(rows, cols)}
+        if op != "fused_rms_none":
+            tensors["w"] = rand(cols)
+        active = ("x", "w") if op == "fused_rms_all" else ("x",)
+        mask = (True, "w" in active)
+
+        def forward(x, w=None):
+            return _fused_rms_norm_forward(x, shape, w, eps)
+
+        def reference(x, w=None):
+            return F.rms_norm(x, shape, w, eps), torch.rsqrt(x.square().mean(-1) + eps)
+
+        def backward(xs, ys, dy):
+            x, w = xs[0], xs[1] if len(xs) == 2 else None
+            if generated:
+                from flag_gems.ops._fused_rms_norm import _fused_rms_norm_vjp
+
+                if w is None:
+                    return _fused_rms_norm_vjp(dy[0], x, shape, ys[1], eps)
+                grads = _fused_rms_norm_vjp(dy[0], x, shape, ys[1], eps, w, mask)
+            else:
+                grads = _fused_rms_norm_backward(dy[0], x, shape, ys[1], w, mask)
+            return tuple(g for g in grads if g is not None)
+
+        return Case(
+            tensors,
+            active,
+            forward,
+            reference,
+            backward,
+            handwritten_launches=2 if mask[1] else 1,
+        )
+
+    if op in RESIZE:
+        dim = int(op[-2])
+        exact = op.startswith("_")
+        spatial = (5, 11, 17)[-dim:] if config == "tail" else (8, 64, 128)[-dim:]
+        # The frozen 1D and 2D "exact" forward kernels implement legacy
+        # rounding. Integer upsampling gives a common map in both directions.
+        size = tuple(2 * length + (0 if exact and dim < 3 else 1) for length in spatial)
+        mode = "nearest-exact" if exact else "nearest"
+        forward = getattr(fg.ops, op)
+        backward = getattr(fg.ops, op + "_backward")
+        if generated and op == "upsample_nearest2d":
+            from flag_gems.ops.upsample_nearest2d import nearest2d_primal_vjp
+
+            def backward(dy, output_size, input_size):
+                return nearest2d_primal_vjp(dy, input_size)
+
+        if generated and op == "_upsample_nearest_exact1d":
+            from flag_gems.ops._upsample_nearest_exact1d import (
+                nearest_exact1d_primal_vjp,
+            )
+
+            def backward(dy, output_size, input_size):
+                return nearest_exact1d_primal_vjp(dy, input_size)
+
+        return Case(
+            {"x": rand(2, 5, *spatial)},
+            ("x",),
+            lambda x: forward(x, size),
+            lambda x: F.interpolate(x, size=size, mode=mode),
+            lambda xs, ys, dy: backward(dy[0], size, xs[0].shape),
+        )
 
     if op in UNARY:
         x = rand(rows, cols)
