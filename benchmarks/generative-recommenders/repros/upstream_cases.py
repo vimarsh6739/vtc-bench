@@ -85,14 +85,52 @@ def attention():
         print("PASS cache", dtype, "TMA", tma, flush=True)
 
 
+def preprocess_tma():
+    """Check the real packed UVQK caller on a TMA-capable GPU outside its default dispatch."""
+    from unittest.mock import patch
+
+    import fbgemm_gpu  # noqa: F401
+    from generative_recommenders.ops.tests.hstu_compute_test import HSTUComputeTest
+    from generative_recommenders.ops.triton import triton_hstu_preprocess_and_attention as preprocess
+
+    for replay, norm in itertools.product((False, True), repeat=2):
+        random.seed(42)
+        torch.manual_seed(42)
+        with patch.object(preprocess, "_should_enable_tma", return_value=True) as tma:
+            HSTUComputeTest()._test_hstu_preprocess_and_attention(
+                batch_size=4,
+                heads=2,
+                max_uih_len=100,
+                max_targets=20,
+                embedding_dim=32,
+                attn_dim=32,
+                hidden_dim=16,
+                causal=True,
+                has_multiple_targets=True,
+                has_max_attn_len=True,
+                dtype=torch.float32,
+                ref_kernel=HammerKernel.PYTORCH,
+                real_kernel=HammerKernel.TRITON,
+                test_backward=True,
+                contextual_seq_len=0,
+                sort_by_length=True,
+                recompute_uvqk_in_backward=replay,
+                recompute_normed_x_in_backward=norm,
+            )
+            tma.assert_called_once_with()
+        print(f"PASS packed TMA recompute_uvqk={replay} recompute_normed_x={norm}", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("projection", "attention"))
+    parser.add_argument("suite", choices=("projection", "attention", "preprocess-tma"))
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "generative-recommenders-vtc"))
     from generative_recommenders.common import HammerKernel
 
     if args.suite == "projection":
         projection()
-    else:
+    elif args.suite == "attention":
         attention()
+    else:
+        preprocess_tma()

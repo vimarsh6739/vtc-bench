@@ -48,8 +48,8 @@ are identified under [gating and dropout](#fused-normalization-gating-and-dropou
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
 | 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
-| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | testing packed TMA and target window corrections, upstream property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
-| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | direct grid under revalidation after shared window correction | Persistent grid with no host launch in this checkout. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 pairs, 4 packed TMA calls and 6 fork tests passed, property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | 2 direct pairs and partial-wave test passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
 | 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | tested ([`5496c43`](https://github.com/vimarsh6739/generative-recommenders/commit/5496c4308a5d9cd0a247e3658c938139514d0970)) | Inline RNG. RMS, activation, concat, dropout and Y replay are configurations. |
 | 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | tested ([`74dfc4a`](https://github.com/vimarsh6739/generative-recommenders/commit/74dfc4a6c163658cb3df3c6b82bd2f6dde31b5eb)) | Group norm with optional replay. |
@@ -299,7 +299,11 @@ for every output and gradient (maximum relative L2 below 1.8e-7 in the
 FP32 run with seed 42). The 20-example upstream test passed too. The
 handwritten API returns the sequence gradient by identity, but launches
 85 once **per table**. Only whole backward and whole step comparisons
-make sense here.
+make sense here. The named low-level sorted-index backward is retained
+for existing callers. It takes sorted keys and values only and has no
+access to the original timestamps or lengths. The autograd wrapper no
+longer calls it. The runner checks for a single generated reverse and
+rejects any additional Triton backward launch.
 
 **Mixed precision in 85.** The handwritten kernel uses the dtype of the
 incoming cotangent for its running sum and only widens at the final
@@ -503,6 +507,8 @@ optional native forward dispatch remains. Direct low-level functions
 named for backward in the upstream performance tools remain available,
 but the training API always uses the generated VJP. The uniform no-bias
 and broadcast gradients share a 64 × 64 × 32 reverse schedule.
+The default BF16 and FP16 cases also passed. Their largest relative L2
+errors were 0.00177 and 0.000223, respectively, in the bias gradient.
 The 20-example upstream method and four fork regressions passed, including
 transposed weights, strided seeds, an empty segment and zero K. The first
 paired broadcast case passed at maximum relative L2 1.44e-7 for VTC and
@@ -552,6 +558,7 @@ All passed. To run these in the FBGEMM environment use
 
 ```sh
 python benchmarks/generative-recommenders/repros/upstream_cases.py attention
+python benchmarks/generative-recommenders/repros/upstream_cases.py preprocess-tma
 ```
 
 **Upstream TMA row strides.** The preprocessing API splits U, V, Q and K
@@ -563,7 +570,10 @@ on their contiguous copies. The fork supplies the actual row stride and
 the span of the heads for each view, in full and cached attention. Both
 layouts then give 1.86e-7. The paired TMA case uses contiguous inputs.
 This is a caller-side forward issue. The descriptor reproducer below
-imports the unmodified reference directly.
+imports the unmodified reference directly. The `preprocess-tma` test
+above selects the TMA dispatch for the real packed caller and exercises
+all four combinations of recomputing UVQK and the normalized input.
+All four passed the upstream PyTorch forward and gradient assertions.
 
 **Upstream diagonal overlap.** For 128 rows with 48 history items and
 80 targets, a window of 11 exposes a forward indexing error. On the
