@@ -36,8 +36,11 @@ Installing FlagGems would introduce a second copy of the operators.
   `--op all --dtype fp32` reports that exclusion in the JSON
   `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components
-  in ger_complex. Explicitly requesting an incompatible pair errors.
+  in ger_complex, cross_complex and mul_complex. Explicitly requesting an incompatible pair errors.
   Actual dimensions and active arguments are recorded for each case.
+  The hopper_mul cases exercise the CUDA module explicitly. The frozen
+  mul backward needs explicit constexpr tuples at launch on this build.
+  See [the compatibility notes](TRACKING.md#vector-products-and-multiplication).
 * Separate processes reset the seed per case and fingerprint the inputs
   and nonuniform cotangents or directions, including strides and dtypes.
   Check each primal and every derivative against CPU FP64 PyTorch autograd

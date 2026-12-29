@@ -158,7 +158,31 @@ def test_linear_transpose_requires_replay_then_both_pullbacks():
 def test_precision_does_not_change_the_claimed_kernel():
     from .benchmark import select_dtypes
 
-    cases = ["linear", "linear_gemv", "ger_complex"]
+    cases = [
+        "linear",
+        "linear_gemv",
+        "ger_complex",
+        "cross_complex_unpacked",
+        "mul_complex_runtime",
+        "hopper_mul_plane",
+    ]
     ok, skipped = select_dtypes(cases, "fp16")
     assert ok == {"linear": "fp16"} and set(skipped) == set(cases[1:])
     assert select_dtypes(cases, None) == (dict.fromkeys(cases, "fp32"), {})
+
+
+def test_cross_product_order_and_multiplicity():
+    case = manifest()["cross_complex_broadcast"]
+    expected = [s.rsplit(":", 1)[-1] for s in case["handwritten"].split("|")]
+    primal = case["primal"].rsplit(":", 1)[-1]
+    row = dict(
+        phase="backward",
+        op=case["op"],
+        arm="ref",
+        forward=[launch(primal)],
+        derivative=list(map(launch, expected)),
+    )
+    verify_dispatch(case, row)
+    for wrong in (expected[:-1], list(reversed(expected))):
+        with pytest.raises(RuntimeError):
+            verify_dispatch(case, dict(row, derivative=list(map(launch, wrong))))

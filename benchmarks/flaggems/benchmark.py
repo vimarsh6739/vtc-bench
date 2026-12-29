@@ -27,7 +27,25 @@ DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
 LOW_PRECISION_ONLY = {"scaled_softmax"}
-FP32_ONLY = {"ger_complex", "linear_gemv", "linear_split", "linear_transpose"}
+FP32_ONLY = {
+    *(
+        op
+        for op in OPS
+        if op.startswith(
+            (
+                "cross_complex",
+                "mul_complex",
+                "hopper_mul_head",
+                "hopper_mul_plane",
+                "hopper_mul_2d",
+            )
+        )
+    ),
+    "ger_complex",
+    "linear_gemv",
+    "linear_split",
+    "linear_transpose",
+}
 
 
 def select_dtypes(ops, requested):

@@ -2081,18 +2081,18 @@ ops/linalg_cond.py:192:_matrix_norm_kernel,generic,entry,forward,unpaired,separa
 ops/linalg_cond.py:262:_cond_norm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/linalg_cond.py:276:_nuc_cond_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/linalg_cross.py:44:_real_cross_component,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/linalg_cross.py:63:_linalg_cross_real_kernel,generic,entry,forward,single,candidate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,"Check launch, activities and independent math"
-ops/linalg_cross.py:93:_linalg_cross_complex_kernel,generic,entry,forward,complex,separate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,Complex or conjugate gradient contract
-ops/linalg_cross.py:144:_linalg_cross_complex_contiguous_kernel,generic,entry,forward,complex,separate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,Complex or conjugate gradient contract
-ops/linalg_cross.py:239:_linalg_cross_real_strided_kernel,generic,entry,forward,single,candidate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,"Check launch, activities and independent math"
-ops/linalg_cross.py:299:_linalg_cross_complex_strided_kernel,generic,entry,forward,complex,separate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,Complex or conjugate gradient contract
+ops/linalg_cross.py:63:_linalg_cross_real_kernel,generic,entry,forward,single,validated,observed,ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,cross,
+ops/linalg_cross.py:93:_linalg_cross_complex_kernel,generic,entry,forward,complex,validated,observed,ops/linalg_cross.py:144:_linalg_cross_complex_contiguous_kernel,cross_complex_unpacked,
+ops/linalg_cross.py:144:_linalg_cross_complex_contiguous_kernel,generic,entry,forward,complex,validated,observed,ops/linalg_cross.py:144:_linalg_cross_complex_contiguous_kernel,cross_complex|cross_complex_broadcast|cross_complex_unpacked,
+ops/linalg_cross.py:239:_linalg_cross_real_strided_kernel,generic,entry,forward,single,validated,observed,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel,cross_strided,
+ops/linalg_cross.py:299:_linalg_cross_complex_strided_kernel,generic,entry,forward,complex,validated,observed,ops/linalg_cross.py:299:_linalg_cross_complex_strided_kernel,cross_complex_strided,
 ops/linalg_cross.py:425:_complex_cross_values,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/linalg_cross.py:487:_linalg_cross_real_lastdim_broadcast_kernel,generic,entry,forward,single,candidate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,"Check launch, activities and independent math"
-ops/linalg_cross.py:520:_linalg_cross_complex_lastdim_broadcast_kernel,generic,entry,forward,complex,separate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,Complex or conjugate gradient contract
-ops/linalg_cross.py:566:_linalg_cross_real_dim1_3d_kernel,generic,entry,forward,single,candidate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,"Check launch, activities and independent math"
-ops/linalg_cross.py:610:_linalg_cross_complex_dim1_3d_kernel,generic,entry,forward,complex,separate,family,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,,Complex or conjugate gradient contract
-ops/linalg_cross.py:1014:_linalg_cross_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/linalg_cross.py:487:_linalg_cross_real_lastdim_broadcast_kernel,generic,entry,forward,single,validated,observed,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel|ops/sum.py:261:sum_dim_kernel_non_inner,cross_broadcast,
+ops/linalg_cross.py:520:_linalg_cross_complex_lastdim_broadcast_kernel,generic,entry,forward,complex,validated,observed,ops/linalg_cross.py:144:_linalg_cross_complex_contiguous_kernel|ops/linalg_cross.py:520:_linalg_cross_complex_lastdim_broadcast_kernel|ops/sum.py:261:sum_dim_kernel_non_inner,cross_complex_broadcast,
+ops/linalg_cross.py:566:_linalg_cross_real_dim1_3d_kernel,generic,entry,forward,single,validated,observed,ops/linalg_cross.py:1014:_linalg_cross_backward_kernel,cross_3d,
+ops/linalg_cross.py:610:_linalg_cross_complex_dim1_3d_kernel,generic,entry,forward,complex,validated,observed,ops/linalg_cross.py:610:_linalg_cross_complex_dim1_3d_kernel,cross_complex_3d,
+ops/linalg_cross.py:1014:_linalg_cross_backward_kernel,generic,entry,backward,derivative,comparator,none,,cross_3d|cross_broadcast|cross_strided,
+ops/linalg_cross.py:1113:_linalg_cross_backward_contiguous_kernel,generic,entry,backward,derivative,comparator,none,,cross,
 ops/linalg_det.py:19:_reduce_mul,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/linalg_det.py:25:_det_register_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/linalg_det.py:72:_det_blocked_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2580,16 +2580,16 @@ ops/msort.py:67:msort_kernel,generic,entry,forward,unpaired,separate,none,,,No p
 ops/mul.py:117:_widen_fp8,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:126:_store_mul_result,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:200:_mul_contiguous_tile,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/mul.py:235:mul_kernel,generic,entry,forward,single,candidate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,"Check launch, activities and independent math"
-ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,candidate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,"Check launch, activities and independent math"
-ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,candidate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,"Check launch, activities and independent math"
-ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,candidate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,"Check launch, activities and independent math"
-ops/mul.py:438:mul_generic_nd_runtime_meta_kernel,generic,entry,forward,single,candidate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,"Check launch, activities and independent math"
-ops/mul.py:496:mul_complex_generic_nd_kernel,generic,entry,forward,complex,separate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,Complex or conjugate gradient contract
-ops/mul.py:563:mul_complex_generic_nd_runtime_meta_kernel,generic,entry,forward,complex,separate,family,ops/mul.py:625:_mul_backward_grad_one|ops/mul.py:699:_mul_backward_kernel,,Complex or conjugate gradient contract
+ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul,
+ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_scalar,
+ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_2d,
+ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_nd,
+ops/mul.py:438:mul_generic_nd_runtime_meta_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_runtime,
+ops/mul.py:496:mul_complex_generic_nd_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex,
+ops/mul.py:563:mul_complex_generic_nd_runtime_meta_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex_runtime,
 ops/mul.py:615:_mul_backward_linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:625:_mul_backward_grad_one,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/mul.py:699:_mul_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/mul.py:699:_mul_backward_kernel,generic,entry,backward,derivative,comparator,none,,hopper_mul|hopper_mul_2d|hopper_mul_scalar|mul|mul_2d|mul_complex|mul_complex_runtime|mul_nd|mul_runtime|mul_scalar,
 ops/multi_margin_loss.py:61:_multi_margin_loss_validate_target_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/multi_margin_loss.py:83:_multi_margin_loss_kernel,generic,entry,forward,single,candidate,family,ops/multi_margin_loss.py:443:_multi_margin_loss_mthreads_flat_backward_kernel|ops/multi_margin_loss.py:508:_multi_margin_loss_mthreads_target_backward_kernel|ops/multi_margin_loss.py:589:_multi_margin_loss_rows_backward_kernel|ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,,"Check launch, activities and independent math"
 ops/multi_margin_loss.py:151:_multi_margin_loss_mthreads_rows_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
@@ -3488,7 +3488,7 @@ ops/sum.py:51:_sum_tile,generic,helper,device,helper,separate,none,,,Device subr
 ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,sum,
 ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,sum,
 ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,sum|sum_inner|sum_multi|sum_non_inner,
-ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
+ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
 ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,rms_norm|rms_norm_loop|sum_inner,
 ops/sum.py:370:sum_dim_kernel,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,rms_norm|rms_norm_loop|sum_multi,
 ops/sum_to_size.py:33:sum_to_size_flat_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -21129,12 +21129,12 @@ runtime/backend/_nvidia/hopper/ops/mm_w8a8_fp8.py:745:_mm_w8a8_fp8_epilogue_zero
 runtime/backend/_nvidia/hopper/ops/mm_w8a8_fp8.py:791:_mm_w8a8_fp8_load_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/mm_w8a8_fp8.py:885:_mm_w8a8_fp8_pad_ab_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/mm_w8a8_fp8.py:914:_mm_w8a8_fp8_scaled_epilogue,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-runtime/backend/_nvidia/hopper/ops/mul.py:101:mul_contiguous_kernel,nvidia,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/hopper/ops/mul.py:384:mul_scalar_kernel,nvidia,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/hopper/ops/mul.py:442:mul_broadcast_2d_kernel,nvidia,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/hopper/ops/mul.py:557:_head_mul,nvidia,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/hopper/ops/mul.py:565:_plane_mul,nvidia,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,nvidia,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+runtime/backend/_nvidia/hopper/ops/mul.py:101:mul_contiguous_kernel,nvidia,entry,forward,specialized,validated,observed,ops/mul.py:699:_mul_backward_kernel,hopper_mul,
+runtime/backend/_nvidia/hopper/ops/mul.py:384:mul_scalar_kernel,nvidia,entry,forward,specialized,validated,observed,ops/mul.py:699:_mul_backward_kernel,hopper_mul_scalar,
+runtime/backend/_nvidia/hopper/ops/mul.py:442:mul_broadcast_2d_kernel,nvidia,entry,forward,specialized,validated,observed,ops/mul.py:699:_mul_backward_kernel,hopper_mul_2d,
+runtime/backend/_nvidia/hopper/ops/mul.py:557:_head_mul,nvidia,entry,forward,specialized,validated,observed,runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,hopper_mul_head,
+runtime/backend/_nvidia/hopper/ops/mul.py:565:_plane_mul,nvidia,entry,forward,specialized,validated,observed,runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,hopper_mul_plane,
+runtime/backend/_nvidia/hopper/ops/mul.py:604:_heads_grad,nvidia,entry,backward,derivative,comparator,none,,hopper_mul_head|hopper_mul_plane,
 runtime/backend/_nvidia/hopper/ops/softmax.py:29:_single_tail_softmax,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/sqrt.py:37:sqrt_kernel,nvidia,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 runtime/backend/_nvidia/hopper/ops/w8a8_block_fp8_bmm.py:86:_get_tile,nvidia,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

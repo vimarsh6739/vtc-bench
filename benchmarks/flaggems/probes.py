@@ -167,7 +167,38 @@ def nan_count(name):
     torch.testing.assert_close(dx.cpu(), want.float(), equal_nan=True)
 
 
+def packed_cross(name):
+    library("ref" if name == "cross_split" else "vtc")
+    from flag_gems.ops.linalg_cross import _linalg_cross_complex_contiguous_kernel
+
+    fn = _linalg_cross_complex_contiguous_kernel.jit_function
+    x, y, seed = (torch.randn((5, 3, 2), device="cuda") for _ in range(3))
+    z = torch.empty_like(x)
+    a, b = (t.cpu().double().requires_grad_() for t in (x, y))
+    ref = torch.view_as_real(
+        torch.linalg.cross(torch.view_as_complex(a), torch.view_as_complex(b))
+    )
+    gold = torch.autograd.grad(ref, (a, b), seed.cpu().double())
+    dx, dy = (torch.zeros_like(x) for _ in range(2))
+    fn[(1,)](x, y, z, 5, 32)
+    torch.testing.assert_close(z.cpu(), ref.float())
+    reverse = vtc.autodiff(
+        fn, fast_math=True, zeroed_grad_args=("input_ptr", "other_ptr")
+    )
+    reverse[(1,)](
+        vtc.Duplicated(x, dx),
+        vtc.Duplicated(y, dy),
+        vtc.DuplicatedNoNeed.from_seed(seed),
+        5,
+        32,
+    )
+    for got, want in zip((dx, dy), gold):
+        torch.testing.assert_close(got.cpu(), want.float())
+
+
 CASES = {
+    "cross_split": packed_cross,
+    "cross_gather": packed_cross,
     "nanmean_cast": nan_count,
     "nanmean_selected": nan_count,
     "nansum_runtime": nan_count,

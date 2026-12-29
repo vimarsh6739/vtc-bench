@@ -52,10 +52,12 @@ def verify_dispatch(entry, row):
             raise RuntimeError(
                 f"Expected linear input, weight and bias VJPs, observed {derivatives}"
             )
-    if not generated and row["op"] in ("ger", "ger_complex"):
+    if not generated and (
+        row["op"] in ("ger", "ger_complex") or row["op"].startswith("cross")
+    ):
         ordered = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
         if derivatives != ordered:
-            raise RuntimeError(f"Wrong vector reduction order {derivatives}")
+            raise RuntimeError(f"Wrong vector derivative order {derivatives}")
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

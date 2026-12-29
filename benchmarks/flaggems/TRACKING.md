@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 195 FP32 and one FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 171 one-to-one backward comparisons
-are the primary group. 23 comparisons include more than one backward
+The current checkpoint contains 216 FP32 and one FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 186 one-to-one backward comparisons
+are the primary group. 29 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 201 distinct differentiated
+Counting shared primals once, the cases exercise 222 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 201 | Actual differentiated source exercised against FP64 |
-| comparator | 155 | Handwritten side of a validated comparison |
+| validated | 222 | Actual differentiated source exercised against FP64 |
+| comparator | 159 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 239 | Review queue of potential additional pairs |
-| separate | 22,657 | Other roles or blockers documented per definition |
+| candidate | 230 | Review queue of potential additional pairs |
+| separate | 22,641 | Other roles or blockers documented per definition |
 
-The provisional worklist of 451 includes 201 validated definitions and
+The provisional worklist of 463 includes 222 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-239 leads, 104 look like direct pairs, 98 need launch accounting, 37
+230 leads, 95 look like direct pairs, 98 need launch accounting, 37
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -861,3 +861,72 @@ python -m pytest -q --quick tests/test_{ger,outer,mm,linear,linear_backward}.py
 python -m pytest -q --quick tests/test_{margin_ranking_loss,cross_entropy_loss}.py
 python -m pytest -q --quick tests/test_nll_loss*.py
 ```
+
+### Vector products and multiplication
+
+* All eight dispatched layouts of linalg_cross use VTC on the generic
+  path. The ninth kernel is the original scalar-load complex variant,
+  exercised directly. Real backwards can fuse both operands. The
+  handwritten complex path launches two conjugated cross products.
+  Broadcast additionally needs a sum on the frozen side. Check the
+  launch sequence, including repeated names, and both real components
+  of complex128 PyTorch gradients. The packed kernel's `tl.split` fails
+  with `could not compute the adjoint ... tt.split`. This looks like
+  missing AD functionality. The replacement gathers individual columns
+  from the same packed loads. Both probes below use five triples.
+* A cross-product broadcast over 16,384 entries produced a maximum
+  absolute error of 0.0010986 with generated FP32 atomic accumulation.
+  This exceeded the upstream tolerance. At a fan-in of at least 1,024,
+  the caller widens the accumulation, then casts back. Investigate
+  blocked reductions in the compiler to avoid long atomic chains. The
+  two quick suites passed all 102 cases after this change.
+* Multiplication covers the seven generic definitions and five
+  additional portable Triton kernels in the NVIDIA Hopper module. These
+  tests import that module explicitly. The `_Heads` tests call the
+  actual autograd node, bypassing the device and Triton-version gate on
+  its public dispatcher. These are CUDA results on a 5090, with no
+  claim about native Hopper dispatch. For the two scalar variants,
+  compare with the frozen fused tensor VJP with a passive scalar tensor.
+  The source has no separate scalar VJP. Both runtime-stride cases
+  pass packed metadata as a passive input prepared outside the timed step.
+* On this Triton build, plain Python tuple metadata in the original
+  `_mul_backward_kernel` gives `AttributeError: 'tuple' object has no
+  attribute 'value'` in `_mul_backward_linear_offset` or
+  `_mul_backward_grad_one`. The host adapter in [products.py](products.py)
+  explicitly wraps the tuples in `tl.constexpr` at launch. It invokes
+  the unmodified frozen JIT bodies. This is a caller compatibility issue.
+* In complex multiplication the two output pointers address disjoint
+  components of the same interleaved array. `from_seed` makes its argument
+  contiguous, so applying it separately to those views contradicts their
+  stride-two addressing. Clone the whole complex seed once and bind the
+  two strided views explicitly. The plane-major head kernel similarly
+  needs the cotangent in physical H,M,D order. The runner checks
+  pre/post byte fingerprints in addition to numerical agreement.
+* Low-precision broadcasting in multiplication needs a rounded product
+  before summing back to the operand shape to match PyTorch. With the
+  default one-step FP32 accumulation, two BF16 upstream checks could
+  fail near cancellation. The fork materializes the expansion for those
+  cases and reduces the generated rounded contributions. Report the
+  complete backward. The ordinary FP32 cases keep a single VTC launch.
+  All seven generic cases passed FP64 and all five real generic cases
+  also passed with FP16 and BF16. All 56 non-quick derivative tests and
+  16 Hopper-specific activity tests passed. The profiler assertion checks
+  both input initializations and a single generated compute kernel.
+
+From the benchmark checkout, the first probe is expected to fail.
+
+```bash
+python benchmarks/flaggems/probes.py cross_split
+python benchmarks/flaggems/probes.py cross_gather
+python run-benchmark.py flaggems --op cross_complex_broadcast --op mul_complex_runtime --check-only
+(cd flaggems-ref && PYTHONPATH=src python -m pytest -q --quick tests/test_mul.py -k backward_basic)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_linalg_cross{,_backward}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_mul{,_hopper_vtc}.py -k 'backward or vtc')
+```
+
+Earlier matrix test follow-up on this environment gave 333 passes
+and 144 skips for batched multiplication, and 142 passes and 116 skips
+for mm and linear. The seven-replay smoke test for mm_syrk and
+linear_split produced whole-backward durations and ratios for both
+cases. The runner suppresses single-kernel ratios for the former
+because the transpose view needs a separate accumulation.

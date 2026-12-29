@@ -3,6 +3,7 @@
 if __package__:
     from .contracts import Case, JointJVP, autograd_case
     from . import (
+        products,
         matrices,
         activation,
         reductions,
@@ -13,7 +14,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -58,6 +59,7 @@ OPS = (
     *movement.OPS,
     *losses.OPS,
     *reductions.OPS,
+    *products.OPS,
     *matrices.OPS,
     *activation.OPS,
     "addr",
@@ -101,6 +103,7 @@ def make_case(op, config, dtype, generated):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
 
     for family in (
+        products,
         matrices,
         activation,
         reductions,
