@@ -17,14 +17,13 @@ are included below.
 
 ## Checks in progress
 
-The first eleven training primals are pinned. The candidate SISO
-integration passed the plain, default and packed BF16 comparisons and
-the independent quadratic oracle. Checks at the upstream 128×64 head
-dimensions are in progress. With Mamba's deterministic configuration
-selection, the initial 24 BF16 and 21 FP16 pairs passed on both arms.
-The composed SSD pullback passed the three upstream Mamba2 model tests
-with normal autotuning. Its six token-recurrence tests include BF16
-activations, FP32 inter-chunk states and exact repeat checks.
+Eleven training primals are pinned. The SISO candidate passed the
+plain, default and packed BF16 comparisons and six quadratic oracle
+tests. Checks at the upstream 128×64 head dimensions are in progress.
+All 25 FP32 paired configurations passed with normal autotuning. The
+initial 24 BF16 and 21 FP16 pairs passed with deterministic configuration
+selection. The larger generated scan candidates take substantial time
+in the CUDA assembler. Normal narrow-precision runs are in progress.
 
 ## Training primals
 
@@ -241,6 +240,14 @@ are counted once. These are mappings, not additional training targets.
   give exact repeats. Both modes pass 12 fork cases covering plain,
   parallel, dropout, row scaling, linear recomputation and FP16 input
   with FP32 residual.
+- **Composed SSD** uses [five generated VJPs](https://github.com/vimarsh6739/mamba/commit/9a268ca62)
+  in Mamba2, recomputing the four inputs to the final scan as in
+  upstream. It adds contributions from the scan, state, product
+  and step kernels in FP32 and fills the caller's possibly padded
+  buffers. The combined launch is outside the single-kernel timings.
+  Six tests passed against the FP64 token recurrence with deterministic
+  configuration selection. The three model tests also passed with
+  the normal autotuner.
 
 ## Compiler observations
 
