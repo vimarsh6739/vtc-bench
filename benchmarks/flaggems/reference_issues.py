@@ -383,6 +383,30 @@ def strided_base_mask():
         torch.testing.assert_close(ds, exact[1])
 
 
+def condensed_tail(fg):
+    import torch
+
+    x = torch.zeros(2, 1025, device="cuda")
+    x[1, -1] = 3.0
+    for power in (1.0, 2.0, 3.0):
+        y = fg.pdist(x, p=power)
+        explicit = fg._pdist_forward(x, power)
+        want = torch.pdist(x.double().cpu(), p=power)
+        print(
+            "pdist",
+            power,
+            "public",
+            y.item(),
+            "ATen schema",
+            explicit.item(),
+            "FP64",
+            want.item(),
+        )
+        torch.testing.assert_close(explicit.cpu(), want.float())
+        torch.testing.assert_close(want, torch.tensor([3.0], dtype=torch.float64))
+        torch.testing.assert_close(y, torch.zeros_like(y))
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -404,3 +428,4 @@ if __name__ == "__main__":
     centered_batch_statistics()
     dot_cancellation()
     strided_base_mask()
+    condensed_tail(flag_gems)

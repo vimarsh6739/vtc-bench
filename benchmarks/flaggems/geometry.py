@@ -6,7 +6,16 @@ else:
     from contracts import Case
 
 AFFINE = ("affine_grid", "affine_grid_large", "cudnn_affine", "cudnn_affine_split")
-OPS = (*AFFINE, "reflection_pad2d_copy")
+SAMPLE = (
+    "grid_2d",
+    "grid_2d_border",
+    "grid_2d_reflect",
+    "grid_2d_nearest",
+    "grid_3d",
+    "grid_3d_reflect",
+    "cudnn_grid",
+)
+OPS = (*SAMPLE, *AFFINE, "reflection_pad2d_copy")
 
 
 def make(op, config, rand, generated):
@@ -14,6 +23,45 @@ def make(op, config, rand, generated):
     import torch.nn.functional as F
 
     tail = config == "tail"
+    if op in SAMPLE:
+        d = 3 if op.startswith("grid_3d") else 2
+        cudnn = op == "cudnn_grid"
+        align = cudnn or not tail
+        mode = 1 if op.endswith("nearest") else 0
+        padding = 2 if op.endswith("reflect") else int(op.endswith("border"))
+        # Use dyadic coordinates with a fractional pixel offset to separate
+        # floating-point error from the choice of subgradient at a kink.
+        side = (8 if tail else 16) + int(align)
+        shape = (5, 11, 13)[-d:] if tail else (8, 16, 32)[-d:]
+        x = rand(2, 3, *([side] * d))
+        coords = rand(2, *shape, d)
+        coords = ((coords.float().mul(6).round().clamp(-11, 11) + 0.25) / 8).to(x.dtype)
+
+        def sample(x, g):
+            if cudnn:
+                return fg.cudnn_grid_sampler(x, g)
+            fn = fg.grid_sampler_2d if d == 2 else fg.grid_sampler_3d
+            return fn(x, g, mode, padding, align)
+
+        def bwd(xs, ys, dy):
+            if cudnn:
+                return fg.cudnn_grid_sampler_backward(*xs, dy[0])
+            fn = fg.grid_sampler_2d_backward if d == 2 else fg.grid_sampler_3d_backward
+            return fn(dy[0], *xs, mode, padding, align, (True, True))
+
+        return Case(
+            {"x": x, "grid": coords},
+            ("x", "grid"),
+            sample,
+            lambda x, g: F.grid_sample(
+                x,
+                g,
+                mode=("bilinear", "nearest")[mode],
+                padding_mode=("zeros", "border", "reflection")[padding],
+                align_corners=align,
+            ),
+            bwd,
+        )
     if op == "reflection_pad2d_copy":
         pad = (0,) * 4
         x = rand(2, 3, 19, 23) if tail else rand(4, 8, 64, 64)

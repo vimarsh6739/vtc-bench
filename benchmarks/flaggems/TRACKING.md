@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 371 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 294 one-to-one backward comparisons
+The current checkpoint contains 385 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 308 one-to-one backward comparisons
 are the primary group. 87 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 369 distinct differentiated
-definitions. These include 368 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 379 distinct differentiated
+definitions. These include 378 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,152 definitions
-in 372 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,156 definitions
+in 373 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 369 | Actual differentiated source exercised against FP64 |
-| comparator | 234 | Handwritten side of a validated comparison |
-| blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 150 | Review queue of potential additional pairs |
-| separate | 22,499 | Other roles or blockers documented per definition |
+| validated | 379 | Actual differentiated source exercised against FP64 |
+| comparator | 242 | Handwritten side of a validated comparison |
+| blocked | 14 | Reproduced a limitation on the actual primal |
+| candidate | 142 | Review queue of potential additional pairs |
+| separate | 22,487 | Other roles or blockers documented per definition |
 
-The provisional worklist of 531 includes 369 validated definitions and
-12 [reproduced blockers](blockers.csv). Of the
-150 leads, 49 look like direct pairs, 66 need launch accounting, 35
+The provisional worklist of 535 includes 379 validated definitions and
+14 [reproduced blockers](blockers.csv). Of the
+142 leads, 41 look like direct pairs, 66 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1505,4 +1505,63 @@ python benchmarks/flaggems/coordinate_probe.py join
 python benchmarks/flaggems/coordinate_probe.py strided
 python benchmarks/flaggems/precision_issues.py --op bce_logits_both
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_nested_{from_padded,from_padded_tensor,tensor_from_mask}.py tests/test_{affine_grid_generator,cudnn_affine_grid_generator,reflection_pad2d}{,_backward}.py)
+```
+
+### Grid samplers and distances
+
+* The two-dimensional generic sampler keeps the original 1024-wide
+  tile. A positive remainder is expressed with the quotient already
+  computed in the reflection path. Clip the coordinate before the
+  border taps and use the constant branch at exact endpoints. The 3D
+  version specializes the channel loop and folds reflected coordinates
+  with the same period of four. Both preserve the output mask contract.
+  The generic 2D API rejects bicubic backward upstream. The benchmark
+  covers both image and coordinate VJPs, including zero coordinate
+  derivatives in nearest mode.
+* The cuDNN-compatible sampler keeps the original spatial autotuning
+  table, resetting both shadows. Use FP64 for double operands, wide
+  offsets, constant zero for fully missed finite samples and the original
+  bilinear weights for non-finite coordinates. This preserves which
+  gradients receive NaNs. All 133 cuDNN tests passed. Generic grid tests
+  passed 589 with 45 skips. Both FP32 shapes and the available FP16
+  and BF16 profiles passed. Accumulating the coordinates across channels
+  before writing the shadow is a future scheduling opportunity.
+* The Euclidean cdist schema requests the first argument. Other orders
+  delegate the original forward outside Triton. The public condensed
+  distance and the separate ATen pair enumerator each have a Euclidean,
+  Manhattan and general power kernel. Guard zero distances, equal
+  features and unused logarithms. The public path bounds the binary
+  search by the bit length of N. Its exact triangular launch makes
+  both early exits redundant. Removing those guards avoids a saved
+  output analysis failure. The separate ATen search stays linear.
+  Fractional powers below one magnify rounding near coincident rows.
+  A combined double VJP for this case passes the same close comparisons
+  that the FP32 shadow missed at p = 0.5. The benchmark uses p = 1.5.
+  Feature tiling in the public kernels covers columns above 1024.
+  A frozen two-row example with a single difference at column 1025
+  returns zero there while the separate ATen implementation and FP64
+  return three. All paired shapes fit one feature tile.
+* For infinite power the two distinct primals use max. The isolated
+  probe has a seed of 3. At three ties torch.pdist returns (3, −3, 3)
+  and VTC returns (1, −1, 1). The ATen convention cannot be recovered
+  by ordinary differentiation of the maximum. Both APIs explicitly
+  warn on the unported infinity paths. They do not enter the comparison.
+  The guarded version of the same isolated probe fails earlier with
+  `saved-output-args requires known pointer accesses`. A more precise
+  analysis of control flow around a single write could remove the
+  need to simplify the guarded indexing.
+* The first distance run passed 203 tests. All 60 tests of the separate
+  ATen forward and backward suites passed again after porting those
+  kernels. Seven finite-distance cases passed both FP32 profiles. A
+  seven-replay smoke covered three of these, three samplers and the
+  split cuDNN affine reduction.
+
+```bash
+python run-benchmark.py flaggems --op pdist --op aten_pdist_general --op cdist --op grid_2d_reflect --op grid_3d --op cudnn_grid --op cudnn_affine_split --replays 7
+python run-benchmark.py flaggems --op pdist_l1 --op pdist_general --op aten_pdist --op aten_pdist_l1 --op grid_2d --op grid_2d_border --op grid_2d_nearest --op grid_3d_reflect --check-only
+python benchmarks/flaggems/distance_probe.py ties
+python benchmarks/flaggems/distance_probe.py guard
+python benchmarks/flaggems/reference_issues.py
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{pdist,cdist}{,_forward,_backward}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{grid_sampler_2d,grid_sampler_3d,cudnn_grid_sampler}{,_backward}.py tests/test_grid_sampler.py)
 ```

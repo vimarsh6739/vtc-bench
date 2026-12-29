@@ -593,14 +593,14 @@ ops/_pad_circular.py:52:_pad_circular_2d_kernel,generic,entry,forward,unpaired,s
 ops/_pad_circular.py:88:_pad_circular_3d_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_pad_enum.py:29:_pad_enum_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_pad_packed_sequence.py:30:_pad_packed_sequence_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_pdist_backward.py:32:_pdist_backward_p2_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_pdist_backward.py:107:_pdist_backward_p1_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_pdist_backward.py:167:_pdist_backward_general_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_pdist_backward.py:32:_pdist_backward_p2_kernel,generic,entry,backward,derivative,comparator,none,,aten_pdist,
+ops/_pdist_backward.py:107:_pdist_backward_p1_kernel,generic,entry,backward,derivative,comparator,none,,aten_pdist_l1,
+ops/_pdist_backward.py:167:_pdist_backward_general_kernel,generic,entry,backward,derivative,comparator,none,,aten_pdist_general,
 ops/_pdist_backward.py:250:_pdist_backward_inf_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_pdist_forward.py:32:_pdist_forward_p2_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_pdist_forward.py:94:_pdist_forward_p1_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_pdist_forward.py:137:_pdist_forward_inf_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_pdist_forward.py:180:_pdist_forward_general_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/_pdist_forward.py:32:_pdist_forward_p2_kernel,generic,entry,forward,single,validated,observed,ops/_pdist_backward.py:32:_pdist_backward_p2_kernel,aten_pdist,
+ops/_pdist_forward.py:94:_pdist_forward_p1_kernel,generic,entry,forward,single,validated,observed,ops/_pdist_backward.py:107:_pdist_backward_p1_kernel,aten_pdist_l1,
+ops/_pdist_forward.py:137:_pdist_forward_inf_kernel,generic,entry,forward,single,blocked,explicit,ops/_pdist_backward.py:250:_pdist_backward_inf_kernel,,tl.max reverse distributes 1/3 to each of three tied maxima
+ops/_pdist_forward.py:180:_pdist_forward_general_kernel,generic,entry,forward,single,validated,observed,ops/_pdist_backward.py:167:_pdist_backward_general_kernel,aten_pdist_general,
 ops/_philox_normal_.py:51:_box_muller_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/_philox_normal_.py:80:_box_muller_f64,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/_philox_normal_.py:98:_philox_normal_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1156,8 +1156,8 @@ ops/ccol_indices.py:54:_ccol_touch_kernel,generic,entry,forward,unpaired,separat
 ops/ccol_indices_copy.py:53:_ccol_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ccol_indices_copy.py:63:_ccol_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ccol_indices_copy.py:72:_ccol_copy_strided_nd_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/cdist.py:32:_cdist_forward_kernel,generic,entry,forward,single,candidate,unique,ops/cdist.py:203:_cdist_backward_kernel,,"Check launch, activities and independent math"
-ops/cdist.py:203:_cdist_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/cdist.py:32:_cdist_forward_kernel,generic,entry,forward,single,validated,observed,ops/cdist.py:203:_cdist_backward_kernel,cdist,
+ops/cdist.py:203:_cdist_backward_kernel,generic,entry,backward,derivative,comparator,none,,cdist,
 ops/ceil.py:32:_zero_fill_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/ceil.py:107:ceil_func,generic,pointwise,forward,discrete,separate,host,@ops/ceil.py:73:backward,,Discrete inputs or outputs
 ops/celu.py:29:strided_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1409,10 +1409,10 @@ ops/cudnn_ctc_loss.py:69:cudnn_ctc_loss_forward_kernel,generic,entry,forward,mul
 ops/cudnn_ctc_loss.py:208:cudnn_ctc_loss_init_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/cudnn_ctc_loss.py:256:cudnn_ctc_loss_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/cudnn_ctc_loss.py:450:cudnn_ctc_loss_stats_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/cudnn_grid_sampler.py:70:cudnn_grid_sampler_kernel,generic,entry,forward,single,candidate,unique,ops/cudnn_grid_sampler_backward.py:147:cudnn_grid_sampler_backward_kernel,,"Check launch, activities and independent math"
+ops/cudnn_grid_sampler.py:70:cudnn_grid_sampler_kernel,generic,entry,forward,single,validated,observed,ops/cudnn_grid_sampler_backward.py:147:cudnn_grid_sampler_backward_kernel,cudnn_grid,
 ops/cudnn_grid_sampler_backward.py:92:_cast_scalar,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cudnn_grid_sampler_backward.py:102:_grid_lookup,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/cudnn_grid_sampler_backward.py:147:cudnn_grid_sampler_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/cudnn_grid_sampler_backward.py:147:cudnn_grid_sampler_backward_kernel,generic,entry,backward,derivative,comparator,none,,cudnn_grid,
 ops/cudnn_rnn.py:55:_init_hidden,generic,entry,forward,auxiliary,separate,none,,,The derivative decomposes recurrence into individual cells and matrix products.
 ops/cudnn_rnn.py:69:_init_cell,generic,entry,forward,auxiliary,separate,none,,,The derivative decomposes recurrence into individual cells and matrix products.
 ops/cudnn_rnn.py:89:_rnn_kernel,generic,entry,forward,stage,separate,family,ops/cudnn_rnn_backward.py:30:_lstm_cell_forward_kernel|ops/cudnn_rnn_backward.py:85:_lstm_cell_backward_kernel,,The derivative decomposes recurrence into individual cells and matrix products.
@@ -1839,11 +1839,11 @@ ops/grid_sampler.py:449:grid_sampler_5d_kernel,generic,entry,forward,unpaired,se
 ops/grid_sampler_2d.py:32:_cubic_weight,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/grid_sampler_2d.py:43:_reflect_int_index,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/grid_sampler_2d.py:63:_reflect_coord,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/grid_sampler_2d.py:95:grid_sampler_2d_kernel,generic,entry,forward,single,candidate,unique,ops/grid_sampler_2d_backward.py:53:_grid_sampler_2d_backward_kernel,,"Check launch, activities and independent math"
+ops/grid_sampler_2d.py:95:grid_sampler_2d_kernel,generic,entry,forward,single,validated,observed,ops/grid_sampler_2d_backward.py:53:_grid_sampler_2d_backward_kernel,grid_2d|grid_2d_border|grid_2d_nearest|grid_2d_reflect,
 ops/grid_sampler_2d_backward.py:32:_reflect_coord,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/grid_sampler_2d_backward.py:53:_grid_sampler_2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/grid_sampler_2d_backward.py:53:_grid_sampler_2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,grid_2d|grid_2d_border|grid_2d_nearest|grid_2d_reflect,
 ops/grid_sampler_3d.py:30:_round_half_to_even_fp32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/grid_sampler_3d.py:45:grid_sampler_3d_kernel,generic,entry,forward,single,candidate,unique,ops/grid_sampler_3d_backward.py:122:grid_sampler_3d_backward_kernel,,"Check launch, activities and independent math"
+ops/grid_sampler_3d.py:45:grid_sampler_3d_kernel,generic,entry,forward,single,validated,observed,ops/grid_sampler_3d_backward.py:122:grid_sampler_3d_backward_kernel,grid_3d|grid_3d_reflect,
 ops/grid_sampler_3d_backward.py:14:compute_source_index,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/grid_sampler_3d_backward.py:26:compute_source_index_grad,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/grid_sampler_3d_backward.py:35:clip_coord,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1851,7 +1851,7 @@ ops/grid_sampler_3d_backward.py:41:clip_coord_grad,generic,helper,device,helper,
 ops/grid_sampler_3d_backward.py:47:reflect_coord,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/grid_sampler_3d_backward.py:72:apply_padding,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/grid_sampler_3d_backward.py:86:get_padding_grad_mult,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/grid_sampler_3d_backward.py:122:grid_sampler_3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/grid_sampler_3d_backward.py:122:grid_sampler_3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,grid_3d|grid_3d_reflect,
 ops/group_gemm.py:47:grouped_launch,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/group_gemm.py:121:grouped_gemm_tma_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/group_gemm.py:221:grouped_gemm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2802,11 +2802,11 @@ ops/pairwise_distance.py:283:pairwise_distance_max_kernel_1,generic,entry,forwar
 ops/pairwise_distance.py:301:pairwise_distance_max_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/pairwise_distance.py:315:pairwise_distance_min_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/pairwise_distance.py:333:pairwise_distance_min_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/pdist.py:32:_pdist_forward_p2_kernel,generic,entry,forward,single,candidate,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,,Also inspect the separate ATen _pdist variants.
-ops/pdist.py:103:_pdist_forward_p1_kernel,generic,entry,forward,single,candidate,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,,Also inspect the separate ATen _pdist variants.
-ops/pdist.py:160:_pdist_forward_inf_kernel,generic,entry,forward,single,candidate,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,,Also inspect the separate ATen _pdist variants.
-ops/pdist.py:217:_pdist_forward_general_kernel,generic,entry,forward,single,candidate,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,,Also inspect the separate ATen _pdist variants.
-ops/pdist.py:416:_pdist_backward_fused_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/pdist.py:32:_pdist_forward_p2_kernel,generic,entry,forward,single,validated,observed,ops/pdist.py:416:_pdist_backward_fused_kernel,pdist,
+ops/pdist.py:103:_pdist_forward_p1_kernel,generic,entry,forward,single,validated,observed,ops/pdist.py:416:_pdist_backward_fused_kernel,pdist_l1,
+ops/pdist.py:160:_pdist_forward_inf_kernel,generic,entry,forward,single,blocked,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,,tl.max reverse distributes 1/3 to each of three tied maxima
+ops/pdist.py:217:_pdist_forward_general_kernel,generic,entry,forward,single,validated,observed,ops/pdist.py:416:_pdist_backward_fused_kernel,pdist_general,
+ops/pdist.py:416:_pdist_backward_fused_kernel,generic,entry,backward,derivative,comparator,none,,pdist|pdist_general|pdist_l1,
 ops/permute_copy.py:28:_permute_copy_kernel_1d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/permute_copy.py:60:_permute_copy_kernel_2d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/permute_copy.py:104:_permute_copy_kernel_3d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

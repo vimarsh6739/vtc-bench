@@ -51,6 +51,10 @@ ops/_nested_from_padded_tensor.py:66:_nested_from_padded_tensor_kernel,single,un
 ops/_nested_tensor_from_mask.py:37:_nested_tensor_from_mask_lengths_kernel,auxiliary,none,,Only compaction moves differentiable values. Lengths and offsets are integer metadata.
 ops/_nested_tensor_from_mask.py:67:_nested_tensor_from_mask_offsets_kernel,auxiliary,none,,Only compaction moves differentiable values. Lengths and offsets are integer metadata.
 ops/_nested_tensor_from_mask.py:92:_nested_tensor_from_mask_compact_kernel,single,unique,ops/_nested_tensor_from_mask.py:121:_nested_tensor_from_mask_unpack_kernel,Only compaction moves differentiable values. Lengths and offsets are integer metadata.
+ops/_pdist_forward.py:137:_pdist_forward_inf_kernel,single,explicit,ops/_pdist_backward.py:250:_pdist_backward_inf_kernel,Explicit ATen schemas enumerate pairs with a linear row search.
+ops/_pdist_forward.py:180:_pdist_forward_general_kernel,single,explicit,ops/_pdist_backward.py:167:_pdist_backward_general_kernel,Explicit ATen schemas enumerate pairs with a linear row search.
+ops/_pdist_forward.py:32:_pdist_forward_p2_kernel,single,explicit,ops/_pdist_backward.py:32:_pdist_backward_p2_kernel,Explicit ATen schemas enumerate pairs with a linear row search.
+ops/_pdist_forward.py:94:_pdist_forward_p1_kernel,single,explicit,ops/_pdist_backward.py:107:_pdist_backward_p1_kernel,Explicit ATen schemas enumerate pairs with a linear row search.
 ops/_prelu_kernel.py:28:_prelu_kernel_func,single,unique,ops/_prelu_kernel_backward.py:28:_prelu_kernel_backward_kernel,
 ops/_reshape_from_tensor.py:105:_rft_flat2_tiled_kernel,host,host,@ops/_reshape_from_tensor.py:661:backward,The inverse view is host metadata. No distinct tensor derivative is executed here.
 ops/_reshape_from_tensor.py:157:_rft_flat2_plain_kernel,host,host,@ops/_reshape_from_tensor.py:661:backward,The inverse view is host metadata. No distinct tensor derivative is executed here.

@@ -33,6 +33,9 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    *(k for k in OPS if k.startswith(("aten_pdist", "pdist")) or k == "cdist"),
+    "grid_3d",
+    "grid_3d_reflect",
     "masked_fill_complex",
     "masked_fill_complex_tensor",
     "put_complex",
