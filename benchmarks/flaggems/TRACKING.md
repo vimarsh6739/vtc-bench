@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 63 FP32 tail comparisons. Both checkouts
-passed independent FP64 checks. The 55 one-to-one backward comparisons
+The current checkpoint contains 66 FP32 tail comparisons. Both checkouts
+passed independent FP64 checks. The 58 one-to-one backward comparisons
 are the primary group. Six comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 64 distinct differentiated
+Counting shared primals once, the cases exercise 67 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Each of these full chains has one handwritten comparator.
 The CLI and timing scopes are in the [runner guide](README.md).
@@ -61,6 +61,42 @@ a derivative can have an unrelated name, and a family can contain both
 preparation and compute kernels. These counts do not imply 18,974 pairs.
 The scan found two generic GLU JVP entries and five additional JVP-labelled
 definitions under Enflame. Backend-specific dispatch is tracked separately.
+
+### Per-definition decisions
+
+[Coverage ledger](coverage.csv) joins every frozen source to the
+[manual review](reviews.csv) and the checked launches in
+[integrations.csv](integrations.csv). The review records 1,137 definitions
+in 365 generic and CUDA families with a possible derivative, host callback
+or alias. All entries carry the frozen path and line even when a later
+patch deletes a manual definition.
+
+| Status | Definitions | Meaning |
+| --- | ---: | --- |
+| validated | 67 | Actual differentiated source exercised against FP64 |
+| comparator | 72 | Handwritten side of a validated comparison |
+| candidate | 366 | Review queue of potential additional pairs |
+| separate | 22,758 | Other roles or blockers documented per definition |
+
+The provisional worklist of 433 includes 67 validated definitions. Of the
+366 leads, 214 look like direct pairs, 105 need launch accounting, 37
+have index or tie semantics and 10 need an independent entry point to
+respect the existing API. These counts are provisional until the real
+dispatch and differentiated ABI have been checked. A single definition
+can serve both roles. For example GLU backward is also the primal of
+a JVP. Such a row counts once as validated.
+
+* `observed` identifies comparators verified at runtime. `explicit` is a
+  source-level match, `reuse` a self-adjoint or repeated implementation,
+  and `unique` or `family` a file-level lead. A pipe separates related
+  definitions. A host function is marked with `@`.
+* The separate group includes backend overrides, helpers, generators'
+  support code, independent derivative implementations and unpaired
+  entries. Unpaired means the review found no direct match. It does
+  not establish that a mathematical derivative is unavailable. The
+  candidate count excludes these rows.
+* Run `python benchmarks/flaggems/coverage.py` after changing either
+  ledger. Pass `--check` to check reproducibility without writing.
 
 ## Upstream checks
 
@@ -291,4 +327,24 @@ python -m pytest -q --quick tests/test_rms_norm.py -k 'pitched_rows or vjp_tail'
 ```bash
 python -m pytest -q --quick tests/test__weight_norm.py tests/test_dot{,_backward}.py tests/test_addr.py
 python -m pytest -q --quick tests/test_rms_norm.py -k 'vjp_tail or empty_rows or compact_fallback or operator_contract_rms_norm_forward'
+```
+
+### Weight normalization interface
+
+`weight_first`, `weight_middle` and `weight_last` cover a second
+implementation, distinct from the ATen kernels above. The interface
+uses combined reverse, since the independently tuned reduction may
+choose a different tile than the forward. Every masked load in a
+reduction has an explicit zero and each tuning trial receives freshly
+reset shadows. The middle-axis loop exposed the same scratch offset
+limit. Its two reduced dimensions now specialize the loop bounds.
+The three additional FP64 autograd tests per dimension use nonuniform,
+zero and repeated seeds in FP32, FP16 and BF16. Eleven targeted tests
+passed initially and the remaining three middle-axis tests passed
+after specialization. The interface only supports the two end axes.
+The VTC wrapper diagnoses invalid axes explicitly, where the frozen
+function would return uninitialized memory.
+
+```bash
+python -m pytest -q --quick tests/test_weight_norm{,_interface}.py
 ```

@@ -54,7 +54,15 @@ RESIZE = tuple(
 )
 FUSED_RMS = ("fused_rms_none", "fused_rms_x", "fused_rms_all")
 SAVED_UNARY = ("sqrt", "rsqrt", "tanh", "reciprocal", "sigmoid")
-WEIGHT_NORM = ("wn_first", "wn_last", "wn_middle", "wn_split")
+WEIGHT_NORM = (
+    "weight_first",
+    "weight_last",
+    "weight_middle",
+    "wn_first",
+    "wn_last",
+    "wn_middle",
+    "wn_split",
+)
 OPS = (
     "addr",
     "dot",
@@ -181,14 +189,30 @@ def make_case(op, config, dtype, generated):
             norm = torch.linalg.vector_norm(v, dim=axes, keepdim=True)
             return v * g / norm, norm
 
-        from flag_gems.ops._weight_norm import _forward, _backward
+        if op.startswith("wn_"):
+            from flag_gems.ops._weight_norm import _forward, _backward
 
-        def forward(v, g):
-            out, norm = _forward(v, g, dim, True)
-            return out, norm.reshape(wshape)
+            def forward(v, g):
+                out, norm = _forward(v, g, dim, True)
+                return out, norm.reshape(wshape)
 
-        def backward(xs, ys, dy):
-            return _backward(*xs, ys[1].view(-1), dy[0], dim)
+            def backward(xs, ys, dy):
+                return _backward(*xs, ys[1].view(-1), dy[0], dim)
+
+        else:
+            if op == "weight_middle":
+                from flag_gems.fused.weight_norm import (
+                    weight_norm_except_dim as call,
+                    weight_norm_except_dim_backward as vjp,
+                )
+            else:
+                call, vjp = fg.weight_norm_interface, fg.weight_norm_interface_backward
+
+            def forward(v, g):
+                return call(v, g, dim)
+
+            def backward(xs, ys, dy):
+                return vjp(dy[0], *xs, ys[1], dim)
 
         return Case(
             inputs,

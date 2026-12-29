@@ -92,3 +92,21 @@ def test_ratios_use_only_matching_scopes_and_inputs():
     for key in base:
         with pytest.raises(RuntimeError, match=key):
             compare(reference, dict(generated, **{key: "other"}))
+
+
+def test_every_source_has_a_current_decision():
+    from .coverage import join, read, render
+
+    rows = list(join())
+    assert len(rows) == len(read("sources.csv"))
+    assert render(rows) == (HERE / "coverage.csv").read_text()
+    actual = {r["definition"] for r in rows if r["status"] == "validated"}
+    expected = {p for entry in manifest().values() for p in entry["primal"].split("|")}
+    assert actual == expected
+    for row in rows:
+        if row["status"] in {"validated", "candidate"}:
+            assert row["counterparts"]
+        if row["status"] in {"validated", "comparator"}:
+            assert row["cases"]
+        else:
+            assert row["blocker"]
