@@ -4,20 +4,22 @@ import itertools
 from collections.abc import Callable
 from dataclasses import dataclass
 
-# The first entry is the representative configuration.
-CONFIGS = {
-    "segsum-varlen": ("default", "aligned"),
-    "segsum": ("default", "c16"),
-    "angle-dt": ("default", "plain", "packed"),
-    "chunk-scan": ("default", "plain"),
-    "chunk-state": ("default", "tail"),
-    "chunk-cumsum": ("default", "no-bias"),
-    "state-passing": ("default", "no-init"),
-    "bmm": ("default", "both"),
-    "swiglu": ("default", "tail"),
-    "layer-norm": ("default", "parallel", "rms"),
-    "gated-norm": ("default", "pre-gate", "no-gate"),
+# The first configuration is representative. Keep distinct kernels separate
+# even when their Python function names coincide in different source files.
+OPERATORS = {
+    "swiglu": ("_swiglu_fwd_kernel", ("default", "tail")),
+    "gated-norm": ("_layer_norm_fwd_1pass_kernel", ("default", "pre-gate", "no-gate")),
+    "layer-norm": ("_layer_norm_fwd_1pass_kernel", ("default", "parallel", "rms")),
+    "bmm": ("_bmm_chunk_fwd_kernel", ("default", "both")),
+    "state-passing": ("_state_passing_fwd_kernel", ("default", "no-init")),
+    "chunk-cumsum": ("_chunk_cumsum_fwd_kernel", ("default", "no-bias")),
+    "chunk-state": ("_chunk_state_fwd_kernel", ("default", "tail")),
+    "chunk-scan": ("_chunk_scan_fwd_kernel", ("default", "plain")),
+    "angle-dt": ("angle_dt_fwd_kernel", ("default", "plain", "packed")),
+    "segsum": ("dacs_segsum_kernel", ("default", "c16")),
+    "segsum-varlen": ("dacs_segsum_kernel_varlen", ("default", "aligned")),
 }
+CONFIGS = {op: configs for op, (_, configs) in OPERATORS.items()}
 
 
 @dataclass

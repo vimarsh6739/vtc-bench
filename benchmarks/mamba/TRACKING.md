@@ -17,13 +17,17 @@ are included below.
 
 ## Checks in progress
 
-Eleven training primals are pinned. The SISO candidate passed the
-plain, default and packed BF16 comparisons and six quadratic oracle
-tests. Checks at the upstream 128×64 head dimensions are in progress.
-All 25 FP32 paired configurations passed with normal autotuning. The
-initial 24 BF16 and 21 FP16 pairs passed with deterministic configuration
-selection. The larger generated scan candidates take substantial time
-in the CUDA assembler. Normal narrow-precision runs are in progress.
+Eleven training primals are pinned. The SISO candidate passed four
+BF16 pairs and six quadratic oracle tests. At 128×64 head dimensions,
+the maximum relative L2 across outputs and gradients was 0.00366
+upstream and 0.00360 for VTC. The upstream batched test also completed.
+The full packed case and a clean checkout rerun are still pending.
+
+All 25 FP32 pairs passed with normal autotuning. The initial 24 BF16
+and 21 FP16 pairs passed with deterministic configuration selection.
+We isolated a long CUDA 12.9 assembler stall in the narrow gated scan.
+Promoting the already rounded dot operands during replay allowed the
+standalone FP16 check to finish. Full candidate checks are underway.
 
 ## Training primals
 

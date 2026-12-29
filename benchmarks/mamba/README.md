@@ -51,3 +51,11 @@ apply to their exponentials with the segment matrix transposed. The JSON
 records this convention. For packed segment sums, mapping code calls
 `.item()` on CUDA offsets, so the runner profiles eager replays in both
 workers. The GPU measurements exclude that host wait.
+
+JSON reports now checkpoint the completed cases before each new
+compilation. Look at `current` if a run stops mid-case and `failures`
+for either worker's errors. A failed process is replaced for later
+cases and still causes a nonzero exit. A successful report has
+`status` equal to `complete`. Each arm includes toolchain hashes,
+launch metadata, per-tensor errors and the PyTorch peak allocation
+above the warmed baseline. This peak excludes driver allocations.
