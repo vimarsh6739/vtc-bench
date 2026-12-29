@@ -1,0 +1,69 @@
+# NeMo Speech kernel inventory
+
+The frozen [Speech revision](https://github.com/NVIDIA-NeMo/Speech/tree/f7475d248b74d24d84f6304e2ae7d839e979d884)
+has **39 distinct launchable Triton kernels**. Of these, **10 training primals**
+have handwritten derivatives, 15 more kernels implement their backward paths,
+13 are auxiliary or inference kernels, and one is test-only. No handwritten
+JVP or joint primal/JVP kernel was found. A merged autograd function can call
+several kernels. The unit counted here is a Triton definition.
+
+I searched all 2,712 tracked files for Triton imports, decorators, language
+operations, generated code and launches, then inspected call sites. There
+are 77 JIT definitions at 77 source locations, including 32 inlined helpers
+and 45 entries. Six entries are repeated verbatim in both EasyMagpie trees.
+The two files have identical bytes. Counting those copies once gives 39
+entries (38 in production) or 71 definitions including helpers. Different
+tilings, branches, data types and length masks do not increase these counts.
+
+## Ten training primals
+
+Paths below are relative to [nemo/collections/asr/parts](https://github.com/NVIDIA-NeMo/Speech/tree/f7475d248b74d24d84f6304e2ae7d839e979d884/nemo/collections/asr/parts).
+Line numbers refer to the frozen files. “One” means one handwritten Triton
+reverse launch for one primal. CUDA fills, casts, and PyTorch reductions
+are additional work and must be accounted for separately.
+
+| Case | Primal kernel | Handwritten backward | Status and comparison scope |
+| --- | --- | --- | --- |
+| rnnt-kl | `turbo_transducer/rnnt_consistency_triton.py:24` · `_kl_div_fwd_kernel` | `_kl_div_bwd_kernel` | In progress. One. Symmetric KL detaches the target in each direction. The shared logits buffer already contains a gradient in the composite path. |
+| rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | Pending. One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
+| rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | Pending. One diagonal recurrence. Reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
+| ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | Pending. One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
+| subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
+| depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | Pending. Two launches. Overlapping windows and shared parameter reductions. |
+| packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Pending. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
+| rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Pending. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
+| rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Pending. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
+| rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Pending. Same two schedules with paired teacher and student and detached KL targets. |
+
+`k2/rnnt_logprobs_triton.py` is a compatibility wrapper. The log-probability
+plus KL autograd function launches both underlying primals. The loss from
+logits composes log-probabilities and the lattice loss. None defines another
+primal. Packed convolution uses the same definition in both directions.
+
+## Entries without a handwritten derivative
+
+| Source | Kernel definitions | Reason |
+| --- | --- | --- |
+| `submodules/ngram_lm/ngram_lm_triton.py` | `ngram_advance_triton_kernel`, `ngram_multi_advance_triton_kernel` | Decoding state traversal and score lookup, no training backward. |
+| `triton/packed_dropout.py` | `_pack_mask`, `_unpack_mask` | Boolean and byte mask codec. PyTorch owns both native dropout and its backward. |
+| `triton/packed_rotary.py` | `_packed_rotary` | Inference only. `_can_fuse_packed_rope` explicitly excludes grad-enabled calls. |
+| `turbo_transducer/rnnt_joint_fused_vocab_triton.py` | `_select_pruning_starts_kernel`, `_copy_pruned_hidden_kernel` | Discrete selection from scores and a gather for the chunked backward. Neither has its own derivative. |
+| `tools/easymagpie_vllm_omni_v{1,2}/easymagpie_vllm_omni/codec/kernels.py` | `_packed_half_snake_kernel`, `_gather_packed_state_inputs_kernel`, `_pack_causal_conv_output_kernel`, `_packed_causal_conv1d_kernel`, `_update_packed_state_kernel`, `_packed_causal_deconv1d_kernel` | Serving kernels. Some have differentiable arithmetic but neither version provides a derivative to replace. |
+| `tests/collections/asr/test_packed_attention.py:46` | `_keep_mask_kernel` | Test-only reconstruction of a Philox dropout mask. |
+
+## Inlined helpers
+
+These 32 functions have no independent launch. Their arithmetic is included
+in the parent kernel when active.
+
+| File stem | Definitions |
+| --- | --- |
+| ctc_loss | `_logsumexp3`, `_extended_labels`, `_frame_log_probs` |
+| depthwise_conv | `_decode_position`, `_load_tap`, `_load_input_at_tap` |
+| packed_depthwise_conv | `_window_row`, `_filter_row` |
+| packed_rotary | `_rotate` |
+| rel_pos_attention | `_load_rows`, `_store_rows`, `_dot`, `_term_offsets`, `_keep` |
+| subsampling | `_window_cells`, `_load_params`, `_load_window` |
+| rnnt_joint_fused_vocab_triton | `_load_lattice_rows`, `_load_lattice_row_grads`, `_rnnt_grad_logits`, `_get_lattice_offsets` |
+| rnnt_joint_fused_vocab_consistency_triton | `_online_exp_sums_update`, `_target_blank_logits`, `_target_blank_logits_matmul`, `_limit_logprobs`, `_paired_grad_logits`, `_has_excluded_rows`, `_load_targets_unmasked` |
+| utils_triton | `log_add_exp`, `matmul`, `block_offsets_int64`, `load_rows_block` |
