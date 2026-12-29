@@ -15,6 +15,7 @@ CONFIGS = {
     "packed-depthwise": ("fp32", "causal", "bf16", "fp16", "width32"),
     "rel-pos": ("fp32", "ragged", "bf16", "fp16"),
     "rnnt-joint": ("atomic", "chunked", "chunks", "packed", "bf16", "fp16", "production"),
+    "rnnt-joint-kl": ("atomic", "asymmetric", "chunked", "chunks", "packed", "bf16", "fp16", "production"),
 }
 
 
@@ -445,9 +446,9 @@ def make_case(op, config, autotune=False):
             reverse_count=reverse_count,
         )
 
-    if op == "rnnt-joint":
+    if op in ("rnnt-joint", "rnnt-joint-kl"):
         from joint import make_joint
 
-        return make_joint(config, dtype, precision, autotune)
+        return make_joint(config, dtype, precision, autotune, paired=op == "rnnt-joint-kl")
 
     raise ValueError(op)

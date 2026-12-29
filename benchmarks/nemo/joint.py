@@ -8,29 +8,39 @@ import torch
 from cases import Case
 
 
-def make_joint(config, dtype, precision, autotune):
-    from nemo.collections.asr.parts.turbo_transducer import (
-        rnnt_joint_fused_vocab_triton as module,
-    )
+def make_joint(config, dtype, precision, autotune, *, paired=False):
+    if paired:
+        from nemo.collections.asr.parts.turbo_transducer import (
+            rnnt_joint_fused_vocab_consistency_triton as module,
+        )
 
-    function = module.rnnt_joint_fused_vocab_triton
-    prefix = "_rnnt_joint_fused_vocab"
+        function = module.rnnt_joint_fused_vocab_consistency_triton
+        prefix = "_rnnt_joint_fused_vocab_consistency"
+    else:
+        from nemo.collections.asr.parts.turbo_transducer import (
+            rnnt_joint_fused_vocab_triton as module,
+        )
+
+        function = module.rnnt_joint_fused_vocab_triton
+        prefix = "_rnnt_joint_fused_vocab"
     mode = "chunked" if config in ("chunked", "chunks", "bf16", "fp16", "production") else "atomic"
     packed = config == "packed"
     multiple = config == "chunks"
+    symmetric = config != "asymmetric"
     batch, time, steps = 3, 31 if multiple else 11, 8
     width = 3 if packed else steps
     hidden, vocab = 40, 35
     if config == "production":
         hidden, vocab, dtype, precision = 640, 1025, torch.bfloat16, "bf16"
     blank = vocab - 1
+    copies = 2 if paired else 1
     tensors = {
-        "hidden": (torch.randn(batch, time, width, hidden) * 0.5).to(dtype),
+        "hidden": (torch.randn(copies * batch, time, width, hidden) * 0.5).to(dtype),
         "weight": torch.randn(vocab, hidden) * hidden**-0.5,
         "bias": torch.randn(vocab) * 0.3,
-        "targets": torch.randint(0, blank, (batch, steps - 1)),
-        "src": torch.tensor([time, 1, time - 3]),
-        "tgt": torch.tensor([steps - 1, 0, 3]),
+        "targets": torch.randint(0, blank, (batch, steps - 1)).repeat(copies, 1),
+        "src": torch.tensor([time, 1, time - 3]).repeat(copies),
+        "tgt": torch.tensor([steps - 1, 0, 3]).repeat(copies),
     }
     if packed:
         tensors["starts"] = torch.randint(0, steps - width + 1, (batch, time), dtype=torch.int32)
@@ -44,6 +54,8 @@ def make_joint(config, dtype, precision, autotune):
         "use_high_precision_mm": precision == "fp32",
         "backward_mode": mode,
     }
+    if paired:
+        options["consistency_symmetrical"] = symmetric
 
     def forward(hidden, weight, bias, targets, src, tgt, starts=None):
         return function(hidden, targets, tgt, src, weight, bias, pruning_range_starts=starts, **options)
@@ -56,6 +68,7 @@ def make_joint(config, dtype, precision, autotune):
         position = torch.arange(width).expand(batch, time, -1)
         if packed:
             position = position + starts.long().unsqueeze(-1)
+        position = position.repeat(copies, 1, 1)
         labels = (
             torch.nn.functional.pad(targets, (0, 1)).unsqueeze(1).expand(-1, time, -1).gather(-1, position)
         )
@@ -66,11 +79,20 @@ def make_joint(config, dtype, precision, autotune):
         outputs = []
         for values, mask in ((target, has_target), (p[..., blank], valid)):
             if packed:
-                full = values.new_full((batch, time, steps), -torch.inf)
+                full = values.new_full((copies * batch, time, steps), -torch.inf)
                 values = full.scatter(-1, position, values.masked_fill(~mask, -torch.inf))
             else:
                 values = values * mask
             outputs.append(values)
+        if paired:
+            teacher, student = p.chunk(2)
+            kl = torch.nn.functional.kl_div(student, teacher.detach(), reduction="none", log_target=True)
+            if symmetric:
+                reverse = torch.nn.functional.kl_div(
+                    teacher, student.detach(), reduction="none", log_target=True
+                )
+                kl = (kl + reverse) / 2
+            outputs.append(kl.sum(-1) * valid[:batch])
         return tuple(outputs)
 
     count = 3 if multiple else 1
@@ -94,7 +116,7 @@ def make_joint(config, dtype, precision, autotune):
     return Case(
         tensors,
         ("hidden", "weight", "bias"),
-        ("target", "blank"),
+        ("target", "blank", "kl") if paired else ("target", "blank"),
         forward,
         reference,
         {**options, "packed": packed, "chunk_budget_bytes": buffer_bytes},

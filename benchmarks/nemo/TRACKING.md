@@ -33,7 +33,7 @@ are additional work and must be accounted for separately.
 | packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8892d04834e92233ff8275b76e05738446a39ab4). Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Determinism is required. |
 | rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/e8605ba812ee463be8eb9f0f57149b620fca9878). Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
 | rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/c9b31ae3a99660fc50930ea44077be682e6285cd). One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
-| rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Testing. Same two schedules with paired teacher and student and detached KL targets. |
+| rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/57ec2135bcf594927696050ad2f0bc85b17d480f). Same two schedules with paired teacher and student and detached KL targets. |
 
 `k2/rnnt_logprobs_triton.py` is a compatibility wrapper. The log-probability
 plus KL autograd function launches both underlying primals. The loss from
@@ -356,3 +356,44 @@ subsampling also distinguish zero output length from padded windows
 with no input frames. The latter still run AD to propagate bias
 gradients. These are caller-side fixes. The regression tests live with
 their respective operators.
+
+### Fused RNN-T vocabulary projection with consistency KL
+
+The paired primal shares the two backward modes of `rnnt-joint`. The
+public forward still computes its online weighted sums and its separate
+label and blank projections. In reverse, the same kernel selects the
+label and blank logits in the vocabulary loop, so the row-wise bias,
+pruning and mixed-precision projection stay aligned. It keeps NeMo's
+nonpositive log probability limit. The caller scatters packed KL seeds
+onto the lattice and makes the two halves of a chunk contiguous.
+
+Both KL targets must be detached. Passive aliases of the original
+projection inputs and the existing saved log normalizers define each
+target distribution. The replay evaluates the expected difference of
+the logits against each detached target. It retains the normalization
+terms in each direction because cancellation of their sum in the
+symmetric **value** assumes that both distributions vary. This makes
+the asymmetric teacher independent of a KL-only seed. The forward
+saves no additional tensor for AD. The chunked caller uses the original
+GEMMs and the same temporary bias broadcast described above.
+
+All eight initial comparisons passed. The largest VTC relative L2 errors
+were 7.23e-7 in FP32 and 0.00234 with BF16 operands. All 344 projection,
+pruning and integration tests passed, including four new tests with
+only a KL cotangent. Another 57 model-level tests passed, including
+comparisons of training steps, validation, and two-pass pruning.
+
+Run `python run-benchmark.py nemo --op rnnt-joint-kl --config production --check-only`.
+The BF16 generated reverse reserved 596,736 bytes of global scratch per
+program and the phase used 15,508,992 additional bytes versus 6,008,832
+for the original. The small FP32 chunked variant reported 4,686 spills
+versus 376. Possible compiler work includes eliminating redundant
+projections through passive aliases and scheduling the loop to reduce
+live tiles. A caller-side improvement would let the two halves of a chunk
+keep their original leading offsets, avoiding a temporary concatenation.
+
+All six paired fixed-tile production tests passed as well. Like the
+six tests for the plain projection, they check every candidate that
+fits the device. NeMo allows individually infeasible configurations
+to raise Triton's resource error and requires a working tile in each
+mode. These are correctness tests separate from the nightly tuning run.

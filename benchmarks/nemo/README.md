@@ -100,3 +100,9 @@ must be finite. The `production` case uses the model's hidden and vocabulary
 widths on a short batch. Fixed-tile runs use the first candidate except for
 the FP32 chunked projection, which needs the second on SM120. See the
 [resource probe and rationale](TRACKING.md#fused-rnn-t-vocabulary-projection).
+
+`rnnt-joint-kl` also checks the KL score and uses a detached teacher
+for each direction in the FP64 reference. `asymmetric` omits the reverse
+KL term. Both schedules include the target and blank score cotangents
+for both halves of the batch. The fork tests isolate the KL cotangent
+and the individual score cotangents.
