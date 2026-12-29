@@ -13,6 +13,7 @@ from registry import OPS
 
 # Both norm tests apply independently to every output and every input gradient.
 LIMITS = {
+    torch.float8_e4m3fn: (0, 0),
     torch.float32: (1e-5, 3e-5),
     torch.float16: (0.002, 0.005),
     torch.bfloat16: (0.008, 0.016),

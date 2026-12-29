@@ -39,12 +39,13 @@ def packed_mask(seed, n, d, parts, probability):
     return torch.from_numpy(np.concatenate(columns, axis=1))
 
 
-def inline_mask(seed, n, d, parts, probability, stride, vectorized):
+def inline_mask(seed, n, d, parts, probability, stride, vectorized, *, spacing=None):
+    spacing = d if spacing is None else spacing
     offsets = np.arange(n)[:, None] * stride + np.arange(d)
     if vectorized:
         values = uniforms(seed, offsets)[:parts]
     else:
-        values = [uniforms(seed, offsets + i * d)[0] for i in range(parts)]
+        values = [uniforms(seed, offsets + i * spacing)[0] for i in range(parts)]
     return torch.from_numpy(np.concatenate(values, axis=1) > probability)
 
 

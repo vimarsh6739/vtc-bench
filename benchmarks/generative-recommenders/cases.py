@@ -215,6 +215,16 @@ def make_case(op, config, dtype, seed, *, generated):
 
         return gated_dropout(op, config, seed, rand, Case)
 
+    if op == "fp8-layer-norm":
+        from fp8_cases import fp8_norm
+
+        return fp8_norm(config, rand, Case)
+
+    if op == "fp8-hstu-output":
+        from fp8_cases import fp8_hstu
+
+        return fp8_hstu(config, seed, generated, rand, Case)
+
     if op == "position":
         from generative_recommenders.ops.triton.triton_position import (
             triton_add_timestamp_positional_embeddings,

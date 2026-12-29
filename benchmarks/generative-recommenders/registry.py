@@ -202,4 +202,18 @@ OPS = {
         ("default", "concat", "silu", "replay", "eval"),
         single=False,
     ),
+    "fp8-layer-norm": Op(
+        "triton/triton_fp8.py",
+        "_layer_norm_fp8_quantize_kernel",
+        ("_weighted_layer_norm_bwd_dx", "_layer_norm_bwd_dwdb"),
+        ("default", "tail", "weight-only"),
+        single=False,
+    ),
+    "fp8-hstu-output": Op(
+        "triton/triton_fp8.py",
+        "_hstu_output_fp8_quantize_kernel",
+        ("_ln_mul_dropout_bwd_dx_du", "_ln_mul_dropout_bwd_dwdb"),
+        ("default", "dropout", "concat", "u", "x", "replay"),
+        single=False,
+    ),
 }

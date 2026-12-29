@@ -14,9 +14,9 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested (7f3c44e) | SM100 descriptor path, warp specialization. |
 | 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
-| 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | isolating passive output crash | Only full precision Y carries a training seed. FP8 and scale are metadata. |
-| 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | pending | FP8 side output. Fused replay in HSTU projection, full precision training path. |
-| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | surrogate | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
+| 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested (a797daf) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
+| 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested (f57cfb9) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
+| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | training surrogate under investigation | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
 | 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 7 paired cases passed, upstream tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
 | 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | paired direct launch passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested (22d8a82) | 28 generates a packed mask before the primal. Backward reuses that mask. |
@@ -585,3 +585,58 @@ dropout scale and retains both Philox counter conventions. The fork
 checks the public autograd wrapper and low-level API with padded seeds.
 All five paired cases, including reconstruction of Y, passed. There is
 no direct upstream unit test for this definition.
+
+### FP8 side outputs and training precision
+
+**10 and 11.** The training contract sends a cotangent to the
+full-precision normalized or gated value. It treats row-wise FP8 codes
+and scales as passive. The worker checks those codes exactly against
+CPU E4M3FN conversion and checks scales separately. VTC receives the
+same full-precision primal with quantization and statistic stores
+disabled at specialization time. Both primal ports explicitly zero
+masked affine loads because the scale reduction sees padding. Reverse
+recomputes statistics from the original inputs. No FP8 result is used
+as a stand-in for an activation. Nine paired configurations passed,
+including tail features, weight-only activity and reconstructed Y.
+The HSTU case stops before the projection matrix multiply and starts
+backward with a nonuniform dY. For paired reconstruction we observe Y
+during both calls. A fork test also checks a complete projection that
+omits Y in forward and reconstructs it in backward.
+
+* **Passive FP8 conversion.** Even the library-free square in
+  `passive_fp8.py` segfaulted in the Enzyme pass pipeline when an extra
+  passive result was cast to E4M3FN. This happens with and without
+  `saved_output_args`. The FP32 control passed. The expected result
+  is a gradient for the active square with no derivative contribution
+  from passive storage. Eliminating the unused conversion before AD
+  or supporting the cast is a compiler opportunity.
+* **10, upstream inference stride.** With `save_y=False`, the original
+  launcher passes the input pitch when the FP8 result has compact
+  rows. On a 4 × 7 input with pitch 10 a guarded buffer showed seven
+  unwritten entries and seven writes past the logical end. The fork
+  passes the actual FP8 output stride. Both counts become zero.
+* **11 and 30, upstream dropout counters.** For the FP8 gated forward,
+  concatenation uses a power-of-two row width to step between random
+  sequences. The shared handwritten backward advances by the logical
+  width. The ordinary fast path with just U or just X concatenated also
+  selects different lanes in forward and backward. For 43 × 93, the
+  independent Philox oracle found 3,753 wrong mask entries in the FP8
+  replay and 1,879 or 3,742 in the fast single-sided replays. Reference
+  gradient relative L2 errors ranged from 0.68 to 0.88. Differentiation
+  of each actual primal yielded zero mask errors and at most 1.52e-7
+  relative L2. These three cases stay in the discrepancy reproducer.
+  The comparisons with dropout and multiple FP8 segments use width
+  64, and fast dropout in the paired runner uses all three segments.
+
+```sh
+p=benchmarks/generative-recommenders/repros
+# The next two commands crash on the recorded build. Disable core dumps.
+ulimit -c 0
+python -X faulthandler "$p/passive_fp8.py"
+python -X faulthandler "$p/passive_fp8.py" --saved --reduce
+python "$p/passive_fp8.py" --saved --reduce --fp32
+for arm in ref vtc; do
+  python "$p/fp8_stride.py" "$arm"
+  python "$p/dropout_counters.py" "$arm"
+done
+```
