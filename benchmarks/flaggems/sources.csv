@@ -1370,7 +1370,7 @@ src/flag_gems/ops/ctc_loss.py,39,_debug_barrier,generic,helper,device,
 src/flag_gems/ops/ctc_loss.py,44,_logaddexp,generic,helper,device,
 src/flag_gems/ops/ctc_loss.py,55,_logaddexp3,generic,helper,device,
 src/flag_gems/ops/ctc_loss.py,69,_ctc_loss_forward_kernel,generic,entry,forward,forward
-src/flag_gems/ops/ctc_loss.py,194,_ctc_loss_forward_no_grad_kernel,generic,entry,backward,forward
+src/flag_gems/ops/ctc_loss.py,194,_ctc_loss_forward_no_grad_kernel,generic,entry,forward,forward
 src/flag_gems/ops/ctc_loss.py,303,_ctc_loss_forward_full_length_reduce_kernel,generic,entry,forward,forward
 src/flag_gems/ops/ctc_loss.py,411,_ctc_loss_init_grad_kernel,generic,entry,backward,backward
 src/flag_gems/ops/ctc_loss.py,461,_ctc_loss_backward_kernel,generic,entry,backward,backward
@@ -7324,7 +7324,7 @@ src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,39,_debug_barrier,
 src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,44,_logaddexp,enflame,helper,device,
 src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,55,_logaddexp3,enflame,helper,device,
 src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,69,_ctc_loss_forward_kernel,enflame,entry,forward,forward
-src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,195,_ctc_loss_forward_no_grad_kernel,enflame,entry,backward,forward
+src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,195,_ctc_loss_forward_no_grad_kernel,enflame,entry,forward,forward
 src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,305,_ctc_loss_forward_full_length_reduce_kernel,enflame,entry,forward,forward
 src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,414,_ctc_loss_init_grad_kernel,enflame,entry,backward,backward
 src/flag_gems/runtime/backend/_enflame/gcu300/ops/ctc_loss.py,465,_ctc_loss_backward_kernel,enflame,entry,backward,backward
@@ -9066,7 +9066,7 @@ src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,47,_debug_barrier,
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,52,_logaddexp,enflame,helper,device,
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,63,_logaddexp3,enflame,helper,device,
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,80,_ctc_loss_forward_kernel,enflame,entry,forward,forward
-src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,201,_ctc_loss_forward_no_grad_kernel,enflame,entry,backward,forward
+src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,201,_ctc_loss_forward_no_grad_kernel,enflame,entry,forward,forward
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,310,_ctc_loss_forward_full_length_reduce_kernel,enflame,entry,forward,forward
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,418,_ctc_loss_init_grad_kernel,enflame,entry,backward,backward
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/ctc_loss.py,478,_ctc_loss_backward_kernel,enflame,entry,backward,backward
@@ -21351,7 +21351,7 @@ src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,39,_debug_barrier,sunrise
 src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,44,_logaddexp,sunrise,helper,device,
 src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,55,_logaddexp3,sunrise,helper,device,
 src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,69,_ctc_loss_forward_kernel,sunrise,entry,forward,forward
-src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,194,_ctc_loss_forward_no_grad_kernel,sunrise,entry,backward,forward
+src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,194,_ctc_loss_forward_no_grad_kernel,sunrise,entry,forward,forward
 src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,303,_ctc_loss_forward_full_length_reduce_kernel,sunrise,entry,forward,forward
 src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,411,_ctc_loss_init_grad_kernel,sunrise,entry,backward,backward
 src/flag_gems/runtime/backend/_sunrise/ops/ctc_loss.py,461,_ctc_loss_backward_kernel,sunrise,entry,backward,backward

@@ -10,6 +10,8 @@ if __package__:
         linalg,
         bags,
         recurrence,
+        attentions,
+        alignments,
         sparse,
         order_statistics,
         distances,
@@ -31,7 +33,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import sparse_reductions, recurrence, bags, linalg, convolutions, sparse_products, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import sparse_reductions, alignments, attentions, recurrence, bags, linalg, convolutions, sparse_products, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -78,6 +80,8 @@ OPS = (
     *linalg.OPS,
     *bags.OPS,
     *recurrence.OPS,
+    *attentions.OPS,
+    *alignments.OPS,
     *sparse.OPS,
     *order_statistics.OPS,
     *distances.OPS,
@@ -144,6 +148,8 @@ def make_case(op, config, dtype, generated):
         linalg,
         bags,
         recurrence,
+        attentions,
+        alignments,
         sparse,
         order_statistics,
         distances,

@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 710 FP32, 13 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
+The current checkpoint contains 719 FP32, 14 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
 passed independent FP64 checks. The 546 one-to-one backward comparisons
-are the primary group. 225 comparisons include more than one backward
-launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 607 distinct differentiated
-definitions. These include 605 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+are the primary group. 232 comparisons include more than one backward
+launch on at least one side. 3 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
+Counting shared primals once, the cases exercise 612 distinct differentiated
+definitions. These include 610 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,200 definitions
+[integrations.csv](integrations.csv). The review records 1,201 definitions
 in 393 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 607 | Actual differentiated source exercised against FP64 |
-| comparator | 414 | Handwritten side of a validated comparison |
+| validated | 612 | Actual differentiated source exercised against FP64 |
+| comparator | 420 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 5 | Review queue of potential additional pairs |
-| separate | 22,212 | Other roles or blockers documented per definition |
+| candidate | 2 | Review queue of potential additional pairs |
+| separate | 22,204 | Other roles or blockers documented per definition |
 
-The provisional worklist of 639 includes 607 validated definitions and
+The provisional worklist of 641 includes 612 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-5 leads, 0 look like direct pairs, 5 need launch accounting, 0
+2 leads, 0 look like direct pairs, 2 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3326,4 +3326,127 @@ python benchmarks/flaggems/recurrence_reference.py ref --width 67 --ieee  # reso
 python benchmarks/flaggems/recurrence_reference.py ref --width 67 --ieee --half  # dtype error
 python benchmarks/flaggems/recurrence_reference.py vtc --width 128 --ieee
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_rnn_tanh.py)
+```
+
+### CTC and the normalized input contract
+
+Three likelihood recurrences in `ops/ctc_loss.py` and the cuDNN-compatible
+recurrence all passed. The original ATen and cuDNN entries accept logarithms
+of probabilities. Their supplied gradients already include projection
+through normalization. Differentiating the recurrence on unconstrained
+entries alone gives the negative alignment posterior. On a 12 × 3 × 7
+input this differed from the PyTorch callback by 67% in relative L2.
+Composing with log-softmax gave 2.2e-7. The comparisons start with **actual
+logits** and run the original log-softmax kernel on each side. VTC
+differentiates both launches. The hand side uses the projected callback
+once. The independent FP64 reference in `alignments.py` builds reachable
+states, sums alignment paths and uses PyTorch autograd. The fork tests
+also compare with PyTorch's built-in loss.
+
+* `ctc_loss` and `ctc_concat` use the unreduced `ctc_loss_from_logits`
+  entry, padded or concatenated labels, repeated symbols and ragged lengths.
+  Apply an outer reduction to the per-example losses if needed. The
+  derivative of the training recurrence replays in private active in/out
+  scratch. The node releases the original forward history. The two
+  log-softmax buffers are the actual input and output. The standalone
+  raw log-probability callback remains independent.
+* `ctc_rolling` and `ctc_full` use the previously inference-only two-row
+  primals. They return one loss or contribution per batch entry together
+  with a seeded VJP. Compare **forward and backward together** against
+  the full-history training kernel plus its two hand launches. The second
+  comparison uses the contributions before the outer sum. The fork also
+  tests mean scaling. These kernels overwrite their own state, so the
+  VTC launch has one warp, one stage and a private zero-initialized shadow.
+* `cudnn_ctc` uses prepared metadata and the original joint result
+  contract. The hand computation includes ATen's per-example cotangent
+  scaling. Combined reverse writes loss and consumes its own copy of the
+  seed. VTC needs a bounded time loop to allocate scratch. The original
+  runtime upper bound produced a Triton tape offset error. Only reverse
+  supplies an optional static trip count, leaving normal forward calls
+  dynamic. The saved log-softmax output feeds the second VJP.
+* These comparisons cover finite alignments. The general cuDNN schema
+  prescribes a zero loss yet a nonzero gradient for an empty target.
+  The explicit logits entry rejects this condition. The frozen general
+  callback and the original unnormalized input schema have no dispatch
+  path from a VTC comparison. No replacement of those contracts is claimed.
+
+All five pairs passed both shapes, with separate timing smoke tests for
+backward and joint work. The two full test files passed 140 tests with
+23 skips before the two rolling additions. The CTC quick suite then
+passed 63 including the six rolling-state cases.
+
+```bash
+python run-benchmark.py flaggems --op ctc_loss ctc_concat --check-only
+python run-benchmark.py flaggems --op cudnn_ctc ctc_rolling ctc_full --config dense --check-only
+python run-benchmark.py flaggems --op ctc_loss cudnn_ctc --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{ctc_loss,cudnn_ctc_loss}.py --ref cpu)
+```
+
+### Scaled dot-product attention
+
+Compare the two hand launches (row-dot preparation and attention
+backward) with the generated VJP of `_attn_fwd`. Grouped query attention
+also reduces key and value contributions across query heads on the
+frozen side. The runner times complete backward work with IEEE FP32 dot
+precision on both sides. All five unmasked cases passed tail checks and
+timing smokes. The original forward autotuner is retained.
+
+The fork bounds both sequence dimensions and expresses the causal
+diagonal as a fixed trip count. Advancing key, value and mask pointers
+are computed from the current key index so the AD analysis can follow
+the loads. The value head and batch offsets now use their own strides.
+The autograd path can reuse the real output and base-two log-sum-exp
+for a matching small, contiguous, unmasked launch. Other calls use
+combined reverse with a bounded tile. The VJP handles passive inputs,
+a broadcast bias, disjoint shadows for shared projections, and incoming
+gradients with noncanonical strides. The original standalone backward
+API still returns three gradients.
+
+**Reference discrepancies.** The frozen implementation scales the
+scores for base-two exponentials but adds a finite bias in the wrong
+units. Its backward ignores the bias. At shape 1 × 2 × 33 × 32 with
+37 keys, additive-mask output relative L2 was 0.146 and all three
+gradient errors were about 0.47. Its boolean conversion negates the
+allowed entries and can overflow to negative infinity. We observed
+both incorrect finite results and NaNs. The fork converts bias units,
+uses True for allowed entries, and gives empty rows zero weight and
+a safe denominator. It applies padding after scaling. At zero and
+negative scales both the frozen kernel and this installation's CPU
+SDPA produced NaNs. Explicit FP64 scaling followed by masking and
+softmax agreed with the fork to 4.1e-8 maximum absolute output error.
+All these cases are outside the timing set. The new fork tests also
+check their gradients, with no tolerance changes. Twelve legacy and
+new cases passed, along with the selected mask-broadcast regressions.
+
+**Resource limit.** At head width 48 the original FP32 backward requested
+214,528 bytes of shared memory on an RTX 5090 with a 101,376-byte limit.
+The generated reverse passed at FP32. Use `sdpa_wide` for the supported
+FP16 pair and `sdpa_24` for a non-power-of-two FP32 pair.
+
+**Compiler investigations.** A passive boolean load and an unrelated
+saved output trigger `saved-output-args requires known pointer accesses`
+without FlagGems. The same example passes in combined reverse. Inspect
+the pointer cast of the boolean argument in saved-output analysis.
+Fully masked rows also need strong-zero propagation. With a finite
+half-precision bias and a 32 × 16 tile, four warps produced nonfinite
+query/key gradients. One warp or widening the mask to FP32 before AD
+avoided the failure. This is a separate precision or scheduling
+investigation. The fork moves the original bias cast before the VJP
+and converts an active bias gradient back to its input dtype.
+
+```bash
+python run-benchmark.py flaggems --op sdpa sdpa_gqa sdpa_causal sdpa_24 sdpa_wide --check-only
+python run-benchmark.py flaggems --op sdpa --replays 7
+python benchmarks/flaggems/attention_probe.py  # expected nonfinite dQ and dK on dev32
+python benchmarks/flaggems/attention_probe.py --warps 1
+python benchmarks/flaggems/attention_probe.py --wide
+python benchmarks/flaggems/pointer_probe.py
+python benchmarks/flaggems/pointer_probe.py --save  # saved-output diagnostic
+for arm in ref vtc; do
+  python benchmarks/flaggems/attention_reference.py "$arm"
+  python benchmarks/flaggems/attention_reference.py "$arm" --scales
+  python benchmarks/flaggems/attention_reference.py "$arm" --wide  # resource limit on ref
+done
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_scaled_dot_product_attention.py -k 'legacy or vtc')
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_attention_mask_broadcast.py -k 'sdpa or broadcast_gqa')
 ```

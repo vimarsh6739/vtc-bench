@@ -55,3 +55,15 @@ def autograd_case(inputs, active, forward, oracle, **kwargs):
         )
 
     return Case(inputs, active, primal, oracle, backward, **kwargs)
+
+
+@dataclass
+class JointVJP:
+    """One output and a seeded VJP, both materialized by the timed step."""
+
+    inputs: dict
+    active: tuple[str, ...]
+    forward: Callable
+    reference: Callable
+    capture_graph: bool = True
+    phase = "forward_backward"

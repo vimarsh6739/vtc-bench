@@ -27,6 +27,21 @@ def verify_dispatch(entry, row):
     primal = primals[0]
     handwritten = {s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")}
     generated = row["arm"] == "vtc"
+    if row["phase"] == "forward_backward":
+        manual = [x.rsplit(":", 1)[-1] for x in entry["handwritten"].split("|")]
+        # The last primal is computed together with its derivative.
+        # Other stages precede that launch and are reversed afterward.
+        expected = (
+            primals[:-1] + ["revdiffe" + n for n in reversed(primals)]
+            if generated
+            else primals + manual
+        )
+        if row["op"] in ("ctc_rolling", "ctc_full") and not generated:
+            expected = [primals[0], "_ctc_loss_forward_kernel", *manual]
+        launches = [definition(x) for x in row["joint"]]
+        if launches != expected:
+            raise RuntimeError(f"Wrong joint sequence {launches}, expected {expected}")
+        return
     if row["phase"] == "forward_jvp":
         launches = [definition(k) for k in row["joint"]]
         if generated:
@@ -39,7 +54,15 @@ def verify_dispatch(entry, row):
         prefix = "revdiffe"
     if (
         row["op"].startswith(
-            ("matrix_exp_", "csr_", "sparse_addmm_", "sampled_addmm_", "euclidean_dist")
+            (
+                "ctc_",
+                "sdpa",
+                "matrix_exp_",
+                "csr_",
+                "sparse_addmm_",
+                "sampled_addmm_",
+                "euclidean_dist",
+            )
         )
         and not generated
     ):

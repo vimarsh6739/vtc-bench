@@ -257,6 +257,8 @@ def time_step(
 def evaluate(case, dtype, generated, seed, repeats):
     import torch
 
+    if case.phase == "forward_backward":
+        return evaluate_joint(case, dtype, seed, repeats)
     if case.phase == "forward_jvp":
         return evaluate_jvp(case, dtype, generated, seed, repeats)
 
@@ -424,4 +426,65 @@ def evaluate_jvp(case, dtype, generated, seed, repeats):
         row.update(timing)
     if fingerprint((*args, *tangents)) != original:
         raise AssertionError("JVP modified an input or direction")
+    return row
+
+
+def evaluate_joint(case, dtype, seed, repeats):
+    """Compare the joint value and VJP. Include the primal on both sides."""
+    import torch
+
+    cpu = tuple(case.inputs.values())
+    args = tuple(x.cuda() for x in cpu)
+    ref = {
+        k: (x.double().detach() if x.is_floating_point() else x.detach())
+        for k, x in case.inputs.items()
+    }
+    leaves = tuple(ref[key].requires_grad_() for key in case.active)
+    value = case.reference(*ref.values())
+    grad = torch.randn(
+        value.shape, generator=torch.Generator().manual_seed(seed + 1)
+    ).to(dtype)
+    want = torch.autograd.grad(value, leaves, grad.double())
+    keys = ("y", *("d" + name for name in case.active))
+    expected = dict(zip(keys, (value, *want), strict=True))
+    g = grad.cuda()
+    original = fingerprint((*args, g))
+
+    def step():
+        return case.forward(*args, g)
+
+    def validate(xs):
+        return check(dict(zip(keys, xs, strict=True)), expected, dtype)
+
+    validate(step())
+    if fingerprint((*args, g)) != original:
+        raise AssertionError("Joint warmup modified an input or seed")
+    zero = torch.zeros_like(g)
+    y, *grads = case.forward(*args, zero)
+    check(dict(y=y), dict(y=value), dtype)
+    if any(torch.count_nonzero(x) for x in (*grads, zero)):
+        raise AssertionError("Nonzero VJP for the zero cotangent")
+    out, launches = observe(step)
+    row = dict(
+        inputs=original,
+        active=case.active,
+        kernel_scope=False,
+        shapes={k: list(x.shape) for k, x in case.inputs.items()},
+        types=dict(zip(keys, (str(x.dtype) for x in out), strict=True)),
+        joint=launches,
+        errors=validate(out),
+    )
+    if repeats:
+        timing, replayed = time_step(
+            step,
+            launches,
+            repeats=repeats,
+            phase=case.phase,
+            kernel_scope=False,
+            capture_graph=case.capture_graph,
+        )
+        validate(replayed)
+        row.update(timing)
+    if fingerprint((*args, g)) != original:
+        raise AssertionError("Joint VJP modified an input or seed")
     return row

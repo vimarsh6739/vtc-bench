@@ -32,7 +32,7 @@ Installing FlagGems would introduce a second copy of the operators.
   `--config tail` (default, based on 67 × 73) or `--config dense`
   (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
   The default is FP32. The native Hadamard kernels, scaled_softmax,
-  vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
+  sdpa_wide, vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
   Names ending in `_double` use FP64, including cuDNN-compatible
   and sparse matrix cases. The CLI lists the available names.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.
@@ -106,6 +106,15 @@ which traces are accepted.
   reads a count on the host. The staged matrix exponential reads integer
   exponents to establish the number of squarings.
   Check `timing_mode` in the results before comparing across cases.
+* `forward_backward` measures the primal and a seeded VJP together.
+  Both workers start with the same inputs. This scope includes all
+  device work, including gradient initialization, logit normalization,
+  scaling of the cuDNN-style raw gradient, and any replay. With
+  `ctc_rolling` and `ctc_full` the frozen side uses its training primal
+  to supply the full alignment history needed by its manual backward.
+  The VTC arm differentiates the two-row primal directly. See `joint`
+  for the exact ordered list of Triton launches. No kernel-only ratio
+  is reported for these comparisons.
 * `forward_jvp` measures both value and tangent. FlagGems computes the value
   before its JVP consumes it. VTC computes both in one launch. These are
   multi-launch comparisons without a single-kernel ratio. The higher-order

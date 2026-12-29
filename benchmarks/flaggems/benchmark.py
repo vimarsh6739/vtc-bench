@@ -77,6 +77,7 @@ FP64_ONLY = {
     "cudnn_bn_large_double",
 }
 LOW_PRECISION_ONLY = {
+    "sdpa_wide",
     "transpose2d_static",
     "median_global_half",
     "median_sort",
@@ -88,6 +89,15 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "ctc_rolling",
+    "ctc_full",
+    "cudnn_ctc",
+    "ctc_concat",
+    "ctc_loss",
+    "sdpa_24",
+    "sdpa_gqa",
+    "sdpa_causal",
+    "sdpa",
     "rnn_tanh_packed_dot_ragged",
     "rnn_tanh_packed_dot",
     "rnn_tanh_packed_vector_ragged",
@@ -372,7 +382,7 @@ def run(op, arm, args):
     import triton
 
     with torch.cuda.stream(torch.cuda.Stream()), triton.knobs.language.scope():
-        if op.startswith("rnn_tanh_"):
+        if op.startswith(("rnn_tanh_", "sdpa")):
             # The original weight-gradient kernels leave precision implicit.
             triton.knobs.language.fp32_default = "ieee"
         case = make_case(op, args.config, dtype, generated)

@@ -13,9 +13,9 @@ HERE = Path(__file__).resolve().parent
 REF = HERE.parents[1] / "flaggems-ref"
 REV = "eac28f87909f6412523c8d78fed3888f9e035b56"
 JIT = {"triton.jit", "_triton.jit", "tr.jit", "lib.triton.jit", "gluon.jit", "_kx2_jit"}
-# Back substitution in a triangular solve is part of the primal.
+# Back substitution and the no_grad variants of CTC are primal computations.
 DERIVATIVE = re.compile(
-    r"backward(?!_substitution)|(?:^|_)(?:bwd|vjp|jvp|grad|dgrad|wgrad|gradinput|gradweight|dswiglu|dgeglu|dreglu)(?:_|$)"
+    r"backward(?!_substitution)|(?:^|_)(?:bwd|vjp|jvp|(?<!no_)grad|dgrad|wgrad|gradinput|gradweight|dswiglu|dgeglu|dreglu)(?:_|$)"
 )
 STORES = {
     "store",

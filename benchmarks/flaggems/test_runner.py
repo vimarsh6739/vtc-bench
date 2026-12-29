@@ -463,3 +463,24 @@ def test_packed_step_accounting():
         verify_dispatch(entry, dict(row, forward=row["forward"][1:]))
     with pytest.raises(RuntimeError):
         verify_dispatch(entry, dict(row, derivative=row["derivative"][1:]))
+
+
+def test_joint_vjp_requires_primal_and_generated_launch_order():
+    entry = manifest()["cudnn_ctc"]
+    first, second = [s.rsplit(":", 1)[-1] for s in entry["primal"].split("|")]
+    hand = [s.rsplit(":", 1)[-1] for s in entry["handwritten"].split("|")]
+    for arm, order in [
+        ("ref", [first, second, *hand]),
+        ("vtc", [first, "revdiffe" + second, "revdiffe" + first]),
+    ]:
+        row = dict(
+            op="cudnn_ctc",
+            phase="forward_backward",
+            arm=arm,
+            joint=[launch(n) for n in order],
+        )
+        verify_dispatch(entry, row)
+        with pytest.raises(RuntimeError):
+            verify_dispatch(entry, dict(row, joint=row["joint"][1:]))
+        with pytest.raises(RuntimeError):
+            verify_dispatch(entry, dict(row, joint=row["joint"][::-1]))
