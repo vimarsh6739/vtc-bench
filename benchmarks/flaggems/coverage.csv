@@ -563,19 +563,19 @@ ops/_native_multi_head_attention.py:296:_qkv_projection_kernel,generic,entry,for
 ops/_native_multi_head_attention.py:354:_out_projection_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_neg_view_copy.py:82:_neg_flat_kernel,generic,entry,forward,single,validated,observed,ops/_neg_view_copy.py:82:_neg_flat_kernel,neg_view_copy|neg_view_copy_strided,
 ops/_neg_view_copy.py:114:_neg_strided_kernel,generic,entry,forward,single,validated,observed,ops/_neg_view_copy.py:82:_neg_flat_kernel,neg_view_copy_strided,
-ops/_nested_from_padded.py:47:_nested_from_padded_contig_kernel,generic,entry,forward,single,candidate,explicit,ops/_nested_from_padded.py:123:_nested_from_padded_bwd_contig_kernel,,"Check launch, activities and independent math"
-ops/_nested_from_padded.py:75:_nested_from_padded_kernel,generic,entry,forward,single,candidate,explicit,ops/_nested_from_padded.py:157:_nested_from_padded_bwd_scatter_kernel,,"Check launch, activities and independent math"
-ops/_nested_from_padded.py:123:_nested_from_padded_bwd_contig_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_nested_from_padded.py:157:_nested_from_padded_bwd_scatter_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_nested_from_padded.py:47:_nested_from_padded_contig_kernel,generic,entry,forward,single,validated,observed,ops/_nested_from_padded.py:123:_nested_from_padded_bwd_contig_kernel,nested_contig,
+ops/_nested_from_padded.py:75:_nested_from_padded_kernel,generic,entry,forward,single,validated,observed,ops/_nested_from_padded.py:157:_nested_from_padded_bwd_scatter_kernel,nested_box,
+ops/_nested_from_padded.py:123:_nested_from_padded_bwd_contig_kernel,generic,entry,backward,derivative,comparator,none,,nested_contig,
+ops/_nested_from_padded.py:157:_nested_from_padded_bwd_scatter_kernel,generic,entry,backward,derivative,comparator,none,,nested_box,
 ops/_nested_from_padded_and_nested_example.py:30:_nested_from_padded_and_nested_example_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_nested_from_padded_tensor.py:66:_nested_from_padded_tensor_kernel,generic,entry,forward,single,candidate,unique,ops/_nested_from_padded_tensor.py:181:_nested_from_padded_tensor_backward_kernel,,"Check launch, activities and independent math"
-ops/_nested_from_padded_tensor.py:181:_nested_from_padded_tensor_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_nested_from_padded_tensor.py:66:_nested_from_padded_tensor_kernel,generic,entry,forward,single,validated,observed,ops/_nested_from_padded_tensor.py:181:_nested_from_padded_tensor_backward_kernel,nested_jagged,
+ops/_nested_from_padded_tensor.py:181:_nested_from_padded_tensor_backward_kernel,generic,entry,backward,derivative,comparator,none,,nested_jagged,
 ops/_nested_select_backward.py:27:_nested_select_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/_nested_sum_backward.py:26:_nested_sum_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/_nested_tensor_from_mask.py:37:_nested_tensor_from_mask_lengths_kernel,generic,entry,forward,auxiliary,separate,none,,,Only compaction moves differentiable values. Lengths and offsets are integer metadata.
 ops/_nested_tensor_from_mask.py:67:_nested_tensor_from_mask_offsets_kernel,generic,entry,forward,auxiliary,separate,none,,,Only compaction moves differentiable values. Lengths and offsets are integer metadata.
-ops/_nested_tensor_from_mask.py:92:_nested_tensor_from_mask_compact_kernel,generic,entry,forward,single,candidate,unique,ops/_nested_tensor_from_mask.py:121:_nested_tensor_from_mask_unpack_kernel,,Only compaction moves differentiable values. Lengths and offsets are integer metadata.
-ops/_nested_tensor_from_mask.py:121:_nested_tensor_from_mask_unpack_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/_nested_tensor_from_mask.py:92:_nested_tensor_from_mask_compact_kernel,generic,entry,forward,single,validated,observed,ops/_nested_tensor_from_mask.py:121:_nested_tensor_from_mask_unpack_kernel,nested_mask,
+ops/_nested_tensor_from_mask.py:121:_nested_tensor_from_mask_unpack_kernel,generic,entry,backward,derivative,comparator,none,,nested_mask,
 ops/_nested_tensor_from_mask_left_aligned.py:38:reduce_all,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/_nested_tensor_from_mask_left_aligned.py:44:left_aligned_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_nested_tensor_from_mask_left_aligned.py:81:reduce_all_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -888,9 +888,9 @@ ops/addmv.py:110:addmv_backward_kernel,generic,entry,backward,derivative,compara
 ops/addr.py:35:addr_kernel,generic,entry,forward,single,validated,observed,ops/addr.py:86:addr_backward_kernel,addr,
 ops/addr.py:86:addr_backward_kernel,generic,entry,backward,derivative,comparator,none,,addr,
 ops/addr_.py:16:addr_inplace_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/affine_grid_generator.py:30:affine_grid_generator_kernel,generic,entry,forward,multiple,candidate,family,ops/affine_grid_generator_backward.py:26:_affine_grid_generator_backward_2d_kernel|ops/affine_grid_generator_backward.py:139:_affine_grid_backward_2d_per_elem_kernel|ops/affine_grid_generator_backward.py:214:_affine_grid_generator_backward_3d_kernel,,A 2D alternative generates per-element contributions for reduction.
-ops/affine_grid_generator_backward.py:26:_affine_grid_generator_backward_2d_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/affine_grid_generator_backward.py:139:_affine_grid_backward_2d_per_elem_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/affine_grid_generator.py:30:affine_grid_generator_kernel,generic,entry,forward,multiple,validated,observed,ops/affine_grid_generator_backward.py:139:_affine_grid_backward_2d_per_elem_kernel|ops/affine_grid_generator_backward.py:26:_affine_grid_generator_backward_2d_kernel,affine_grid|affine_grid_large,
+ops/affine_grid_generator_backward.py:26:_affine_grid_generator_backward_2d_kernel,generic,entry,backward,derivative,comparator,none,,affine_grid,
+ops/affine_grid_generator_backward.py:139:_affine_grid_backward_2d_per_elem_kernel,generic,entry,backward,derivative,comparator,none,,affine_grid_large,
 ops/affine_grid_generator_backward.py:214:_affine_grid_generator_backward_3d_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/alias.py:28:alias_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/alias_copy.py:28:_alias_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1374,9 +1374,9 @@ ops/ctc_loss.py:194:_ctc_loss_forward_no_grad_kernel,generic,entry,backward,deri
 ops/ctc_loss.py:303:_ctc_loss_forward_full_length_reduce_kernel,generic,entry,forward,stage,separate,family,ops/ctc_loss.py:194:_ctc_loss_forward_no_grad_kernel|ops/ctc_loss.py:411:_ctc_loss_init_grad_kernel|ops/ctc_loss.py:461:_ctc_loss_backward_kernel,,The loss recurrence saves intermediate state. The no-grad forward is excluded from the reverse contract.
 ops/ctc_loss.py:411:_ctc_loss_init_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/ctc_loss.py:461:_ctc_loss_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/cudnn_affine_grid_generator.py:35:cudnn_affine_grid_generator_kernel,generic,entry,forward,multiple,candidate,family,ops/cudnn_affine_grid_generator_backward.py:42:_affine_grid_backward_kernel|ops/cudnn_affine_grid_generator_backward.py:153:_reduce_partials_kernel,,Account for the complete launch chain
-ops/cudnn_affine_grid_generator_backward.py:42:_affine_grid_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/cudnn_affine_grid_generator_backward.py:153:_reduce_partials_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/cudnn_affine_grid_generator.py:35:cudnn_affine_grid_generator_kernel,generic,entry,forward,multiple,validated,observed,ops/cudnn_affine_grid_generator_backward.py:153:_reduce_partials_kernel|ops/cudnn_affine_grid_generator_backward.py:42:_affine_grid_backward_kernel,cudnn_affine|cudnn_affine_split,
+ops/cudnn_affine_grid_generator_backward.py:42:_affine_grid_backward_kernel,generic,entry,backward,derivative,comparator,none,,cudnn_affine|cudnn_affine_split,
+ops/cudnn_affine_grid_generator_backward.py:153:_reduce_partials_kernel,generic,entry,backward,derivative,comparator,none,,cudnn_affine_split,
 ops/cudnn_attention_backward.py:60:_cudnn_attn_bwd_dq_dual_dim,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/cudnn_attention_backward.py:241:_cudnn_attn_bwd_dkv_dual_dim,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/cudnn_batch_norm.py:34:_bn_rsqrt,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -2938,8 +2938,8 @@ ops/reflection_pad1d.py:55:_copy_rows_kernel,generic,entry,forward,single,valida
 ops/reflection_pad1d_backward.py:29:reflection_pad1d_backward_kernel,generic,entry,backward,derivative,comparator,none,,reflection_pad1d,
 ops/reflection_pad1d_backward.py:129:_copy_rows_kernel,generic,entry,backward,derivative,comparator,none,,reflection_pad1d_copy,
 ops/reflection_pad2d.py:28:reflection_pad2d_kernel,generic,entry,forward,single,validated,observed,ops/reflection_pad2d_backward.py:34:reflection_pad2d_backward_kernel,reflection_pad2d,
-ops/reflection_pad2d.py:77:copy_tensor_kernel,generic,entry,forward,single,candidate,unique,ops/reflection_pad2d_backward.py:34:reflection_pad2d_backward_kernel,,"Check launch, activities and independent math"
-ops/reflection_pad2d_backward.py:34:reflection_pad2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,reflection_pad2d,
+ops/reflection_pad2d.py:77:copy_tensor_kernel,generic,entry,forward,single,validated,observed,ops/reflection_pad2d_backward.py:34:reflection_pad2d_backward_kernel,reflection_pad2d_copy,
+ops/reflection_pad2d_backward.py:34:reflection_pad2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,reflection_pad2d|reflection_pad2d_copy,
 ops/reflection_pad3d.py:30:reflection_pad3d_kernel,generic,entry,forward,single,validated,observed,ops/reflection_pad3d_backward.py:30:reflection_pad3d_backward_kernel,reflection_pad3d,
 ops/reflection_pad3d.py:91:copy_tensor_kernel,generic,entry,forward,host,separate,host,@ops/reflection_pad3d_backward.py:123:reflection_pad3d_backward,,Verify whether zero padding reaches Triton in both directions.
 ops/reflection_pad3d_backward.py:30:reflection_pad3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,reflection_pad3d,

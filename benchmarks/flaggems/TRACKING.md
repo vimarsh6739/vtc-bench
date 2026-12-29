@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 362 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 286 one-to-one backward comparisons
-are the primary group. 86 comparisons include more than one backward
+The current checkpoint contains 371 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 294 one-to-one backward comparisons
+are the primary group. 87 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 362 distinct differentiated
-definitions. These include 361 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 369 distinct differentiated
+definitions. These include 368 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 362 | Actual differentiated source exercised against FP64 |
-| comparator | 226 | Handwritten side of a validated comparison |
+| validated | 369 | Actual differentiated source exercised against FP64 |
+| comparator | 234 | Handwritten side of a validated comparison |
 | blocked | 12 | Reproduced a limitation on the actual primal |
-| candidate | 157 | Review queue of potential additional pairs |
-| separate | 22,507 | Other roles or blockers documented per definition |
+| candidate | 150 | Review queue of potential additional pairs |
+| separate | 22,499 | Other roles or blockers documented per definition |
 
-The provisional worklist of 531 includes 362 validated definitions and
+The provisional worklist of 531 includes 369 validated definitions and
 12 [reproduced blockers](blockers.csv). Of the
-157 leads, 54 look like direct pairs, 68 need launch accounting, 35
+150 leads, 49 look like direct pairs, 66 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1456,4 +1456,53 @@ python run-benchmark.py flaggems --op masked_fill_tensor --op masked_fill_comple
 python run-benchmark.py flaggems --op index_add --op index_add_unique --op index_add_bfloat --op index_fill_strided --op index_fill_both --replays 7
 python run-benchmark.py flaggems --op index_fill_value --op index_fill_both --op asinh --dtype bf16 --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_index_{fill,add}.py)
+```
+
+### Ragged packing and grid generation
+
+* Contiguous and trimmed nested packing use the existing component plan.
+  Mask compaction retains the original device lengths and row offsets
+  in place of two CPU-derived copies. Jagged packing uses the padded
+  extent to bound the masked loop. Its packed values still depend on the
+  actual ragged lengths. The explicit standalone backward schemas remain
+  available. The four autograd paths require exactly one generated
+  reverse each. Empty components, an interior ragged axis and unused
+  columns are covered. The 84 nested tests passed. The contiguous
+  profiler test requires two initialization calls and one reverse.
+  Eliminating the zero evaluation point for value-independent maps
+  would reduce that overhead. Both FP32 shapes and FP16 tails matched
+  exactly. Four seven-replay timing checks passed.
+* Zero padding in reflection_pad2d launches a distinct flat copy. The
+  generic affine grid masks six otherwise out-of-bounds parameter loads
+  in incomplete blocks. The paired shapes use whole blocks even in the
+  tail case to protect the immutable reference. The fork also avoids
+  division by zero on unit aligned axes and retains double coordinate
+  precision for the FP64 backward contract. No generic 3D primal exists
+  here. Its standalone derivative is outside this pair.
+* cuDNN affine grid normally packs coordinates with an active
+  `tt.join`. Reverse compilation reports “could not compute the adjoint
+  for this operation”. The independent probe below joins two 32-element
+  channels and fails on that operation. The general-stride stores in
+  the same primal support unit strides, give identical values and pass
+  the reverse check. Only the differentiation specialization selects
+  those stores. Support for active join would allow the contiguous
+  specialization on both paths. Large grids compare against both
+  partials and final reduction. All five grid and padding comparisons
+  passed both FP32 shapes. Their upstream suites had 104 passes and 31
+  skips.
+* In the BF16 tail of bce_logits_both the frozen input gradient has
+  relative L2 error 0.0082068, above 0.008. At flat index 508 it returns
+  -0.2470703125 against -0.2310137905. The handwritten code rounds the
+  sigmoid and several successive operations through BF16. VTC has
+  relative error 0.0017284. Both target gradients pass. The diagnostic
+  retains that exact case. Paired BF16 timing remains available on the
+  dense shape where both pass.
+
+```bash
+python run-benchmark.py flaggems --op nested_contig --op nested_box --op nested_mask --op nested_jagged --replays 7
+python run-benchmark.py flaggems --op reflection_pad2d_copy --op affine_grid --op affine_grid_large --op cudnn_affine --op cudnn_affine_split --check-only
+python benchmarks/flaggems/coordinate_probe.py join
+python benchmarks/flaggems/coordinate_probe.py strided
+python benchmarks/flaggems/precision_issues.py --op bce_logits_both
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_nested_{from_padded,from_padded_tensor,tensor_from_mask}.py tests/test_{affine_grid_generator,cudnn_affine_grid_generator,reflection_pad2d}{,_backward}.py)
 ```

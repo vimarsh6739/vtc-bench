@@ -39,6 +39,8 @@ Installing FlagGems would introduce a second copy of the operators.
   Use `index_add_bfloat` for the staged form of `index_add_dense`.
   Use `python benchmarks/flaggems/precision_issues.py` to inspect low-precision
   sinc separately. The reference misses the numerical bounds there.
+  Use the same script with `--op bce_logits_both` for the excluded
+  BF16 tail. The dense BF16 case stays in the paired set.
   An explicit `--op all --dtype fp32` reports these exclusions in the
   JSON `skipped` field. A low-precision run likewise skips FP32-only
   launch paths such as linear_gemv and the interleaved FP32 components

@@ -280,3 +280,12 @@ def test_precision_casts_are_accounted_for():
     )
     with pytest.raises(RuntimeError):
         separate_preprocess([convert, rev], expected)
+
+
+def test_reference_failure_is_specific_to_precision_and_shape():
+    from .benchmark import select_dtypes
+
+    name = "bce_logits_both"
+    assert select_dtypes([name], "bf16", "tail")[0] == {}
+    assert select_dtypes([name], "bf16", "dense")[0] == {name: "bf16"}
+    assert select_dtypes([name], "fp16", "tail")[0] == {name: "fp16"}

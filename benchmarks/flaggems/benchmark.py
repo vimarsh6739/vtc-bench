@@ -66,10 +66,15 @@ FP32_ONLY = {
 }
 
 
-def select_dtypes(ops, requested):
+def select_dtypes(ops, requested, config="tail"):
     available = {}
     skipped = {}
     for op in ops:
+        if op == "bce_logits_both" and requested == "bf16" and config == "tail":
+            skipped[op] = (
+                "Frozen BF16 tail dx fails FP64. See precision_issues.py --op bce_logits_both"
+            )
+            continue
         if op == "sinc" and requested in ("fp16", "bf16"):
             skipped[op] = (
                 "Frozen sinc backward exceeds FP64 limits. See precision_issues.py"
@@ -231,7 +236,7 @@ def main():
         parser.error("Use at least five replays")
     ops = args.op or ["swiglu"]
     ops = OPS if "all" in ops else list(dict.fromkeys(ops))
-    selected, skipped = select_dtypes(ops, args.dtype)
+    selected, skipped = select_dtypes(ops, args.dtype, args.config)
     if skipped and "all" not in (args.op or []):
         parser.error(f"Unsupported dtype for {skipped}")
     for op, reason in skipped.items():

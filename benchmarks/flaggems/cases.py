@@ -3,6 +3,8 @@
 if __package__:
     from .contracts import Case, JointJVP, autograd_case
     from . import (
+        geometry,
+        nested,
         masks,
         indexing,
         diagonals,
@@ -19,7 +21,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -59,6 +61,8 @@ WEIGHT_NORM = (
     "wn_split",
 )
 OPS = (
+    *geometry.OPS,
+    *nested.OPS,
     *masks.OPS,
     *indexing.OPS,
     *diagonals.OPS,
@@ -113,6 +117,8 @@ def make_case(op, config, dtype, generated):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
 
     for family in (
+        geometry,
+        nested,
         masks,
         indexing,
         diagonals,

@@ -68,6 +68,20 @@ def verify_dispatch(entry, row):
         if forward[: len(expected_prefix)] != expected_prefix:
             raise RuntimeError(f"Missing preparation of saved means {forward}")
         forward = forward[len(expected_prefix) :]
+    if row["op"] == "index_add_unique":
+        if forward != [
+            "_index_add_inplace_unique_indices",
+            "_index_add_inplace_unique_update",
+        ]:
+            raise RuntimeError(f"Unexpected index_add_ forward {forward}")
+        if generated and [definition(k) for k in row["recomputation"]] != forward[:1]:
+            raise RuntimeError("Expected replay of only the ownership map")
+    if row["op"] == "nested_mask" and forward != [
+        "_nested_tensor_from_mask_lengths_kernel",
+        "_nested_tensor_from_mask_offsets_kernel",
+        "_nested_tensor_from_mask_compact_kernel",
+    ]:
+        raise RuntimeError(f"Unexpected mask preprocessing {forward}")
     if row["op"] == "index_fill_value" and forward != [
         "index_fill_copy_kernel",
         "index_fill_contiguous_kernel",
@@ -120,6 +134,7 @@ def verify_dispatch(entry, row):
         forward = forward[len(prep) :]
     if not generated and row["op"] in (
         "diagonal_scatter",
+        "cudnn_affine_split",
         "batch_stats",
         "batch_stats_multi",
         "cudnn_bn_large_double",
