@@ -47,7 +47,9 @@ def verify_dispatch(entry, row):
         if derivatives != sequence:
             raise RuntimeError(f"Wrong matrix activity or launch order {derivatives}")
     if (
-        row["op"].startswith(("slow_conv_", "dilated2d_", "dilated3d"))
+        row["op"].startswith(
+            ("nnpack_", "sct2d_", "slow_conv_", "dilated2d_", "dilated3d")
+        )
         and not generated
     ):
         ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]

@@ -27,6 +27,10 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "sct2d_fma_joint_double",
+    "sct2d_fma_bias_double",
+    "sct2d_fma_weight_double",
+    "sct2d_fma_input_double",
     "dilated2d_double",
     "slow_conv_fma_mask_joint_double",
     "slow_conv_fma_mask_bias_double",
@@ -70,6 +74,18 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "nnpack_joint",
+    "nnpack_bias",
+    "nnpack_weight",
+    "nnpack_input",
+    "sct2d_fma_joint",
+    "sct2d_fma_bias",
+    "sct2d_fma_weight",
+    "sct2d_fma_input",
+    "sct2d_dot_joint",
+    "sct2d_dot_bias",
+    "sct2d_dot_weight",
+    "sct2d_dot_input",
     "dilated3d",
     "dilated2d_taps",
     "dilated2d_1x1",

@@ -6,6 +6,22 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "nnpack_input",
+    "nnpack_weight",
+    "nnpack_bias",
+    "nnpack_joint",
+    "sct2d_dot_input",
+    "sct2d_dot_weight",
+    "sct2d_dot_bias",
+    "sct2d_dot_joint",
+    "sct2d_fma_input",
+    "sct2d_fma_weight",
+    "sct2d_fma_bias",
+    "sct2d_fma_joint",
+    "sct2d_fma_input_double",
+    "sct2d_fma_weight_double",
+    "sct2d_fma_bias_double",
+    "sct2d_fma_joint_double",
     "dilated3d",
     "dilated2d_1x1",
     "dilated2d_taps",
@@ -32,6 +48,12 @@ OPS = (
 def make(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv2d
+
+    if op.startswith("nnpack_"):
+        return _nnpack(op, config, rand, generated)
+
+    if op.startswith("sct2d_"):
+        return _transpose(op, config, rand, generated)
 
     if op == "dilated3d":
         from torch.nn.functional import conv3d
@@ -135,3 +157,142 @@ def _dilated2d(op, config, rand, generated):
         handwritten_launches=2,
         kernel_scope=False,
     )
+
+
+def _transpose(op, config, rand, generated):
+    import torch
+    from torch.nn.functional import conv_transpose2d
+    import triton
+    from importlib import import_module
+
+    m = import_module("flag_gems.ops.slow_conv_transpose2d")
+    tail = config == "tail"
+    kind, activity = op.split("_")[1:3]
+    if kind == "dot":
+        ci, co = (17, 19) if tail else (32, 32)
+    else:
+        ci, co = (3, 5) if tail else (8, 8)
+    n, h, w = (2, 7, 9) if tail else (2, 8, 8)
+    k, st, pad, extra, dil = (3, 2), (2, 1), (1, 1), (1, 0), (1, 2)
+    inputs = dict(input=rand(n, ci, h, w), weight=rand(ci, co, *k), bias=rand(co))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return m.slow_conv_transpose2d(x, w, k, b, st, pad, extra, dil)
+
+    def reference(x, w, b):
+        return conv_transpose2d(x, w, b, st, pad, extra, 1, dil)
+
+    if generated or activity == "joint":
+        return autograd_case(
+            inputs, active, forward, reference, handwritten_launches=len(active)
+        )
+
+    def backward(xs, ys, dy):
+        x, weight, _ = xs
+        g = dy[0]
+        if activity == "bias":
+            return m._grad_bias(g, co)
+        # Mirror _backward's exact choices without charging work on
+        # the other operand. The original autograd node computes both.
+        operand = weight if activity == "input" else x
+        shape = (ci, h, w, co, *g.shape[2:], n)
+        opts = dict(KH=k[0], KW=k[1], ACC64=x.dtype == torch.float64, num_warps=4)
+        if activity == "input":
+            dx = torch.empty_like(x)
+            fn = m._sct2d_grad_input
+            block = 128
+            grid = (triton.cdiv(x.numel(), block),)
+        else:
+            dx = torch.empty_like(weight)
+            fn = m._sct2d_grad_weight
+            block = min(m._pow2(ci * co), 256)
+            grid = (triton.cdiv(ci * co, block), k[0] * k[1])
+        fn[grid](
+            g,
+            operand,
+            dx,
+            *shape,
+            *g.stride(),
+            *operand.stride(),
+            *st,
+            *pad,
+            *dil,
+            BLOCK=block,
+            **opts,
+        )
+        return dx
+
+    return Case(inputs, active, forward, reference, backward)
+
+
+def _nnpack(op, config, rand, generated):
+    from torch.nn.functional import conv2d
+    import torch
+    import triton
+    from importlib import import_module
+
+    m = import_module("flag_gems.ops.nnpack_spatial_convolution")
+    activity = op.split("_")[1]
+    n, ci, co, h, w = (2, 3, 5, 7, 9) if config == "tail" else (2, 8, 8, 8, 8)
+    k, pad = (3, 3), (1, 1)
+    st = (2, 1) if config == "tail" else (1, 1)
+    inputs = dict(input=rand(n, ci, h, w), weight=rand(co, ci, *k), bias=rand(co))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return m.nnpack_spatial_convolution(x, w, b, pad, st)
+
+    def reference(x, w, b):
+        return conv2d(x, w, b, st, pad)
+
+    if generated or activity == "joint":
+        return autograd_case(
+            inputs, active, forward, reference, handwritten_launches=len(active)
+        )
+
+    def backward(xs, ys, dy):
+        x, weight, bias = xs
+        g = dy[0]
+        # Match _backward, which unconditionally computes all three.
+        opts = dict(num_warps=4, BLOCK_OC=max(16, m._p2(co)))
+        oh, ow = g.shape[2:]
+        shape = (n, ci, h, w, co, oh, ow, *pad, *st)
+        dx = torch.zeros_like(dict(zip(inputs, xs))[activity])
+        if activity == "bias":
+            m._conv_bwd_b_kernel[(4,)](
+                g, dx, n, co, oh, ow, *g.stride(), NSPLIT=4, BLOCK_SP=64, **opts
+            )
+        elif activity == "input":
+            bw = max(16, min(64, m._p2(w)))
+            m._conv_bwd_x_kernel[(triton.cdiv(w, bw), h, n)](
+                g,
+                weight,
+                dx,
+                *shape,
+                *g.stride(),
+                *weight.stride(),
+                *dx.stride(),
+                BLOCK_W=bw,
+                BLOCK_IC=max(16, m._p2(ci)),
+                KH=k[0],
+                KW=k[1],
+                **opts,
+            )
+        else:
+            m._conv_bwd_w_kernel[(4, *k)](
+                g,
+                x,
+                dx,
+                *shape,
+                *k,
+                *g.stride(),
+                *x.stride(),
+                NSPLIT=4,
+                BLOCK_SP=64,
+                BLOCK_IC=max(16, m._p2(ci)),
+                **opts,
+            )
+        return dx
+
+    return Case(inputs, active, forward, reference, backward)

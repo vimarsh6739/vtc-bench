@@ -56,6 +56,60 @@ def batched(fg, arm):
     print("Batched 2D", arm, "passes FP64")
 
 
+def batched_transpose(fg, arm):
+    x = torch.randn(2, 2, 4, 5, device="cuda")
+    w = torch.randn(2, 3, 2, 2, device="cuda")
+    a, b = (t.cpu().double().requires_grad_() for t in (x, w))
+    y = F.conv_transpose2d(a, b)
+    g = torch.randn_like(y, dtype=torch.float32, device="cuda")
+    u, v = torch.autograd.grad(y, (a, b), g.cpu().double())
+    dx, dw = fg.slow_conv_transpose2d_backward(g, x, w, (2, 2))
+    torch.testing.assert_close(dx.cpu().double(), u, atol=1e-5, rtol=3e-6)
+    print(
+        "Standalone transposed filter, max error for dw and N * dw",
+        arm,
+        [(dw.cpu().double() - t).abs().max().item() for t in (v, x.shape[0] * v)],
+    )
+    torch.testing.assert_close(
+        dw.cpu().double(), x.shape[0] * v if arm == "ref" else v, atol=1e-5, rtol=3e-6
+    )
+
+
+def nnpack(fg, arm):
+    # Poison empty outputs so an unwritten channel fails deterministically.
+    x = torch.randn(1, 2, 4, 5, device="cuda")
+    w = torch.randn(35, 2, 2, 2, device="cuda")
+    b = torch.randn(35, device="cuda", requires_grad=True)
+    previous = torch.are_deterministic_algorithms_enabled()
+    was_fill = torch.utils.deterministic.fill_uninitialized_memory
+    try:
+        torch.use_deterministic_algorithms(True)
+        torch.utils.deterministic.fill_uninitialized_memory = True
+        out = fg.nnpack_spatial_convolution(x, w, b, (0, 0))
+    finally:
+        torch.use_deterministic_algorithms(previous)
+        torch.utils.deterministic.fill_uninitialized_memory = was_fill
+    ref = F.conv2d(x.cpu().double(), w.cpu().double(), b.cpu().double())
+    print(
+        "NNPACK unwritten channels and bias-only autograd",
+        arm,
+        torch.isnan(out).all(dim=(0, 2, 3)).sum().item(),
+        out.requires_grad,
+    )
+    count = 32 if arm == "ref" else 35
+    torch.testing.assert_close(
+        out[:, :count].cpu().double(), ref[:, :count], atol=1e-5, rtol=3e-6
+    )
+    if arm == "ref":
+        assert not out.requires_grad and torch.isnan(out[:, 32:]).all()
+    else:
+        g = torch.randn_like(out)
+        torch.testing.assert_close(
+            torch.autograd.grad(out, b, g)[0],
+            torch.autograd.grad(ref, b, g.cpu().double())[0],
+        )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=["ref", "vtc"])
@@ -68,3 +122,5 @@ if __name__ == "__main__":
     torch.manual_seed(42)
     dilated3d(flag_gems, arm)
     batched(flag_gems, arm)
+    batched_transpose(flag_gems, arm)
+    nnpack(flag_gems, arm)

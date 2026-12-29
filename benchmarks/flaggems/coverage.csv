@@ -2718,10 +2718,10 @@ ops/nllloss.py:244:nll_loss_forward_kernel,generic,entry,forward,single,validate
 ops/nllloss.py:293:nll_loss_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/nllloss.py:335:nll_loss2d_forward_kernel,generic,entry,forward,single,validated,observed,ops/nllloss.py:74:_gradient,nll_spatial,
 ops/nllloss.py:391:nll_loss2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/nnpack_spatial_convolution.py:80:_conv_fwd_kernel,generic,entry,forward,multiple,candidate,family,ops/nnpack_spatial_convolution.py:171:_conv_bwd_x_kernel|ops/nnpack_spatial_convolution.py:259:_conv_bwd_w_kernel|ops/nnpack_spatial_convolution.py:344:_conv_bwd_b_kernel,,Account for the complete launch chain
-ops/nnpack_spatial_convolution.py:171:_conv_bwd_x_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/nnpack_spatial_convolution.py:259:_conv_bwd_w_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/nnpack_spatial_convolution.py:344:_conv_bwd_b_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/nnpack_spatial_convolution.py:80:_conv_fwd_kernel,generic,entry,forward,multiple,validated,observed,ops/nnpack_spatial_convolution.py:171:_conv_bwd_x_kernel|ops/nnpack_spatial_convolution.py:259:_conv_bwd_w_kernel|ops/nnpack_spatial_convolution.py:344:_conv_bwd_b_kernel,nnpack_bias|nnpack_input|nnpack_joint|nnpack_weight,
+ops/nnpack_spatial_convolution.py:171:_conv_bwd_x_kernel,generic,entry,backward,derivative,comparator,none,,nnpack_input|nnpack_joint,
+ops/nnpack_spatial_convolution.py:259:_conv_bwd_w_kernel,generic,entry,backward,derivative,comparator,none,,nnpack_joint|nnpack_weight,
+ops/nnpack_spatial_convolution.py:344:_conv_bwd_b_kernel,generic,entry,backward,derivative,comparator,none,,nnpack_bias|nnpack_joint,
 ops/nonzero.py:76:_nonzero_count,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/nonzero.py:88:_nonzero_write,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/nonzero_static.py:33:_load_nonzero_flags,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3185,11 +3185,11 @@ ops/slow_conv_dilated2d.py:247:_scd2d_fwd_pd0_kernel,generic,entry,forward,multi
 ops/slow_conv_dilated2d.py:330:_scd2d_fwd_f64_kernel,generic,entry,forward,multiple,validated,observed,ops/im2col.py:54:im2col_kernel|ops/slow_conv_transpose2d.py:149:_sct2d_fma,dilated2d_double,
 ops/slow_conv_dilated3d.py:78:_conv3d_mixed,generic,entry,forward,multiple,validated,observed,ops/slow_conv_dilated3d_backward.py:27:_slow_conv_dilated3d_backward_weight_kernel|ops/slow_conv_transpose3d.py:78:_sct3d_fwd_kernel,dilated3d,
 ops/slow_conv_dilated3d_backward.py:27:_slow_conv_dilated3d_backward_weight_kernel,generic,entry,backward,derivative,comparator,none,,dilated3d,
-ops/slow_conv_transpose2d.py:49:_sct2d_dot,generic,entry,forward,multiple,candidate,family,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,,Account for the complete launch chain
-ops/slow_conv_transpose2d.py:149:_sct2d_fma,generic,entry,forward,multiple,candidate,family,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,dilated2d_1x1|dilated2d_double|dilated2d_taps,Account for the complete launch chain
-ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/slow_conv_transpose2d.py:49:_sct2d_dot,generic,entry,forward,multiple,validated,observed,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,sct2d_dot_bias|sct2d_dot_input|sct2d_dot_joint|sct2d_dot_weight,
+ops/slow_conv_transpose2d.py:149:_sct2d_fma,generic,entry,forward,multiple,validated,observed,ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias|ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight|ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,dilated2d_1x1|dilated2d_double|dilated2d_taps|sct2d_fma_bias|sct2d_fma_bias_double|sct2d_fma_input|sct2d_fma_input_double|sct2d_fma_joint|sct2d_fma_joint_double|sct2d_fma_weight|sct2d_fma_weight_double,
+ops/slow_conv_transpose2d.py:238:_sct2d_grad_bias,generic,entry,backward,derivative,comparator,none,,sct2d_dot_bias|sct2d_dot_joint|sct2d_fma_bias|sct2d_fma_bias_double|sct2d_fma_joint|sct2d_fma_joint_double,
+ops/slow_conv_transpose2d.py:279:_sct2d_grad_weight,generic,entry,backward,derivative,comparator,none,,sct2d_dot_joint|sct2d_dot_weight|sct2d_fma_joint|sct2d_fma_joint_double|sct2d_fma_weight|sct2d_fma_weight_double,
+ops/slow_conv_transpose2d.py:347:_sct2d_grad_input,generic,entry,backward,derivative,comparator,none,,sct2d_dot_input|sct2d_dot_joint|sct2d_fma_input|sct2d_fma_input_double|sct2d_fma_joint|sct2d_fma_joint_double,
 ops/slow_conv_transpose3d.py:78:_sct3d_fwd_kernel,generic,entry,forward,host,comparator,host,@ops/slow_conv_transpose3d_backward.py:22:slow_conv_transpose3d_backward,dilated3d,
 ops/smm.py:47:smm_mark_row_starts_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/smm.py:70:smm_compact_rows_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

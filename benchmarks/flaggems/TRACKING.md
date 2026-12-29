@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 601 FP32, 12 FP16, 2 BF16 and 31 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 466 one-to-one backward comparisons
-are the primary group. 178 comparisons include more than one backward
+The current checkpoint contains 613 FP32, 12 FP16, 2 BF16 and 35 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 478 one-to-one backward comparisons
+are the primary group. 182 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 559 distinct differentiated
-definitions. These include 557 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 562 distinct differentiated
+definitions. These include 560 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 559 | Actual differentiated source exercised against FP64 |
-| comparator | 373 | Handwritten side of a validated comparison |
+| validated | 562 | Actual differentiated source exercised against FP64 |
+| comparator | 379 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 25 | Review queue of potential additional pairs |
-| separate | 22,281 | Other roles or blockers documented per definition |
+| candidate | 22 | Review queue of potential additional pairs |
+| separate | 22,275 | Other roles or blockers documented per definition |
 
-The provisional worklist of 611 includes 559 validated definitions and
+The provisional worklist of 611 includes 562 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-25 leads, 0 look like direct pairs, 25 need launch accounting, 0
+22 leads, 0 look like direct pairs, 22 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2898,4 +2898,39 @@ python run-benchmark.py flaggems --op slow_conv_1x1_input slow_conv_dot_joint sl
 for mode in input joint static disjoint gather gather_static; do python benchmarks/flaggems/conv_probe.py "$mode"; done
 python benchmarks/flaggems/convolution_issues.py ref
 python benchmarks/flaggems/convolution_issues.py vtc
+```
+
+### Slow transposed convolution and NNPACK
+
+* In slow transpose 2D, specialize the scalar loop's input channel count
+  to bound reverse storage. The FP32 joint dot reverse needed 163,840
+  bytes of shared memory with the forward's 256 × 32 tile on an RTX 5090
+  (limit 101,376). Cap only the reverse tile at 64 × 32. This is a
+  scheduling constraint worth revisiting centrally. Test the uncapped
+  launch by removing the two tile caps in `slow_conv_transpose2d._forward`
+  and running `sct2d_dot_joint`. No extra tape is passed.
+* The frozen autograd node computes both operand gradients, while the
+  separate standalone API sums filter contributions twice for batch > 1.
+  At batch two the standalone result has max error 10.89 versus FP64
+  and 2.2e-6 versus twice FP64. The generated standalone result has
+  2.5e-6 or smaller error against FP64 in the diagnostic run.
+  All 45 transposed-convolution tests passed in the fork.
+* NNPACK uses the original FP32 Neumaier compensation when enabled and
+  still transfers CPU inputs and outputs. Specialize the channel loop.
+  The frozen output grid omits channels after the first 32 and its
+  autograd guard omits a bias-only request. Poisoning uninitialized
+  storage reveals three unwritten channels at OC=35. Tile that axis and
+  include bias in the guard. All 171 NNPACK tests passed.
+* Both families use their real autograd nodes for the joint 3-to-1
+  comparisons. To compare individual activities, the reference worker
+  directly invokes the specified frozen launch with its original grid
+  and arguments. This avoids charging unrelated unconditional gradients.
+  All 16 comparisons passed on both configurations. NNPACK pairs stay
+  within 32 channels. Run the independent diagnostics for the other cases.
+
+```bash
+python run-benchmark.py flaggems --op sct2d_{dot,fma}_{input,weight,bias,joint} sct2d_fma_{input,weight,bias,joint}_double nnpack_{input,weight,bias,joint} --check-only
+python run-benchmark.py flaggems --op sct2d_dot_input sct2d_dot_joint sct2d_fma_bias_double nnpack_weight nnpack_joint --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_slow_conv_transpose2d{,_backward}.py tests/test_nnpack_spatial_convolution.py)
+for arm in ref vtc; do python benchmarks/flaggems/convolution_issues.py "$arm"; done
 ```
