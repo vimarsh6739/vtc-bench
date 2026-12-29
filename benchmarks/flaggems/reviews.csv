@@ -213,6 +213,7 @@ ops/aminmax.py:496:aminmax_kernel_2,stage,family,ops/aminmax.py:144:_write_grad|
 ops/aminmax.py:521:aminmax_kernel,selection,family,ops/aminmax.py:144:_write_grad|ops/aminmax.py:185:aminmax_backward_kernel,
 ops/angle.py:135:angle_func,complex,unique,ops/angle.py:42:angle_backward_kernel,The real specialization has a zero derivative away from discontinuities.
 ops/angle.py:147:angle_float_and_int,single,unique,ops/angle.py:42:angle_backward_kernel,The real specialization has a zero derivative away from discontinuities.
+ops/arctanh_.py:28:arctanh_kernel_,inplace,unique,ops/atanh.py:54:_atanh_backward_kernel,Distinct overwriting logarithmic formula. The derivative is the atanh VJP.
 ops/as_strided_scatter.py:219:_copy_storage_kernel,single,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,Only source activity matches the defining operation in the frozen backward.
 ops/as_strided_scatter.py:226:_as_strided_owner_kernel,auxiliary,none,,Only source activity matches the defining operation in the frozen backward.
 ops/as_strided_scatter.py:254:_as_strided_scatter_kernel,multiple,unique,ops/as_strided_scatter.py:39:as_strided_scatter_backward_kernel,Only source activity matches the defining operation in the frozen backward.
@@ -220,12 +221,14 @@ ops/asin.py:127:asin_kernel,single,unique,ops/asin.py:40:asin_backward_kernel,
 ops/asinh.py:143:_higher_product_kernel,derivative,none,,Higher-order product and arithmetic entries support differentiation of the backward.
 ops/asinh.py:166:_asinh_ad_flat,derivative,none,,Higher-order product and arithmetic entries support differentiation of the backward.
 ops/asinh.py:325:asinh_func,single,family,ops/asinh.py:54:_asinh_backward_kernel|ops/asinh.py:143:_higher_product_kernel|ops/asinh.py:166:_asinh_ad_flat,Higher-order product and arithmetic entries support differentiation of the backward.
+ops/asinh_.py:32:asinh_kernel_,inplace,explicit,ops/asinh.py:54:_asinh_backward_kernel,Reuse the saved input from the in-place callback.
 ops/atan.py:141:atan_kernel,single,unique,ops/atan.py:58:_unary_backward_kernel,
 ops/atan.py:146:_atan_dense,single,unique,ops/atan.py:58:_unary_backward_kernel,
 ops/atan2.py:133:_atan2_full_reduce_stage1,derivative,none,,
 ops/atan2.py:140:_atan2_full_reduce_stage2,derivative,none,,
 ops/atan2.py:87:atan2_kernel,single,family,ops/atan2.py:39:_unary_backward_kernel|ops/atan2.py:99:_atan2_backward|ops/atan2.py:133:_atan2_full_reduce_stage1|ops/atan2.py:140:_atan2_full_reduce_stage2,
 ops/atanh.py:198:atanh_func,single,unique,ops/atanh.py:54:_atanh_backward_kernel,
+ops/atanh_.py:29:atanh_kernel_,inplace,unique,ops/atanh.py:54:_atanh_backward_kernel,The input shadow must start with the output cotangent.
 ops/attention.py:178:_attn_fwd,multiple,family,ops/attention.py:370:_attn_bwd_preprocess|ops/attention.py:624:_attn_bwd,The hand implementation first prepares the row dot products.
 ops/avg_pool2d.py:62:avg_pool2d_forward_kernel,single,unique,ops/avg_pool2d.py:157:avg_pool2d_backward_kernel,
 ops/avg_pool3d.py:63:avg_pool3d_forward_kernel,single,unique,ops/avg_pool3d.py:199:avg_pool3d_backward_kernel,
@@ -450,6 +453,7 @@ ops/flip.py:28:copy_func,single,reuse,ops/flip.py:28:copy_func,
 ops/flipud.py:30:flipud_contiguous_kernel,single,reuse,ops/flipud.py:30:flipud_contiguous_kernel,
 ops/flipud.py:49:flipud_strided_kernel,single,reuse,ops/flipud.py:49:flipud_strided_kernel,
 ops/floor.py:28:floor_func,discrete,host,@ops/floor.py:38:backward,
+ops/floor_.py:28:floor_kernel_,inplace,host,@ops/floor.py:38:backward,The host callback returns zeros_like for a real input.
 ops/fmax.py:29:fmax_kernel,selection,unique,ops/fmax.py:99:fmax_backward_kernel,
 ops/fmin.py:30:fmin_kernel,selection,unique,ops/fmin.py:80:_fmin_backward_kernel,
 ops/fmod.py:59:fmod_func,multiple,unique,ops/fmod.py:137:fmod_other_grad,Tensor divisor gradient has a distinct entry. The dividend uses the incoming seed.
@@ -492,10 +496,14 @@ ops/hadamard_transform.py:479:_h5_fht_kernel,auxiliary,none,,Standard transforms
 ops/hadamard_transform.py:534:_h7_fht_kernel,auxiliary,none,,Standard transforms reuse the same source for backward. The mixed-radix public entries return raw kernel outputs without a backward.
 ops/hardshrink.py:29:_hardshrink_kernel,single,unique,ops/hardshrink_backward.py:28:hardshrink_backward_kernel,
 ops/hardsigmoid.py:28:hardsigmoid_kernel,single,family,ops/hardsigmoid_backward.py:39:_hsb_flat|ops/hardsigmoid_backward.py:102:_hsb_strided,
+ops/hardsigmoid_.py:28:hardsigmoid_kernel_,inplace,family,ops/hardsigmoid_backward.py:39:_hsb_flat|ops/hardsigmoid_backward.py:102:_hsb_strided,Endpoints have zero input sensitivity.
 ops/hardswish.py:28:hardswish_kernel,single,unique,ops/hardswish_backward.py:28:hardswish_backward_func,
+ops/hardswish_.py:28:hardswish_kernel_,inplace,unique,ops/hardswish_backward.py:28:hardswish_backward_func,Use the saturated branches at the two ties.
 ops/hardtanh.py:28:hardtanh_kernel,single,unique,ops/hardtanh_backward.py:28:hardtanh_backward_kernel,
+ops/hardtanh_.py:46:hardtanh_kernel_,inplace,unique,ops/hardtanh_backward.py:28:hardtanh_backward_kernel,Select saturation at equality for floating arguments.
 ops/hypot.py:41:_hypot_kernel,single,unique,ops/hypot.py:116:_hypot_backward_kernel,
 ops/i0.py:30:i0_kernel,single,unique,ops/i0.py:162:_i0_backward_kernel,
+ops/i0_.py:28:i0_kernel_,inplace,unique,ops/i0.py:162:_i0_backward_kernel,Differentiate the two approximation regions at the original point.
 ops/igamma.py:35:igamma_kernel,single,unique,ops/igamma.py:182:_igamma_backward_kernel,Only the input activity with a library derivative is comparable.
 ops/igammac.py:54:igammac_kernel,single,unique,ops/igammac.py:970:_igammac_backward_kernel,Only the input activity with a library derivative is comparable.
 ops/im2col.py:54:im2col_kernel,single,explicit,ops/col2im.py:43:col2im_kernel,Transpose is the out-of-place col2im gather.
@@ -646,7 +654,9 @@ ops/linear.py:57:linear_kernel,multiple,host,@ops/linear_backward.py:27:linear_b
 ops/log.py:50:log_func,single,family,ops/log.py:55:log_backward_kernel|ops/log.py:93:log_backward_strided,
 ops/log10.py:29:log10_func,single,unique,ops/log10.py:47:_log10_backward_kernel,
 ops/log1p.py:29:log1p_func,single,unique,ops/log1p.py:93:_log1p_backward_kernel,
+ops/log1p_.py:28:log1p_kernel_,inplace,unique,ops/log1p.py:93:_log1p_backward_kernel,Pull back the scalar shift and logarithm through the original overwrite.
 ops/log2.py:54:log2_func,single,family,ops/log2.py:80:log2_backward_kernel|ops/log2.py:116:log2_backward_strided,
+ops/log_.py:33:log_kernel_,inplace,family,ops/log.py:55:log_backward_kernel|ops/log.py:93:log_backward_strided,Respect the original device grid cap.
 ops/log_normal.py:112:log_normal_kernel_small,random,unique,ops/log_normal.py:126:_log_normal_backward_kernel,
 ops/log_normal.py:53:_log_normal_kernel_impl,helper,none,,
 ops/log_normal.py:97:log_normal_kernel,random,unique,ops/log_normal.py:126:_log_normal_backward_kernel,
@@ -660,6 +670,7 @@ ops/logaddexp.py:125:logaddexp_func,single,family,ops/logaddexp.py:48:_logaddexp
 ops/logaddexp2.py:29:logaddexp2_func,single,family,ops/logaddexp2.py:115:logaddexp2_backward_func|ops/logaddexp2.py:129:logaddexp2_backward_self_func|ops/logaddexp2.py:138:logaddexp2_backward_other_func|ops/logaddexp2.py:151:_logaddexp2_backward_kernel,
 ops/logcumsumexp.py:67:logcumsumexp_kernel,single,unique,ops/logcumsumexp.py:201:logcumsumexp_backward_kernel,
 ops/logit.py:28:logit_kernel,single,unique,ops/logit_backward.py:14:logit_backward_kernel,
+ops/logit_.py:28:logit_kernel,inplace,unique,ops/logit_backward.py:14:logit_backward_kernel,Boundaries at eps and 1-eps belong to the interior.
 ops/logsumexp.py:125:logsumexp_kernel_inner,single,explicit,ops/logsumexp.py:259:logsumexp_backward_kernel_inner|ops/logsumexp.py:288:logsumexp_backward_kernel_inner_wide,
 ops/logsumexp.py:63:logsumexp_kernel_non_inner,single,explicit,ops/logsumexp.py:311:logsumexp_backward_kernel_non_inner,
 ops/lu_unpack.py:128:lu_unpack_l_kernel,single,unique,ops/lu_unpack.py:468:lu_unpack_grad_kernel,Permutations are discrete and triangular factors share one derivative.
@@ -1152,6 +1163,7 @@ ops/tensordot.py:56:tensordot_mm_kernel,multiple,reuse,ops/tensordot.py:56:tenso
 ops/thnn_conv2d.py:127:_thnn_conv2d_direct64,multiple,explicit,ops/_slow_conv2d_backward.py:62:_gi_kernel|ops/_slow_conv2d_backward.py:150:_gw_kernel|ops/_slow_conv2d_backward.py:263:_gw_reduce_kernel|ops/_slow_conv2d_backward.py:774:_gi_dot_kernel|ops/_slow_conv2d_backward.py:869:_gw_dot_kernel,Slow convolution shares this geometry. Confirm actual order for each dtype.
 ops/thnn_conv2d.py:28:_thnn_conv2d_igemm,multiple,explicit,ops/_slow_conv2d_backward.py:62:_gi_kernel|ops/_slow_conv2d_backward.py:150:_gw_kernel|ops/_slow_conv2d_backward.py:263:_gw_reduce_kernel|ops/_slow_conv2d_backward.py:774:_gi_dot_kernel|ops/_slow_conv2d_backward.py:869:_gw_dot_kernel,Slow convolution shares this geometry. Confirm actual order for each dtype.
 ops/threshold.py:27:threshold_kernel,single,unique,ops/threshold.py:33:threshold_backward_kernel,
+ops/threshold_.py:28:threshold_func,inplace,unique,ops/threshold.py:33:threshold_backward_kernel,Compare a single overwrite with the generic threshold input derivative.
 ops/to.py:43:_to_copy_func,single,unique,ops/to.py:79:_to_copy_backward_kernel,
 ops/topk.py:127:topk_single_stage_kernel,selection,host,@ops/topk_backward.py:25:topk_backward,Fixed indices make a gather VJP possible. Backward calls scatter.
 ops/topk.py:149:_topk_single_stage_kernel_runtime,selection,host,@ops/topk_backward.py:25:topk_backward,Fixed indices make a gather VJP possible. Backward calls scatter.

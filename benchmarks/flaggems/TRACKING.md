@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 817 FP32, 27 FP16, 2 BF16 and 57 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 619 one-to-one backward comparisons
+The current checkpoint contains 832 FP32, 27 FP16, 2 BF16 and 62 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 639 one-to-one backward comparisons
 are the primary group. 275 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 695 distinct differentiated
-definitions. These include 693 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 710 distinct differentiated
+definitions. These include 708 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,260 definitions
-in 446 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,272 definitions
+in 458 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 695 | Actual differentiated source exercised against FP64 |
-| comparator | 442 | Handwritten side of a validated comparison |
+| validated | 710 | Actual differentiated source exercised against FP64 |
+| comparator | 443 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,101 | Other roles or blockers documented per definition |
+| separate | 22,085 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 722 includes 695 validated definitions,
+The reviewed comparison set of 737 includes 710 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3998,4 +3998,51 @@ python run-benchmark.py flaggems --op dropout_inplace alpha_dropout alpha_dropou
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_dropout.py)
 python benchmarks/flaggems/saved_bool_probe.py bool
 python benchmarks/flaggems/saved_bool_probe.py byte
+```
+
+### Generic overwrites and two-output acosh
+
+These 15 additional definitions have 20 backward pairs. Each hand side
+uses the repository's original explicit derivative or registered callback.
+Both arms passed the 15 standard cases at FP32, FP16 and BF16, and five
+additional double cases. Both shapes passed at the default precision.
+All 52 focused checks passed, including a two-program grid for five log
+tiles. The fork's larger quick run had 1173 passes, 48 skips and five
+failures. The sign profiler test reported an empty capture and passed on
+its own. The remaining four were the previously recorded out-of-place
+asinh and log1p rounding differences, including asinh accumulation after
+two separately rounded increments. No assertion was relaxed.
+
+* For a single read-write pointer the VJP starts with a copy of the
+  original input and a populated shadow. The asinh in-place callback
+  already saves the point. Its forward now uses the same sign choice for
+  magnitude and restoration at zero. The separate arctanh and atanh
+  overwrites already spell the logarithmic ratio with differentiable
+  operations. Digamma and I0 retain the original recurrence and
+  polynomial regions. I0 uses strong zero for the inactive singular arm.
+* Hardsigmoid, hardswish and floating hardtanh select the constant
+  branches at their endpoints. Logit selects the unclipped branch
+  at equality. Threshold differentiates the generated tensor kernel
+  with separate input and output bindings. Floor compares against the
+  actual FloorFunction callback with FlagGems zeros_like registered.
+* Acosh compares the existing two-output autograd launch, including the
+  original point saved as its second result. Only the transformed value
+  receives a cotangent. Use a separate point copy since saved outputs
+  require disjoint storage. Compare on the smooth real domain x > 1.
+  As for the first acosh entry, the unrestricted ATen callback has its
+  own conventions at non-real points and remains outside this VJP.
+* The original log grid-stride loop gave `cannot prove a constant upper
+  bound for Triton tape length`. Retain the device cap and stride and
+  specialize the upper bound on trips. For real sgn the comparison mask
+  converted to floating point triggered an active `arith.uitofp` adjoint
+  failure. Select the same constants with `tl.where`. The probe below
+  reproduces both limitations without the library and checks the two
+  working forms. Neither transformation uses a user tape.
+
+```bash
+python run-benchmark.py flaggems --op arctanh_inplace atanh_inplace asinh_inplace acosh_inplace digamma_inplace i0_inplace --check-only
+python run-benchmark.py flaggems --op log_inplace log1p_inplace logit_inplace hardsigmoid_inplace hardswish_inplace hardtanh_inplace threshold_inplace floor_inplace sgn_inplace --check-only
+python run-benchmark.py flaggems --op arctanh_inplace_double atanh_inplace_double asinh_inplace_double hardtanh_inplace_double sgn_inplace_double --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_overwrites.py)
+for mode in runtime static cast select; do python benchmarks/flaggems/overwrite_probe.py "$mode"; done
 ```

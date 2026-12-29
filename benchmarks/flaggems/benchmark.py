@@ -28,6 +28,11 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "sgn_inplace_double",
+    "hardtanh_inplace_double",
+    "asinh_inplace_double",
+    "arctanh_inplace_double",
+    "atanh_inplace_double",
     "fused_dropout_1d_double",
     "fused_dropout_double",
     "experimental_trunc_double",
