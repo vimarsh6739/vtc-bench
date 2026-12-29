@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Which comparisons to measure
+        description: Measure on the GPU, or refresh the site from stored results
         type: choice
-        options: [full, quick]
-        default: full
+        options: [refresh, quick, full]
+        default: refresh
 
 # Serialize GPU use and updates to the private data branch.
 concurrency:
@@ -26,7 +26,7 @@ env:
 
 jobs:
   measure:
-    if: github.ref == 'refs/heads/main' && vars.VTC_BENCH_RUNNER != ''
+    if: github.ref == 'refs/heads/main' && vars.VTC_BENCH_RUNNER != '' && inputs.profile != 'refresh'
     runs-on: [self-hosted, linux, x64, "${{ vars.VTC_BENCH_RUNNER }}"]
     timeout-minutes: 720
     outputs:
@@ -75,8 +75,16 @@ jobs:
 
   dashboard:
     needs: measure
-    if: needs.measure.outputs.measured == 'true'
+    # Keep the dashboard and tests live while a GPU runner is unavailable.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((needs.measure.result == 'success' && needs.measure.outputs.measured == 'true') ||
+       (needs.measure.result == 'skipped' && github.event_name != 'schedule'))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: benchmark-dashboard
+      url: https://vtc-bench.modal-2150.chatgpt.site
     permissions:
       contents: write
       actions: read
@@ -85,20 +93,30 @@ jobs:
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.measure.outputs.measured == 'true'
         with:
           name: ${{ needs.measure.outputs.artifact }}
           path: results/run
       - name: Render the dashboard and PNG
+        env:
+          MEASURED: ${{ needs.measure.outputs.measured }}
         run: |
           python3 -m venv "$RUNNER_TEMP/render"
           "$RUNNER_TEMP/render/bin/python" -m pip install playwright==1.66.1
+          "$RUNNER_TEMP/render/bin/python" -m unittest discover -s benchmarks/dashboard
           "$RUNNER_TEMP/render/bin/python" benchmarks/dashboard/check_browser.py
           if git show-ref --verify --quiet refs/remotes/origin/benchmark-results; then
             git worktree add --detach results/site origin/benchmark-results
           else
             git worktree add --orphan -b benchmark-results results/site
           fi
-          "$RUNNER_TEMP/render/bin/python" benchmarks/dashboard/build.py results/run/run.json --site results/site --png
+          inputs=()
+          if [[ "$MEASURED" == true ]]; then
+            inputs+=(results/run/run.json)
+          else
+            echo "Refreshing stored results. No new GPU measurements were taken." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          "$RUNNER_TEMP/render/bin/python" benchmarks/dashboard/build.py "${inputs[@]}" --site results/site --png
       - name: Save a portable copy
         id: site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -113,9 +131,17 @@ jobs:
         env:
           DOWNLOAD: ${{ steps.site.outputs.artifact-url }}
         run: |
-          printf '# VTC benchmarks\n\n[Download the interactive dashboard](%s) and open `index.html`.\n\n![Speedups](speedups.png)\n' "$DOWNLOAD" > README.md
+          site=https://vtc-bench.modal-2150.chatgpt.site
+          printf '# VTC benchmarks\n\n[Private dashboard](%s) · [Download HTML and PNG](%s)\n\nOpen `index.html` offline. The figure labels the measured revision.\n\n![Speedups](speedups.png)\n' "$site" "$DOWNLOAD" > README.md
           git add README.md index.html speedups.png state.json
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m "Record $PROFILE benchmarks for $GITHUB_SHA"
-          git push origin HEAD:refs/heads/benchmark-results
-          echo "[Benchmark figure]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/benchmark-results) · [Offline dashboard]($DOWNLOAD)" >> "$GITHUB_STEP_SUMMARY"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Build dashboard with $GITHUB_SHA"
+            git push origin HEAD:refs/heads/benchmark-results
+          fi
+          echo "[Private dashboard]($site) · [Benchmark figure]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/benchmark-results) · [Offline dashboard]($DOWNLOAD)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish and verify the private dashboard
+        env:
+          VTC_SITE_TOKEN: ${{ secrets.VTC_SITE_TOKEN }}
+          VTC_PUBLISH_KEY: ${{ secrets.VTC_PUBLISH_KEY }}
+        run: python3 benchmarks/dashboard/publish.py

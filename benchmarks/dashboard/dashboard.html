@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>VTC · Benchmarks</title>
+<title>VTC Benchmarks</title>
 <style>
 :root { --ink:#162d39; --sub:#506572; --line:#dce4e6; --teal:#007764; --orange:#ba5124; --light:#edf6f4 }
 * { box-sizing:border-box }
-body { margin:0; color:var(--ink); background:#f5f7f7; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; font-variant-numeric:tabular-nums }
+body { margin:0; color:var(--ink); background:#f5f7f7; font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; font-variant-numeric:tabular-nums }
 main,header>div { max-width:1200px; margin:auto; padding:0 32px }
 header { background:white; border-bottom:1px solid var(--line) }
 header>div,nav,.row,.filters,label,.legend { display:flex; align-items:center; gap:14px; flex-wrap:wrap }
@@ -38,7 +38,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible { 
 #heading { margin:31px 0 21px }
 .filters { gap:16px; margin-bottom:14px; font-size:14px }
 label { gap:8px; min-width:0 }
-select { max-width:360px }
+select { max-width:360px; appearance:none; padding-right:32px; background-image:linear-gradient(45deg,transparent 50%,#506572 50%),linear-gradient(135deg,#506572 50%,transparent 50%);background-position:calc(100% - 16px) 53%,calc(100% - 11px) 53%;background-size:5px 5px;background-repeat:no-repeat }
 #buildSelect { margin-left:auto }
 .panel { border:1px solid var(--line); background:white; border-radius:12px; overflow:hidden }
 #plot { position:relative }
@@ -76,7 +76,7 @@ tr .down { color:var(--orange); font-weight:650 }
   .filters { gap:9px }
   label { flex:1 1 280px; flex-wrap:nowrap; justify-content:space-between }
   select { flex:1; max-width:none }
-  body { font-size:14px }
+  body { font-size:16px }
   td,th { padding:10px 12px }
 }
 @media (max-width:545px) {
@@ -93,12 +93,12 @@ tr .down { color:var(--orange); font-weight:650 }
 <header><div>
   <strong><span class="mark" aria-hidden="true">V</span>vtc-bench</strong>
   <nav aria-label="View"><button id="snapshot" aria-pressed="true">Speedups</button><button id="history" aria-pressed="false">History</button></nav>
-  <a id="source" href="https://github.com/vimarsh6739/vtc-bench">Repository ↗</a>
+  <a id="source" href="https://github.com/vimarsh6739/vtc-bench">Repository</a>
 </div></header>
 <main>
   <div class="row" id="heading">
     <div><h1 id="title"></h1><p id="byline"></p></div>
-    <button id="download" aria-label="Download PNG">↓ &nbsp;Download PNG</button>
+    <button id="download" aria-label="Download PNG">Download PNG</button>
   </div>
   <div class="filters">
     <label id="librarySelect">Suite <select id="suite"></select></label>
@@ -145,7 +145,7 @@ const scopeLabel = scope => scopes[scope] || scope.replaceAll("_"," ");
 const unique = arr => [...new Set(arr)];
 const byCase = r => [names[r.suite], r.op, r.config].join(" · ");
 const caseId = (run,r) => JSON.stringify([r.suite,r.op,r.config,r.scope,r.control,
-  run.device,run.triton,run.torch,run.cuda,run.driver,run.pins[r.suite+"-ref"]]);
+  run.device,run.triton,run.torch,run.cuda,run.driver,run.pins[r.suite+"-ref"],!!run.archived]);
 const sortedRuns = runs.slice().sort((a,b) => a.order - b.order);
 const latest = runs.at(-1);
 const cases = new Map();
@@ -230,12 +230,12 @@ function update() {
   const run = history ? trend.at(-1).run : active;
   const n = history ? trend.length : data.length;
   $("title").textContent = history ? "Performance history" : "Speedup over handwritten code";
-  const profile = {sample:"Sample",full:"Full sweep",quick:"Selected benchmarks"}[run.profile];
+  const profile = {sample:run.archived ? "Archived sample" : "Sample",full:"Full sweep",quick:"Selected benchmarks"}[run.profile];
   $("byline").replaceChildren(profile+" · ",commitLink(run)," · VTC "+ver(run)+" · "+run.gpu+" · "+run.date);
   if (/^[0-9]+$/.test(run.run_id)) {
     const link=document.createElement("a");
     link.href="https://github.com/vimarsh6739/vtc-bench/actions/runs/"+run.run_id;
-    link.textContent="CI run ↗";
+    link.textContent="CI run";
     $("byline").append(" · ",link);
   }
   const newer = sortedRuns.at(-1);

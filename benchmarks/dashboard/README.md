@@ -100,14 +100,21 @@ to test navigation, history matching, mobile layout and the PNG download.
 
 ## Running on GitHub Actions
 
-The [workflow](../../.github/workflows/benchmarks.yml) is opt-in. It runs
-on trusted `main` revisions only. The two profiles share one GPU queue.
+The [workflow](../../.github/workflows/benchmarks.yml) runs on trusted
+`main` revisions. The hosted job tests the dashboard and publishes
+measurements to the [private site](https://vtc-bench.modal-2150.chatgpt.site).
+The site is owner-only. Repository readers can use the
+[figure and downloadable HTML](https://github.com/vimarsh6739/vtc-bench/tree/benchmark-results).
+Without a GPU runner, pushes refresh the existing measurements and
+retain their original dates and commits. The initial data consists of
+ten separately labeled samples across seven suites. History keeps
+archived timings separate from new measurements.
 
 | Trigger | Work |
 | --- | --- |
-| Push to `main` | Run the six quick cases on the tip of that push. A push containing several commits records one point. |
+| Push to `main` | Run the six quick cases when a GPU runner is configured. A push containing several commits records one point. |
 | Nightly at 05:23 UTC | Measure the latest `main` once. Skip a superseded revision or a SHA with a successful full sweep. |
-| Manual on `main` | Choose either profile. Use **full** to refresh the figure before a talk. |
+| Manual on `main` | Use **refresh** to rebuild from stored data. Choose **quick** or **full** for new measurements with a GPU runner. |
 
 At `1ffcf5b` the full profile requests 1,301 configurations. This includes
 1,009 FlagGems cases, 121 Generative Recommenders cases, 58 NeMo cases,
@@ -156,10 +163,14 @@ mkdir -p results
 git show FETCH_HEAD:index.html > results/dashboard.html
 ```
 
-For a persistent web URL, serve `index.html` and `speedups.png` from
-that branch behind your existing access controls. The page needs no API
-or CDN. GitHub Pages publication is off. Review [Pages visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/changing-the-visibility-of-your-github-pages-site)
-before serving measurements from a private repository.
+The `benchmark-dashboard` deployment environment accepts only `main`.
+It holds the site-specific `VTC_SITE_TOKEN` and `VTC_PUBLISH_KEY`
+secrets. The final step sends only `state.json` to the private site and
+compares the data read back with the local bytes. If that request fails,
+the results branch and artifact remain available. Run **refresh** to retry.
+The installed site uses its own HTML template. A data upload does not
+replace its code. The downloadable HTML uses the template from this repo.
+GitHub Pages publication is off.
 
 For a paper, archive the raw reports before they expire and cite the
 specific results-branch commit alongside the benchmark revision and

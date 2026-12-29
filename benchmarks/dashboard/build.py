@@ -67,6 +67,8 @@ def build(dest, incoming, png):
     dest.mkdir(parents=True, exist_ok=True)
     state = dest / "state.json"
     runs = merge([*(load(state) if state.exists() else []), *incoming])
+    if not runs:
+        raise ValueError("Provide a measured run or an existing site with state.json")
     data = json.dumps(runs, allow_nan=False, separators=(",", ":"))
     template = Path(__file__).with_name("dashboard.html").read_text()
     html = template.replace("/*RUNS*/", data.replace("<", r"\u003c"))
@@ -86,7 +88,9 @@ def build(dest, incoming, png):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runs", nargs="+", type=Path, help="run.json files in measurement order")
+    parser.add_argument(
+        "runs", nargs="*", type=Path, help="run.json files, or omit to rebuild stored results"
+    )
     parser.add_argument("--site", type=Path, default=Path("results/site"))
     parser.add_argument("--png", action="store_true", help="also export the default chart in Chromium")
     args = parser.parse_args()
