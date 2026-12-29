@@ -164,7 +164,15 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     torch.manual_seed(seed)
     case = make_case(op, config, getattr(torch, dtype), seed, generated=generated)
     active = case.active or tuple(k for k, t in case.tensors.items() if t.is_floating_point())
-    inputs = {k: v.cuda().requires_grad_(k in active) for k, v in case.tensors.items()}
+
+    def to_cuda(t):
+        # A normal .cuda() copy compacts gapped views. Keep the original
+        # row strides for the padded-layout regressions.
+        if t.is_contiguous():
+            return t.cuda()
+        return torch.empty_strided(t.shape, t.stride(), dtype=t.dtype, device="cuda").copy_(t)
+
+    inputs = {k: to_cuda(v).requires_grad_(k in active) for k, v in case.tensors.items()}
     leaves = tuple(inputs[k] for k in active)
     oracle_inputs = {
         k: v.double().requires_grad_(k in active) if v.is_floating_point() else v

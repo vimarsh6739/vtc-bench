@@ -102,9 +102,21 @@ def make_case(op, config, dtype, seed, *, generated):
                     return mm.triton_addmm_tma_bwd(x, w, b, dz)
                 return mm.triton_addmm_bwd(x, w, dz, b.ndim == 1)
 
-        m, n, k = (1037, 320, 64) if config == "multi-tile" else (131, 144, 80)
+        m, n, k = (1541, 320, 64) if config == "multi-tile" else (131, 144, 80)
         tensors = dict(x=rand(m, k), w=rand(k, n), bias=rand(m, n) if config == "matrix" else rand(n))
         return Case(tensors, Persistent.apply, lambda x, w, b: x @ w + b)
+
+    if op == "layer-norm":
+        from generative_recommenders.ops.triton import triton_layer_norm as norm
+
+        n, d = (63, 1025) if config == "wide" else (137, 93)
+        x = rand(n, d + 7)[:, :d] if config == "padded" else rand(n, d)
+        eps = 1e-5
+        return Case(
+            dict(x=x),
+            lambda x: norm.triton_layer_norm(x, None, None, eps),
+            lambda x: torch.nn.functional.layer_norm(x, (d,), eps=eps),
+        )
 
     if op == "position":
         from generative_recommenders.ops.triton.triton_position import (

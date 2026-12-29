@@ -135,4 +135,10 @@ OPS = {
         ("default", "matrix", "multi-tile"),
         single=False,
     ),
+    "layer-norm": Op(
+        "triton/triton_layer_norm.py",
+        "_layer_norm_fwd",
+        ("_layer_norm_bwd_dx",),
+        ("default", "padded", "wide"),
+    ),
 }
