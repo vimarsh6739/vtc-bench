@@ -9,13 +9,14 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 142 FP32 tail comparisons. Both checkouts
-passed independent FP64 checks. The 129 one-to-one backward comparisons
-are the primary group. 11 comparisons include more than one backward
+The current checkpoint contains 174 FP32 and one FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 160 one-to-one backward comparisons
+are the primary group. 13 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 146 distinct differentiated
+Counting shared primals once, the cases exercise 179 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
+Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
 The CLI and timing scopes are in the [runner guide](README.md).
 
@@ -74,16 +75,16 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 146 | Actual differentiated source exercised against FP64 |
-| comparator | 123 | Handwritten side of a validated comparison |
+| validated | 179 | Actual differentiated source exercised against FP64 |
+| comparator | 141 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 284 | Review queue of potential additional pairs |
-| separate | 22,699 | Other roles or blockers documented per definition |
+| candidate | 254 | Review queue of potential additional pairs |
+| separate | 22,678 | Other roles or blockers documented per definition |
 
-The provisional worklist of 441 includes 146 validated definitions and
+The provisional worklist of 444 includes 179 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-284 leads, 138 look like direct pairs, 105 need launch accounting, 37
-have index or tie semantics and 4 need an independent entry point to
+254 leads, 112 look like direct pairs, 105 need launch accounting, 37
+have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
 can serve both roles. For example GLU backward is also the primal of
@@ -622,3 +623,149 @@ python -m pytest -q --quick tests/test_upsample_{linear1d,trilinear3d,trilinear3
 python -m pytest -q --quick tests/test_{add,rsub,where_backward,div_backward}.py
 python -m pytest -q --quick tests/test_{nan_to_num,nan_to_num_backward,logaddexp,logaddexp2}.py
 ```
+
+### Permutations, gathers and windows
+
+* The dense and strided negative-view kernels have different pointer
+  indexing. The original backward reapplies negation. The ordinary
+  negation kernel flips the float sign bit. Enzyme reports missing
+  adjoints for tt.bitcast and arith.xori. Multiply by negative one on
+  NVIDIA floats, preserving the NaN quieting behavior checked by the
+  bit-level tests. The integer and complex paths have separate semantics.
+  The four pixel shuffle cases cover both files' generic permutations,
+  the low-rank shuffle and the explicit unshuffle destination. The names
+  of the two generic kernels coincide. Their source paths differ.
+  All 85 pixel tests passed.
+* Index selection uses both the dense and the compressed transpose
+  routes. Repeated indices test accumulation. The table VJP for embedding
+  is a dense gather pullback. Suppressing a padding row or dividing by
+  frequency prescribes a different gradient for the same primal.
+  The index and embedding suites gave 57 passes and three skips.
+* The frozen im2col tuner launches a grid sized for 64 × 128 even when
+  the winning tile differs. On a 54 × 187 result, filling the destination
+  with NaNs and trying each original configuration left 0, 3,186, 3,186,
+  4,114 and 6,642 unwritten elements. All written elements matched
+  FP64 unfold. The fork derives grid and row count from the actual tile
+  for every candidate. The comparison uses 27 × 30, covered by all
+  candidates. Fold and unfold gave 46 passes and 56 skips.
+
+```bash
+python -m pytest -q --quick tests/test_{neg,neg_backward,neg_view_copy}.py
+python -m pytest -q --quick tests/test_pixel_{shuffle,unshuffle}{,_backward}.py
+python -m pytest -q --quick tests/test_{index_select,index_select_backward,embedding}.py
+python -m pytest -q --quick tests/test_{im2col,im2col_backward,col2im}.py
+```
+
+### Elementary functions and bounds
+
+* Asinh uses a common sign choice at the origin and a bounded
+  logarithmic form. Sinc uses an even series below absolute phase
+  0.25 to avoid a removable singularity and cancellation. With
+  unrounded normal samples the frozen sinc VJP at −0.0010087001 is
+  0.00479616 versus FP64 0.00485574. Its batch peak error 1.34e-5
+  exceeds the FP32 limit. The benchmark uses a documented 1/64 grid
+  with the exact origin. Reproduce this separate discrepancy and
+  the im2col omissions with `python benchmarks/flaggems/reference_issues.py`.
+* Evaluate SiLU with a nonpositive exponential argument. This avoids
+  the nonfinite reverse intermediate at −100. Special entr uses
+  native log on the positive real domain. The prescribed nonfinite
+  derivatives at and below zero are outside this comparison.
+* SiLU had 191 passes and 74 skips. The other three families had 653
+  passes, one skip and 14 failures against native low-precision rounding
+  (three asinh, eleven sinc). The asinh boundary cases have a separate
+  FP64 test. The same-dtype regression checks remain in place. Treat
+  the FP64-validated cases as first-order comparisons.
+* Clamp uses ordered selections so the input receives endpoint ties.
+  This includes equal and reversed intervals and NaNs. A single scalar
+  bound selects a separate definition shared by clamp_min and clamp_max.
+  Tensor bounds are a different contract. The clamp tests gave 650 passes
+  and 40 skips.
+
+```bash
+python -m pytest -q --quick tests/test_{silu,asinh,sinc,special_entr}{,_backward}.py
+python -m pytest -q --quick tests/test_{clamp,clamp_min,clamp_max}{,_backward}.py tests/test_clamp_nan.py
+```
+
+### Masked and online softmax
+
+* The full, compact batch and compact source masks have three
+  different primals. The saved-output pullbacks use the actual logits
+  and probabilities. With a bool pointer the compiler says
+  `saved-output-args requires known pointer accesses`. A passive
+  contiguous uint8 view of the same bytes avoids the pointer bitcast.
+  Combined reverse on the bool pointer is a working control.
+  All 27 backward tests passed, including completely masked rows.
+* Scaled softmax uses an independent original-size tuning search for
+  reverse, zeroing the shadow between trials. Each trial recomputes
+  the online reduction for its own partition. Static key length
+  bounds scratch offsets. With two separate loads of the same logits
+  VTC accumulates two rounded gradient contributions. A fixed 32-column
+  trial on 50,688 BF16 values had 31 elementwise discrepancies.
+  Widening the arithmetic alone left all 31. Reusing the loaded tiles
+  for up to four blocks passed the same check. This reuses registers
+  within the primal, with no user-managed tape. Longer rows retain
+  the original two load loops and the rounding risk. A compiler
+  opportunity is to coalesce adjoints before narrowing. Both new dtype
+  tests and the two selected original tests passed.
+
+```bash
+python -m pytest -q --quick tests/test_masked_softmax_backward.py
+python -m pytest -q --quick tests/test_scaled_softmax.py -k 'vtc or (128-64 and dtype0)'
+```
+
+### NaN-aware reductions
+
+Nansum has six definitions. The single-axis, compressed, singleton
+and direct global cases are one-to-one. The large reduction recomputes
+the first stage so its partials are available to the final mask. Nanmean
+has five definitions. The handwritten autograd node prepares a validity
+tensor and count before backward. The generated version differentiates
+the real mean from its input. The large mean replays partial counts
+and sums, marks counts passive and propagates only the sum cotangent.
+The runner verifies the launch order and times the entire backward.
+
+The VTC APIs here take finite cotangents. Use nonempty valid sets for
+nanmean and avoid indeterminate partial sums. At a NaN lane with an
+infinite cotangent, ATen multiplies by zero and returns NaN. AD of
+a selected constant returns zero. Those general APIs remain independent.
+The runner explicitly selects nansum_vtc and nanmean_vtc for every
+generated case. Neither switches to a handwritten kernel.
+
+The reduction lengths are static to bound scratch. The unmodified
+nanmean count is a cast of the predicate. Reverse mode attempts
+to differentiate integer casts, addition and comparisons. Select
+floating ones and zeros instead, using FP64 beyond 2²⁴ for exact
+integer counts before converting to the original accumulation type.
+A compiler fix could recognize the inactive predicate and count.
+All 185 quick tests for nansum and nanmean passed.
+
+```bash
+python -m pytest -q --quick tests/test_nansum{,_backward}.py tests/test_nanmean.py
+```
+
+### Focused reproductions
+
+Run one case at a time from the vtc-bench root. The failing probes
+below deliberately propagate the original exception or mismatch.
+All working controls also check a CPU FP64 value and pullback.
+
+```bash
+python benchmarks/flaggems/probes.py neg
+python benchmarks/flaggems/probes.py div
+python benchmarks/flaggems/probes.py bool_saved
+python benchmarks/flaggems/probes.py bool_combined
+python benchmarks/flaggems/probes.py byte_saved
+python benchmarks/flaggems/probes.py scaled_runtime
+python benchmarks/flaggems/probes.py scaled_static
+python benchmarks/flaggems/probes.py nansum_runtime
+python benchmarks/flaggems/probes.py nansum_static
+python benchmarks/flaggems/probes.py nansum_inf
+python benchmarks/flaggems/probes.py nanmean_cast
+python benchmarks/flaggems/probes.py nanmean_selected
+```
+
+Neg and div exercise the unmodified sign bit and double-precision
+division paths. Expect missing bitwise adjoints and an unsupported
+`__nv_ddiv_rn`. The bool_saved, runtime-length and nanmean_cast cases
+exercise the compiler errors above. The nansum_inf case checks the
+nonfinite-seed policy. The other six are controls.

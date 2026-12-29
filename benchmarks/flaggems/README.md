@@ -30,7 +30,11 @@ Installing FlagGems would introduce a second copy of the operators.
 
 * Repeat `--op` to choose a subset. The default is `swiglu`. Use
   `--config tail` (default, based on 67 × 73) or `--config dense`
-  (based on 512 × 1024), `--dtype fp32` (default), `fp16` or `bf16`.
+  (based on 512 × 1024), `--dtype fp32`, `fp16` or `bf16`.
+  The default is FP32, except scaled_softmax uses FP16 because
+  the upstream API only accepts FP16 and BF16. An explicit
+  `--op all --dtype fp32` reports that exclusion in the JSON
+  `skipped` field. Explicitly requesting an incompatible pair errors.
   Actual dimensions and active arguments are recorded for each case.
 * Separate processes reset the seed per case and fingerprint the inputs
   and nonuniform cotangents or directions, including strides and dtypes.

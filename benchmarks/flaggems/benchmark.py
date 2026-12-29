@@ -26,6 +26,22 @@ ROOT = Path(__file__).resolve().parents[2]
 DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
+LOW_PRECISION_ONLY = {"scaled_softmax"}
+
+
+def select_dtypes(ops, requested):
+    available = {}
+    skipped = {}
+    for op in ops:
+        if requested == "fp32" and op in LOW_PRECISION_ONLY:
+            skipped[op] = "Supports FP16 and BF16 only"
+        else:
+            available[op] = requested or (
+                "fp16" if op in LOW_PRECISION_ONLY else "fp32"
+            )
+    return available, skipped
+
+
 def git(path, *args):
     return subprocess.check_output(["git", *args], text=True, cwd=path).strip()
 
@@ -50,7 +66,8 @@ def run(op, arm, args):
     torch.set_num_threads(min(6, torch.get_num_threads()))
     torch.manual_seed(args.seed)
     device = torch.cuda.get_device_properties(torch.cuda.current_device())
-    dtype = getattr(torch, DTYPES[args.dtype])
+    dtype_key = select_dtypes([op], args.dtype)[0][op]
+    dtype = getattr(torch, DTYPES[dtype_key])
     generated = arm == "vtc"
     with torch.cuda.stream(torch.cuda.Stream()):
         case = make_case(op, args.config, dtype, generated)
@@ -62,7 +79,7 @@ def run(op, arm, args):
             arm=arm,
             phase=case.phase,
             config=args.config,
-            dtype=args.dtype,
+            dtype=dtype_key,
             seed=args.seed,
             device=dict(
                 uuid=str(device.uuid),
@@ -127,7 +144,11 @@ def main():
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--op", choices=[*OPS, "all"], action="append")
     parser.add_argument("--config", choices=("tail", "dense"), default="tail")
-    parser.add_argument("--dtype", choices=DTYPES, default="fp32")
+    parser.add_argument(
+        "--dtype",
+        choices=DTYPES,
+        help="Default FP32, or FP16 for low-precision-only operators",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument(
@@ -144,17 +165,31 @@ def main():
         parser.error("Use at least five replays")
     ops = args.op or ["swiglu"]
     ops = OPS if "all" in ops else list(dict.fromkeys(ops))
+    selected, skipped = select_dtypes(ops, args.dtype)
+    if skipped and "all" not in (args.op or []):
+        parser.error(f"Unsupported dtype for {skipped}")
+    for op, reason in skipped.items():
+        print(f"{op:24} skipped ({reason})")
+    ops = list(selected)
     mode = "check" if args.check_only else "timing"
     name = ops[0] if len(ops) == 1 else "selection"
+    precision = (
+        next(iter(selected.values())) if len(set(selected.values())) == 1 else "mixed"
+    )
     path = (
         args.output
         or ROOT
         / "results"
         / "flaggems"
-        / f"{name}-{args.config}-{args.dtype}-{args.seed}-{mode}.json"
+        / f"{name}-{args.config}-{precision}-{args.seed}-{mode}.json"
     )
     results = {op: {} for op in ops}
-    report = dict(protocol=1, bench=git(ROOT, "rev-parse", "HEAD"), results=results)
+    report = dict(
+        protocol=1,
+        bench=git(ROOT, "rev-parse", "HEAD"),
+        results=results,
+        skipped=skipped,
+    )
     failed = []
     for arm in ("ref", "vtc"):
         with ProcessPoolExecutor(
@@ -166,7 +201,7 @@ def main():
                     results[op][arm] = row
                     error = max(e["l2"] for e in row["errors"].values())
                     print(
-                        f"{op:24} {arm:4} passed FP64, max relative L2 {error:.3g}",
+                        f"{op:24} {arm:4} passed FP64, max relative L2 {error:.3g} ({row['dtype']})",
                         flush=True,
                     )
                     if arm == "vtc" and "error" not in results[op]["ref"]:

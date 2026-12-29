@@ -37,6 +37,11 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if row["op"] == "nanmean_staged" and not generated:
+        prep = ["_masked_parts", "sum_kernel_1", "sum_kernel_2"]
+        if forward[: len(prep)] != prep:
+            raise RuntimeError(f"Missing saved mask and count preparation {forward}")
+        forward = forward[len(prep) :]
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

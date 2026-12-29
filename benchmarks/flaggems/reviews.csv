@@ -237,10 +237,10 @@ ops/cholesky_solve.py:719:cholesky_solve_complex_invert_blocks_kernel,complex,un
 ops/cholesky_solve.py:774:cholesky_solve_complex_single_rhs_gather_kernel,complex,unique,ops/cholesky_solve_backward.py:48:_csb_kernel,Triangular solves have multiple numerical and layout branches.
 ops/cholesky_solve.py:97:cholesky_solve_kernel,factorization,unique,ops/cholesky_solve_backward.py:48:_csb_kernel,Triangular solves have multiple numerical and layout branches.
 ops/cholesky_solve.py:987:cholesky_solve_complex_single_rhs_blocked_kernel,complex,unique,ops/cholesky_solve_backward.py:48:_csb_kernel,Triangular solves have multiple numerical and layout branches.
-ops/clamp.py:43:clamp_func_tensor,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Check interval boundaries and individual scalar and tensor bounds.
-ops/clamp.py:57:clamp_bound_tensor,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Check interval boundaries and individual scalar and tensor bounds.
-ops/clamp.py:71:clamp_func,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Check interval boundaries and individual scalar and tensor bounds.
-ops/clamp.py:89:clamp_bound_scalar,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Check interval boundaries and individual scalar and tensor bounds.
+ops/clamp.py:43:clamp_func_tensor,host,host,@ops/clamp.py:204:backward|@ops/clamp.py:239:backward|@ops/clamp_backward.py:83:clamp_backward,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
+ops/clamp.py:57:clamp_bound_tensor,host,host,@ops/clamp.py:204:backward|@ops/clamp.py:239:backward|@ops/clamp_backward.py:83:clamp_backward,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
+ops/clamp.py:71:clamp_func,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
+ops/clamp.py:89:clamp_bound_scalar,single,unique,ops/clamp_backward.py:41:_clamp_backward_kernel,Only scalar bounds have a matched handwritten Triton gradient. Tensor bounds take a separate path with no paired gradient entry.
 ops/clone.py:30:_clone_kernel,host,host,@ops/clone.py:73:backward,Identity gradient.
 ops/col2im.py:43:col2im_kernel,single,family,ops/col2im_backward.py:81:_tile_kernel|ops/col2im_backward.py:172:_im2col_kernel,
 ops/conj_physical.py:33:conj_physical_kernel,complex,family,ops/conj_physical_backward_.py:61:_flat_kernel|ops/conj_physical_backward_.py:101:_strided_kernel,
@@ -727,10 +727,10 @@ ops/pdist.py:103:_pdist_forward_p1_kernel,single,unique,ops/pdist.py:416:_pdist_
 ops/pdist.py:160:_pdist_forward_inf_kernel,single,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,Also inspect the separate ATen _pdist variants.
 ops/pdist.py:217:_pdist_forward_general_kernel,single,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,Also inspect the separate ATen _pdist variants.
 ops/pdist.py:32:_pdist_forward_p2_kernel,single,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,Also inspect the separate ATen _pdist variants.
-ops/pixel_shuffle.py:168:pixel_shuffle_kernel,single,explicit,ops/pixel_unshuffle.py:38:_permute|ops/pixel_unshuffle.py:183:pixel_unshuffle_kernel,
-ops/pixel_shuffle.py:39:_permute,single,explicit,ops/pixel_unshuffle.py:38:_permute|ops/pixel_unshuffle.py:183:pixel_unshuffle_kernel,
-ops/pixel_unshuffle.py:183:pixel_unshuffle_kernel,single,explicit,ops/pixel_shuffle.py:39:_permute|ops/pixel_shuffle.py:168:pixel_shuffle_kernel,
-ops/pixel_unshuffle.py:38:_permute,single,explicit,ops/pixel_shuffle.py:39:_permute|ops/pixel_shuffle.py:168:pixel_shuffle_kernel,
+ops/pixel_shuffle.py:168:pixel_shuffle_kernel,single,explicit,ops/pixel_shuffle.py:39:_permute,The cached backward invokes the local permutation with a reversed layout flag.
+ops/pixel_shuffle.py:39:_permute,single,explicit,ops/pixel_shuffle.py:39:_permute,The cached backward invokes the local permutation with a reversed layout flag.
+ops/pixel_unshuffle.py:183:pixel_unshuffle_kernel,single,explicit,ops/pixel_unshuffle.py:38:_permute,The functional backward uses the inverse specialization of the local permutation. The contiguous out entry has its own kernel.
+ops/pixel_unshuffle.py:38:_permute,single,explicit,ops/pixel_unshuffle.py:38:_permute,The functional backward uses the inverse specialization of the local permutation. The contiguous out entry has its own kernel.
 ops/poisson.py:137:poisson_kernel,random,unique,ops/poisson.py:36:_zeros,
 ops/poisson.py:36:_zeros,derivative,none,,
 ops/polar.py:215:polar_kernel,complex,unique,ops/polar.py:40:_sum_broadcast,

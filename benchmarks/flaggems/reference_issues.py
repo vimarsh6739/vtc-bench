@@ -82,6 +82,43 @@ def sinc_cancellation(fg):
     )
 
 
+def im2col_coverage():
+    import torch
+    import triton
+    from flag_gems.ops.im2col import im2col_kernel as op
+
+    x = torch.ones((1, 6, 11, 17), device="cuda")
+    shape = (1, 54, 187)
+    ref = torch.nn.functional.unfold(x.cpu().double(), (3, 3), padding=1)
+    # The reference fixes these two tile dimensions before tuning.
+    grid = (triton.cdiv(54, 64), triton.cdiv(187, 128))
+    for config in op.fn.configs:
+        y = torch.full(shape, float("nan"), device=x.device)
+        op.jit_function[grid](
+            x,
+            y,
+            *x.shape,
+            3,
+            3,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            11,
+            17,
+            54,
+            187,
+            grid[0],
+            **config.all_kwargs(),
+        )
+        cols = y.cpu().double()
+        written = ~torch.isnan(cols)
+        torch.testing.assert_close(cols[written], ref[written])
+        print("im2col", config.kwargs, "unwritten", int((~written).sum()))
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -93,3 +130,4 @@ if __name__ == "__main__":
         exact_nearest(flag_gems, dim)
     pool_ceil()
     sinc_cancellation(flag_gems)
+    im2col_coverage()

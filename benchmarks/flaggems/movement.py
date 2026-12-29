@@ -21,6 +21,18 @@ LINEAR = ("upsample_linear1d", "upsample_bilinear2d", "upsample_trilinear3d")
 OPS = (
     *LINEAR,
     *TRIL,
+    "neg_view_copy",
+    "neg_view_copy_strided",
+    "neg",
+    "pixel_shuffle",
+    "pixel_shuffle_high",
+    "pixel_unshuffle",
+    "pixel_unshuffle_out",
+    "im2col",
+    "col2im",
+    "embedding",
+    "index_select",
+    "index_select_strided",
     "rot90",
     "roll_flat",
     "roll_last",
@@ -39,6 +51,130 @@ def make(op, config, rand, generated):
 
     tail = config == "tail"
     shape = (67, 73) if tail else (512, 1024)
+    if op in ("neg_view_copy", "neg_view_copy_strided"):
+        x = rand(*shape)
+        if op.endswith("_strided"):
+            x = x.t()
+        return autograd_case({"x": x}, ("x",), fg._neg_view_copy, torch.neg)
+    if op == "neg":
+        x = rand(*shape)
+        if generated:
+            from flag_gems.ops.neg import neg_primal_vjp
+
+            return Case(
+                {"x": x},
+                ("x",),
+                fg.neg,
+                torch.neg,
+                lambda xs, ys, dy: neg_primal_vjp(dy[0]),
+            )
+        return autograd_case({"x": x}, ("x",), fg.neg, torch.neg)
+    if op.startswith("pixel_"):
+        import torch.nn.functional as F
+
+        n, c, h, w = (2, 3, 7, 9) if tail else (8, 16, 32, 32)
+        r = 2
+        if op.startswith("pixel_shuffle"):
+            shape = (n, c * r * r, h, w)
+            if op == "pixel_shuffle_high":
+                shape = (2, *shape)
+            return autograd_case(
+                {"x": rand(*shape)},
+                ("x",),
+                lambda a: fg.pixel_shuffle(a, r),
+                lambda a: F.pixel_shuffle(a, r),
+            )
+        shape = (n, c, h * r, w * r)
+        x = rand(*shape)
+
+        def oracle(a):
+            return F.pixel_unshuffle(a, r)
+
+        if op == "pixel_unshuffle":
+            return autograd_case(
+                {"x": x}, ("x",), lambda a: fg.pixel_unshuffle(a, r), oracle
+            )
+        from flag_gems.ops.pixel_unshuffle import pixel_unshuffle_out
+
+        def forward(a):
+            return pixel_unshuffle_out(a, r, a.new_empty((n, c * r * r, h, w)))
+
+        if generated:
+            from flag_gems.ops.pixel_unshuffle import pixel_unshuffle_out_vjp
+
+            def backward(xs, ys, dy):
+                return pixel_unshuffle_out_vjp(dy[0], shape, r)
+
+        else:
+            from flag_gems.ops.pixel_unshuffle import make_pixel_plan
+
+            plan = make_pixel_plan(x.cuda(), r, True)
+
+            def backward(xs, ys, dy):
+                return plan(dy[0])
+
+        return Case({"x": x}, ("x",), forward, oracle, backward)
+    if op in ("im2col", "col2im"):
+        import torch.nn.functional as F
+
+        kernel = (3, 3)
+        args = (kernel, (1, 1), (1, 1), (1, 1))
+        if op == "im2col":
+            # On the frozen grid every candidate covers 27 rows and 30 columns.
+            # Test larger tiled surfaces in the fork and reference_issues.py.
+            shape = (2 if tail else 512, 3, 5, 6)
+            return autograd_case(
+                {"x": rand(*shape)},
+                ("x",),
+                lambda x: fg.im2col(x, *args),
+                lambda x: F.unfold(x, *args),
+            )
+        n, c, h, w = (2, 3, 11, 17) if tail else (8, 16, 32, 32)
+        x = rand(n, c * 9, h * w)
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda x: fg.col2im(x, (h, w), *args),
+            lambda x: F.fold(x, (h, w), *args),
+        )
+    if op == "embedding":
+        import torch.nn.functional as F
+
+        n, width, count = (83, 47, 29) if tail else (2048, 128, 512)
+        ids = torch.randint(0, n - 1, (4, count))
+        ids[:, 1] = ids[0, 0]
+        if generated:
+            from flag_gems.ops.embedding import embedding_primal_vjp as vjp
+        else:
+            from flag_gems.ops.embedding import embedding_backward as vjp
+        return Case(
+            {"weight": rand(n, width), "ids": ids},
+            ("weight",),
+            fg.embedding,
+            lambda x, i: F.embedding(i, x),
+            lambda xs, ys, dy: vjp(dy[0], xs[1], n),
+        )
+    if op in ("index_select", "index_select_strided"):
+        x = rand(*shape)
+        dim = 0
+        if op.endswith("strided"):
+            x = x.t()
+            dim = 1
+        index = torch.randint(0, x.shape[dim] - 1, (47 if tail else 512,))
+        index[1:3] = index[0]
+        if generated and op.endswith("strided"):
+            from flag_gems.ops.index_select_backward import (
+                compressed_index_select_vjp as vjp,
+            )
+        else:
+            from flag_gems.ops.index_select_backward import index_select_backward as vjp
+        return Case(
+            {"x": x, "index": index},
+            ("x",),
+            lambda a, i: fg.index_select(a, dim, i),
+            lambda a, i: torch.index_select(a, dim, i),
+            lambda xs, ys, dy: vjp(dy[0], xs[0].shape, dim, xs[1]),
+        )
     if op in LINEAR:
         from torch.nn.functional import interpolate
 

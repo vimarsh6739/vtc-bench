@@ -14,10 +14,25 @@ AXES = (
     "mean_non_inner_vec",
     "mean_multi",
 )
+NAN_SUM = (
+    "nansum_inner",
+    "nansum_non_inner",
+    "nansum_multi",
+    "nansum_singleton",
+    "nansum",
+    "nansum_staged",
+)
+NAN_MEAN = ("nanmean_inner", "nanmean_non_inner", "nanmean", "nanmean_staged")
 OPS = (
+    *NAN_MEAN,
+    *NAN_SUM,
     *AXES,
     "sum",
     "mean",
+    "masked_softmax",
+    "masked_softmax_batch",
+    "masked_softmax_source",
+    "scaled_softmax",
     "softmax_inner",
     "softmax_non_inner",
     "log_softmax_inner",
@@ -29,6 +44,99 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
 
+    if op in NAN_SUM + NAN_MEAN:
+        name, _, kind = op.partition("_")
+        m = import_module("flag_gems.ops." + name)
+        fn = getattr(m, name + "_vtc" if generated else name)
+        oracle = getattr(torch, name)
+        tail = config == "tail"
+        shape, dim = {
+            "inner": ((67, 73) if tail else (512, 1024), -1),
+            "non_inner": ((11, 37, 13) if tail else (32, 128, 64), 1),
+            "multi": ((37, 9, 13) if tail else (512, 32, 32), (1, 2)),
+            "singleton": ((11, 1, 37) if tail else (128, 1, 1024), 1),
+            "": ((67, 73) if tail else (32, 1024), None),
+            "staged": ((43, 1025) if tail else (512, 1024), None),
+        }[kind]
+        x = rand(*shape).abs()
+        x.view(-1)[::17] = float("nan")
+        staged = kind == "staged"
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda x: fn(x, dim),
+            lambda x: oracle(x, dim),
+            generated_launches=2 if staged else 1,
+            replay_launches=int(staged),
+        )
+    if op.startswith("masked_softmax"):
+        from flag_gems.ops._masked_softmax import _masked_softmax
+        from flag_gems.ops._masked_softmax_backward import _masked_softmax_backward
+
+        b, h, q, k = (2, 3, 17, 73) if config == "tail" else (4, 8, 128, 128)
+        x = rand(b, h, q, k)
+        dim = -1
+        if op == "masked_softmax_batch":
+            kind = 1
+            mask = rand(b, k) > 0.25
+            mask[:, 0] = False
+        elif op == "masked_softmax_source":
+            kind = 0
+            mask = rand(q, k) > 0.25
+            mask[:, 0] = False
+        else:
+            kind = 2
+            mask = rand(*x.shape) > 0.25
+            dim = 2
+            mask.select(dim, 0).zero_()
+
+        def expand(m):
+            return (m[:, None, None, :] if kind == 1 else m).expand(x.shape)
+
+        def forward(a, m):
+            return _masked_softmax(a, m, dim, kind)
+
+        def gold(a, m):
+            return torch.softmax(a.masked_fill(expand(m), -torch.inf), dim)
+
+        if generated:
+            from flag_gems.ops._masked_softmax import masked_softmax_primal_vjp
+
+            def backward(xs, ys, dy):
+                return masked_softmax_primal_vjp(dy[0], *xs, ys[0], dim, kind)
+
+        else:
+
+            def backward(xs, ys, dy):
+                return _masked_softmax_backward(dy[0], ys[0], expand(xs[1]), dim)
+
+        return Case({"x": x, "mask": mask}, ("x",), forward, gold, backward)
+    if op == "scaled_softmax":
+        from flag_gems.ops.scaled_softmax import (
+            scaled_softmax_forward,
+            scaled_softmax_backward,
+        )
+
+        x = rand(*((1, 2, 11, 72) if config == "tail" else (2, 4, 128, 256)))
+        scale = 0.75
+        if generated:
+            from flag_gems.ops.scaled_softmax import scaled_softmax_primal_vjp
+
+            def backward(xs, ys, dy):
+                return scaled_softmax_primal_vjp(dy[0], xs[0], scale)
+
+        else:
+
+            def backward(xs, ys, dy):
+                return scaled_softmax_backward(dy[0], ys[0], scale)
+
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda a: scaled_softmax_forward(a, scale),
+            lambda a: torch.softmax(a * scale, -1),
+            backward,
+        )
     if op in AXES:
         name, _, kind = op.partition("_")
         tail = config == "tail"

@@ -6,6 +6,9 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "clamp",
+    "clamp_min",
+    "clamp_max",
     "add",
     "rsub",
     "rsub_scalar",
@@ -27,6 +30,15 @@ def make(op, config, rand, generated):
     y = rand(*shape)
     args = {"x": x, "y": y}
     active = ("x", "y")
+    if op in ("clamp", "clamp_min", "clamp_max"):
+        x[0, :3] = torch.tensor([-0.5, 0.0, 0.5], dtype=x.dtype)
+        bounds = {"clamp": (-0.5, 0.5), "clamp_min": (-0.5,), "clamp_max": (0.5,)}[op]
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda a: getattr(fg, op)(a, *bounds),
+            lambda a: getattr(torch, op)(a, *bounds),
+        )
     if op == "nan_to_num":
         x[0, 0:3] = torch.tensor(
             [float("nan"), float("inf"), -float("inf")], dtype=x.dtype

@@ -7,6 +7,10 @@ else:
 
 OPS = (
     "acosh",
+    "asinh",
+    "sinc",
+    "silu",
+    "special_entr",
     "expm1",
     "sin",
     "cos",
@@ -33,6 +37,29 @@ def make(op, config, rand, generated):
 
     x = rand(rows, cols)
     x[0, :3] = torch.tensor([0.0, 0.5, -0.5])
+    if op in ("asinh", "sinc", "silu", "special_entr"):
+        from importlib import import_module
+
+        mod = import_module(f"flag_gems.ops.{op}")
+        if op == "special_entr":
+            x = x.abs() + 0.125
+            reference = torch.special.entr
+        else:
+            reference = F.silu if op == "silu" else getattr(torch, op)
+        if op == "sinc":
+            # Samples at integer multiples of 1/64, including the origin.
+            # reference_issues.py also checks the unrounded near-zero input.
+            x = (x * 64).round() / 64
+        fn = getattr(mod, op)
+        if generated and op == "special_entr":
+            return Case(
+                {"x": x},
+                ("x",),
+                fn,
+                reference,
+                lambda xs, ys, dy: mod.special_entr_primal_vjp(dy[0], xs[0]),
+            )
+        return autograd_case({"x": x}, ("x",), fn, reference)
     if op in ("acosh", "expm1", "sin", "cos", "cosh"):
         from importlib import import_module
 

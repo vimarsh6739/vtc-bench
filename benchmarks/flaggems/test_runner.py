@@ -115,3 +115,13 @@ def test_every_source_has_a_current_decision():
             assert row["cases"]
         else:
             assert row["blocker"]
+
+
+def test_precision_selection_respects_explicit_requests():
+    from .benchmark import select_dtypes
+
+    ops = ["log", "scaled_softmax"]
+    assert select_dtypes(ops, None) == ({"log": "fp32", "scaled_softmax": "fp16"}, {})
+    assert select_dtypes(ops, "bf16") == ({"log": "bf16", "scaled_softmax": "bf16"}, {})
+    selected, skipped = select_dtypes(ops, "fp32")
+    assert selected == {"log": "fp32"} and "scaled_softmax" in skipped
