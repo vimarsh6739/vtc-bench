@@ -124,6 +124,35 @@ def generic_double(fg, arm):
     print("Generic double", arm, "passes")
 
 
+def channel_tile(fg, arm):
+    # The reference computes a row address beyond the logical 17
+    # channels. Keep those addresses inside a larger zero allocation.
+    x = torch.randn(2, 17, 5, 7, device="cuda")
+    backing = x.new_zeros(33, 19, 3, 3)
+    w = backing[:17]
+    w.normal_()
+    st, pad, dl, extra = (2, 2), (1, 1), (1, 1), (0, 0)
+    a = x.cpu().double().requires_grad_()
+    y = F.conv_transpose2d(a, w.cpu().double(), None, st, pad, extra, 1, dl)
+    g = torch.randn(y.shape, device=x.device)
+    expected = torch.autograd.grad(y, a, g.cpu().double())[0]
+    args = (g, x, w, st, pad, dl, True, extra, 1)
+    actual = fg.convolution_overrideable_backward(*args).cpu().double()
+    torch.testing.assert_close(actual[:, :16], expected[:, :16], rtol=3e-5, atol=3e-5)
+    if arm == "ref":
+        assert actual[:, 16].count_nonzero() == 0 and expected[:, 16].norm() > 1
+        # The other frozen API uses a distinct gather, checked against
+        # the very same PyTorch oracle and nontrivial cotangent.
+        actual = (
+            fg.convolution_backward(g, x, w, None, *args[3:], (True, False, False))[0]
+            .cpu()
+            .double()
+        )
+        print("Row 16 in the frozen overrideable gradient reads padded row 32")
+    torch.testing.assert_close(actual, expected, rtol=3e-5, atol=3e-5)
+    print("Channel-tile check", arm, "passes")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=["ref", "vtc"])
@@ -139,3 +168,4 @@ if __name__ == "__main__":
     batched_transpose(flag_gems, arm)
     nnpack(flag_gems, arm)
     generic_double(flag_gems, arm)
+    channel_tile(flag_gems, arm)

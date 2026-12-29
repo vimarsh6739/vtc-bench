@@ -337,3 +337,93 @@ def test_grouped_and_repeated_operator_flags():
         text=True,
     ).splitlines()
     assert names == ["min", "max", "sort_bitonic"]
+
+
+def test_complete_cuda_trials():
+    from types import SimpleNamespace
+    from .measurement import complete_trials
+
+    def capture(*sequences):
+        stream = iter(sequences)
+
+        def take():
+            sequence = next(stream)
+            return [SimpleNamespace(name=n) for n in sequence], sequence
+
+        return take
+
+    discarded = []
+    runs = list(
+        complete_trials(
+            capture("", "ababa", "ababab", "ababab", "ababab"), 3, discarded
+        )
+    )
+    assert [r[2] for r in runs] == ["ababab"] * 3
+    assert discarded == [dict(attempt=1, events=0), dict(attempt=2, events=5)]
+    with pytest.raises(RuntimeError, match="Incomplete"):
+        list(complete_trials(capture(*[""] * 6), 3, []))
+    for changed in ("aaa", "ababba", "bababa"):
+        with pytest.raises(RuntimeError, match="launches differ"):
+            list(complete_trials(capture("ababab", changed), 3, []))
+
+
+def test_retry_only_an_incomplete_trace(monkeypatch):
+    from unittest.mock import MagicMock
+    from . import benchmark
+
+    first, retry = MagicMock(), MagicMock()
+    first.submit.return_value.result.side_effect = benchmark.IncompleteTrace(
+        "truncated"
+    )
+    monkeypatch.setattr(benchmark, "worker", lambda: retry)
+    fresh = retry.__enter__.return_value
+    fresh.submit.return_value.result.return_value = {"runs_us": [3, 4, 5]}
+    result = benchmark.run_case(first, "case", "vtc", None)
+    assert result == {"runs_us": [3, 4, 5], "discarded_worker": "truncated"}
+    first.submit.return_value.result.side_effect = RuntimeError("unexpected launch")
+    with pytest.raises(RuntimeError, match="unexpected launch"):
+        benchmark.run_case(first, "case", "vtc", None)
+    fresh.submit.assert_called_once()
+    fresh.submit.return_value.result.side_effect = benchmark.IncompleteTrace("again")
+    first.submit.return_value.result.side_effect = benchmark.IncompleteTrace(
+        "truncated"
+    )
+    with pytest.raises(benchmark.IncompleteTrace, match="again"):
+        benchmark.run_case(first, "case", "vtc", None)
+
+
+def test_unique_case_builders():
+    import ast
+
+    for path in HERE.glob("*.py"):
+        names = [
+            node.name
+            for node in ast.parse(path.read_text()).body
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef))
+        ]
+        assert len(names) == len(set(names)), path
+
+
+def test_scatter_initialization_and_residue_count():
+    row = dict(
+        op="transpose2d_scatter",
+        arm="vtc",
+        phase="backward",
+        forward=[
+            launch("_conv_transpose2d_scatter_init_kernel"),
+            launch("_conv_transpose2d_scatter_no_overlap_kernel"),
+        ],
+        derivative=[launch("revdiffe_conv_transpose2d_scatter_no_overlap_kernel")],
+    )
+    verify_dispatch(manifest()[row["op"]], row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(manifest()[row["op"]], dict(row, forward=row["forward"][1:]))
+    tiled = "_conv_transpose2d_residue_static_kernel"
+    row.update(
+        op="transpose2d_static",
+        forward=[launch(tiled)] * 4,
+        derivative=[launch("revdiffe" + tiled)] * 4,
+    )
+    verify_dispatch(manifest()[row["op"]], row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(manifest()[row["op"]], dict(row, forward=row["forward"][1:]))

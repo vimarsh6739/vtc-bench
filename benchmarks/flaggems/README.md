@@ -83,7 +83,14 @@ It checks the observed Triton launch count and generated derivative name.
 By default it captures a CUDA graph, warms it, profiles three trials (31 replays each
 by default), trims the outer quarters and records trial medians in microseconds.
 The ratio is median VTC time divided by median handwritten time.
-A replay must still produce correct results.
+A replay must still produce correct results. The runner discards an entire
+profiler capture if it contains no CUDA events or the count is not divisible
+by the number of replays. It records these attempts in `discarded_captures`
+and requires three complete captures within six attempts. If this fails,
+a fresh process repeats the whole case once, including correctness checks,
+and records the original failure under `discarded_worker`. A change in the
+event sequence between complete replays is fatal. Durations do not affect
+which traces are accepted.
 
 * `kernel` isolates a single Triton computation on each side by name.
   `backward` spans all device work in the backward graph, including gradient

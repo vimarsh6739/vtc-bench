@@ -143,6 +143,36 @@ def separate_postprocess(launches, expected):
     return launches[: -len(expected)], tail
 
 
+class IncompleteTrace(RuntimeError):
+    """No complete set of timing trials within one worker's capture budget."""
+
+
+def complete_trials(capture, repeats, discarded):
+    """Require three complete, identical traces, independently of durations."""
+    pattern = None
+    remaining = 3
+    # CUDA activity collection occasionally drops a record or returns none.
+    # Discard that entire capture, including its successful replays. A
+    # different *complete* launch sequence must always fail the comparison.
+    for attempt in range(1, 7):
+        events, result = capture()
+        n, rem = divmod(len(events), repeats)
+        if not n or rem:
+            discarded.append({"attempt": attempt, "events": len(events)})
+            continue
+        if pattern is None:
+            pattern = [e.name for e in events[:n]]
+        if [e.name for e in events] != pattern * repeats:
+            raise RuntimeError("CUDA launches differ between replays")
+        yield pattern, events, result
+        remaining -= 1
+        if remaining == 0:
+            return
+    raise IncompleteTrace(
+        f"Incomplete CUDA captures for {repeats} replays after six attempts: {discarded}"
+    )
+
+
 def time_step(
     step, launches, *, repeats, phase="backward", kernel_scope=True, capture_graph=True
 ):
@@ -178,12 +208,21 @@ def time_step(
     runs = {phase: []}
     if target:
         runs["kernel"] = []
-    pattern = None
-    for _ in range(3):
-        with profile(activities=[ProfilerActivity.CUDA]) as capture:
+
+    def trace():
+        # Synchronize the capture boundaries on the current stream. No work or
+        # synchronization is inserted between consecutive replays.
+        gate = torch.cuda.Event()
+        with profile(
+            activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]
+        ) as capture:
+            gate.record()
+            gate.synchronize()
             for _ in range(repeats):
                 result = replay()
             torch.cuda.synchronize()
+            gate.record()
+            gate.synchronize()
         events = sorted(
             (
                 e
@@ -192,15 +231,11 @@ def time_step(
             ),
             key=lambda e: e.time_range.start,
         )
-        n, rem = divmod(len(events), repeats)
-        if not n or rem:
-            raise RuntimeError(
-                f"Unexpected {len(events)} CUDA events in {repeats} replays"
-            )
-        if pattern is None:
-            pattern = [e.name for e in events[:n]]
-        if [e.name for e in events] != pattern * repeats:
-            raise RuntimeError("CUDA launches differ between replays")
+        return events, result
+
+    discarded = []
+    for pattern, events, result in complete_trials(trace, repeats, discarded):
+        n = len(pattern)
         if target and pattern.count(target) != 1:
             raise RuntimeError(f"Expected one {target} in {pattern}")
         trim = repeats // 4
@@ -213,6 +248,7 @@ def time_step(
     return {
         "runs_us": runs,
         "events": pattern,
+        "discarded_captures": discarded,
         "replays": repeats,
         "timing_mode": "cuda_graph" if capture_graph else "eager_gpu_sum",
     }, result

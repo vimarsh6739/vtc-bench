@@ -14,11 +14,11 @@ import traceback
 
 if __package__:
     from .cases import OPS, make_case
-    from .measurement import evaluate
+    from .measurement import IncompleteTrace, evaluate
     from .dispatch import manifest, verify_dispatch
 else:
     from cases import OPS, make_case
-    from measurement import evaluate
+    from measurement import IncompleteTrace, evaluate
     from dispatch import manifest, verify_dispatch
 
 
@@ -27,6 +27,11 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "thnn_fma_joint_double",
+    "thnn_fma_bias_double",
+    "thnn_fma_weight_double",
+    "thnn_fma_input_double",
+    "im2col_joint_double",
     "sct2d_fma_joint_double",
     "sct2d_fma_bias_double",
     "sct2d_fma_weight_double",
@@ -64,6 +69,7 @@ FP64_ONLY = {
     "cudnn_bn_large_double",
 }
 LOW_PRECISION_ONLY = {
+    "transpose2d_static",
     "median_global_half",
     "median_sort",
     "median_rows_half",
@@ -74,9 +80,35 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "thnn_dot_joint",
+    "thnn_dot_bias",
+    "thnn_dot_weight",
+    "thnn_dot_input",
+    "transpose2d_scalar",
+    "transpose2d_holes",
+    "transpose2d_scatter",
+    "transpose2d_residue",
+    "transpose2d_direct",
+    "transpose2d_stride2",
+    "transpose2d_pointwise",
+    "transpose3d_joint",
+    "transpose3d_bias",
+    "transpose3d_weight",
+    "transpose3d_input",
+    "transpose1d_joint",
+    "transpose1d_bias",
+    "transpose1d_weight",
+    "transpose1d_input",
     "cudnn_transpose_joint",
     "cudnn_transpose_weight",
     "cudnn_transpose_input",
+    "cudnn_conv_large3d",
+    "cudnn_conv_line",
+    "cudnn_conv_volume",
+    "cudnn_conv_split",
+    "cudnn_conv_direct",
+    "cudnn_conv_gemm",
+    "cudnn_conv_depthwise",
     "im2col3d_joint",
     "im2col3d_bias",
     "im2col3d_weight",
@@ -95,6 +127,9 @@ FP32_ONLY = {
     "convolution_direct_bias",
     "convolution_direct_weight",
     "convolution_direct_input",
+    "im2col_joint",
+    "im2col_weight",
+    "im2col_input",
     "override_mask_joint",
     "override_mask_bias",
     "override_mask_weight",
@@ -317,6 +352,9 @@ def run(op, arm, args):
                 python=sys.version,
                 torch=str(torch.__version__),
                 cuda=torch.version.cuda,
+                matmul_precision=torch.get_float32_matmul_precision(),
+                cudnn_tf32=torch.backends.cudnn.allow_tf32,
+                deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
                 triton=version("triton"),
                 vtc=version("vtc"),
                 compiler=version("enzyme-ad"),
@@ -327,6 +365,26 @@ def run(op, arm, args):
             dirty=bool(git(checkout, "status", "--porcelain")),
         )
         verify_dispatch(manifest()[op], row)
+        return row
+
+
+def worker():
+    return ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"))
+
+
+def run_case(pool, op, arm, args):
+    try:
+        return pool.submit(run, op, arm, args).result()
+    except IncompleteTrace as exc:
+        # After a long cold autotune, CUPTI can keep returning incomplete
+        # traces in the same process. Repeat the entire case once in a fresh
+        # worker, including validation. Never combine trials across workers.
+        print(
+            f"{op} {arm} restarting after incomplete CUDA captures: {exc}", flush=True
+        )
+        with worker() as retry:
+            row = retry.submit(run, op, arm, args).result()
+        row["discarded_worker"] = str(exc)
         return row
 
 
@@ -433,12 +491,10 @@ def main():
     )
     failed = []
     for arm in ("ref", "vtc"):
-        with ProcessPoolExecutor(
-            1, mp_context=multiprocessing.get_context("spawn")
-        ) as pool:
+        with worker() as pool:
             for op in ops:
                 try:
-                    row = pool.submit(run, op, arm, args).result()
+                    row = run_case(pool, op, arm, args)
                     results[op][arm] = row
                     error = max(e["l2"] for e in row["errors"].values())
                     print(

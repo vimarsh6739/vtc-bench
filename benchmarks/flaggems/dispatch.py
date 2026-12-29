@@ -49,9 +49,15 @@ def verify_dispatch(entry, row):
     if (
         row["op"].startswith(
             (
+                "thnn_",
+                "transpose2d_",
+                "transpose1d_",
+                "transpose3d_",
                 "cudnn_transpose_",
+                "cudnn_conv_",
                 "im2col3d_",
                 "convolution_",
+                "im2col_",
                 "override_",
                 "depthwise3d_",
                 "nnpack_",
@@ -66,6 +72,13 @@ def verify_dispatch(entry, row):
         ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != ordered:
             raise RuntimeError(f"Wrong convolution backward order {derivatives}")
+    if row["op"] == "transpose2d_scatter":
+        if forward != ["_conv_transpose2d_scatter_init_kernel", primal]:
+            raise RuntimeError(
+                f"Expected constant initialization before scatter, got {forward}"
+            )
+    if row["op"] == "transpose2d_static" and forward != [primal] * 4:
+        raise RuntimeError(f"Expected four residue classes, got {forward}")
     if row["op"].startswith("sparse_softmax_"):
         if row["op"].startswith("sparse_softmax_dense"):
             expected = ["_bw_dense_kernel"] * 2

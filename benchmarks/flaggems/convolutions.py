@@ -6,9 +6,40 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "thnn_dot_input",
+    "thnn_dot_weight",
+    "thnn_dot_bias",
+    "thnn_dot_joint",
+    "thnn_fma_input_double",
+    "thnn_fma_weight_double",
+    "thnn_fma_bias_double",
+    "thnn_fma_joint_double",
+    "transpose2d_scalar",
+    "transpose2d_pointwise",
+    "transpose2d_stride2",
+    "transpose2d_direct",
+    "transpose2d_residue",
+    "transpose2d_static",
+    "transpose2d_scatter",
+    "transpose2d_holes",
+    "transpose1d_input",
+    "transpose1d_weight",
+    "transpose1d_bias",
+    "transpose1d_joint",
+    "transpose3d_input",
+    "transpose3d_weight",
+    "transpose3d_bias",
+    "transpose3d_joint",
     "cudnn_transpose_input",
     "cudnn_transpose_weight",
     "cudnn_transpose_joint",
+    "cudnn_conv_depthwise",
+    "cudnn_conv_gemm",
+    "cudnn_conv_direct",
+    "cudnn_conv_split",
+    "cudnn_conv_volume",
+    "cudnn_conv_line",
+    "cudnn_conv_large3d",
     "im2col3d_input",
     "im2col3d_weight",
     "im2col3d_bias",
@@ -27,6 +58,10 @@ OPS = (
     "convolution_linear_joint",
     "convolution_volume_joint",
     "convolution_devolume_joint",
+    "im2col_input",
+    "im2col_weight",
+    "im2col_joint",
+    "im2col_joint_double",
     "override_1d_input",
     "override_2d_input",
     "override_mask_input",
@@ -80,14 +115,32 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv2d
 
+    if op.startswith("thnn_"):
+        return _thnn(op, config, rand, generated)
+
+    if op == "transpose2d_scalar":
+        return _transpose2d_scalar(config, rand)
+
+    if op.startswith("transpose2d_"):
+        return _transpose2d(op, config, rand, generated)
+
+    if op.startswith(("transpose1d_", "transpose3d_")):
+        return _transpose_line_volume(op, config, rand, generated)
+
     if op.startswith("cudnn_transpose_"):
-        return _cudnn_transpose(op, config, rand, generated)
+        return _cudnn_transpose_line_volume(op, config, rand, generated)
+
+    if op.startswith("cudnn_conv_"):
+        return _cudnn(op, config, rand)
 
     if op.startswith("im2col3d_"):
         return _im2col3d(op, config, rand, generated)
 
     if op.startswith("convolution_"):
         return _generic(op, config, rand)
+
+    if op.startswith("im2col_"):
+        return _im2col(op, config, rand, generated)
 
     if op.startswith("override_"):
         return _override(op, config, rand)
@@ -513,6 +566,46 @@ def _override(op, config, rand):
     )
 
 
+def _im2col(op, config, rand, generated):
+    import flag_gems as fg
+    from torch.nn.functional import conv2d
+
+    activity = op.split("_")[1]
+    ci, co, h, w = (3, 5, 7, 9) if config == "tail" else (16, 16, 8, 8)
+    groups = 2 if config == "tail" else 1
+    k, st, pad, dl = (3, 2), (1, 1), (1, 1), (1, 1)
+    params = (st, pad, dl, False, (0, 0), groups)
+    inputs = dict(
+        input=rand(2, groups * ci, h, w),
+        weight=rand(groups * co, ci, *k),
+        bias=rand(groups * co),
+    )
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return fg.conv2d(x, w, b, st, pad, dl, groups)
+
+    def reference(x, w, b):
+        return conv2d(x, w, b, st, pad, dl, groups)
+
+    if generated or activity == "joint":
+        return autograd_case(
+            inputs,
+            active,
+            forward,
+            reference,
+            handwritten_launches=2 if activity == "joint" else 1,
+        )
+
+    def backward(xs, ys, dy):
+        args = (dy[0], xs[0], xs[1], *params)
+        if activity == "input":
+            return fg.convolution_overrideable_backward(*args)
+        return fg.convolution_backward_overrideable(*args, (False, True, False))[1]
+
+    return Case(inputs, active, forward, reference, backward)
+
+
 def _generic(op, config, rand):
     import flag_gems as fg
     from torch.nn import functional as F
@@ -582,7 +675,44 @@ def _im2col3d(op, config, rand, generated):
     return Case(inputs, active, forward, reference, backward)
 
 
-def _cudnn_transpose(op, config, rand, generated):
+def _cudnn(op, config, rand):
+    import flag_gems as fg
+    from torch.nn.functional import conv1d, conv2d, conv3d
+
+    tail = config == "tail"
+    key = op.removeprefix("cudnn_conv_")
+    ci, co, groups, shape, k = {
+        "depthwise": (3, 6, 3, (17, 15) if tail else (16, 16), (3, 3)),
+        "gemm": (17, 19, 1, (23, 29) if tail else (32, 32), (1, 1)),
+        "direct": (6, 10, 2, (17, 21) if tail else (16, 24), (3, 2)),
+        "split": (6, 10, 2, (7, 9) if tail else (8, 8), (3, 2)),
+        "volume": (4, 6, 2, (7, 9, 5) if tail else (8, 8, 6), (2, 2, 3)),
+        "line": (17, 11, 1, (25,) if tail else (32,), (3,)),
+        "large3d": (16, 8, 1, (7, 9, 5) if tail else (8, 8, 6), (2, 2, 2)),
+    }[key]
+    dim = len(shape)
+    pad = (0,) * dim if key == "gemm" else (1,) * dim
+    st = (1,) * dim if key == "gemm" else (2, 1, 1)[:dim]
+    dl = (1,) * dim
+    params = (pad, st, dl, groups, False, False, False)
+    inputs = dict(input=rand(2, ci, *shape), weight=rand(co, ci // groups, *k))
+
+    def forward(x, w):
+        return fg.cudnn_convolution(x, w, *params)
+
+    def reference(x, w):
+        return (conv1d, conv2d, conv3d)[dim - 1](x, w, None, st, pad, dl, groups)
+
+    def backward(xs, ys, dy):
+        return fg.cudnn_convolution_backward(dy[0], *xs, *params)
+
+    count = 1 if key in ("depthwise", "gemm", "direct") else 2
+    return Case(
+        inputs, ("input",), forward, reference, backward, handwritten_launches=count
+    )
+
+
+def _cudnn_transpose_line_volume(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv_transpose2d
 
@@ -615,6 +745,187 @@ def _cudnn_transpose(op, config, rand, generated):
         )
         return tuple(g for g in grads if g is not None)
 
+    return Case(
+        inputs, active, forward, reference, backward, handwritten_launches=count
+    )
+
+
+def _transpose_line_volume(op, config, rand, generated):
+    import flag_gems as fg
+    import torch.nn.functional as F
+
+    name, activity = op.split("_")
+    rank = 1 if name == "transpose1d" else 3
+    shape = ((7, 9, 5) if config == "tail" else (8, 8, 6))[:rank]
+    k, st, pad, dl = (3, 2, 2)[:rank], (2, 1, 2)[:rank], (1,) * rank, (1, 2, 1)[:rank]
+    extra = tuple(s - 1 for s in st)
+    params = (st, pad, dl, True, extra, 2)
+    inputs = dict(input=rand(2, 6, *shape), weight=rand(6, 5, *k), bias=rand(10))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return getattr(fg, "conv_" + name)(x, w, b, st, pad, extra, 2, dl)
+
+    def reference(x, w, b):
+        return getattr(F, "conv_" + name)(x, w, b, st, pad, extra, 2, dl)
+
+    if generated and activity != "input":
+        return autograd_case(inputs, active, forward, reference)
+
+    def backward(xs, ys, dy):
+        args = (dy[0], xs[0], xs[1])
+        if activity == "input":
+            return fg.convolution_overrideable_backward(*args, *params)
+        mask = tuple(key in active for key in inputs)
+        grads = fg.convolution_backward(*args, [10], *params, mask)
+        return tuple(g for g in grads if g is not None)
+
+    return Case(inputs, active, forward, reference, backward)
+
+
+def _transpose2d(op, config, rand, generated):
+    import flag_gems as fg
+    from torch.nn.functional import conv_transpose2d
+
+    key = op.removeprefix("transpose2d_")
+    h, w = (5, 7) if config == "tail" else (6, 8)
+    ci, co, k, st, pad, extra, groups, dl, bias = {
+        "pointwise": (6, 5, (1, 1), (1, 1), (0, 0), (0, 0), 2, (1, 1), True),
+        "stride2": (17, 19, (3, 3), (2, 2), (1, 1), (0, 0), 1, (1, 1), False),
+        "direct": (17, 19, (3, 2), (2, 2), (1, 1), (0, 0), 1, (1, 1), False),
+        "residue": (6, 5, (3, 2), (2, 1), (1, 1), (1, 0), 2, (1, 2), True),
+        "static": (64, 9, (5, 5), (2, 2), (2, 2), (1, 0), 1, (1, 1), True),
+        "scatter": (6, 5, (2, 2), (4, 3), (1, 1), (1, 2), 2, (2, 1), False),
+        "holes": (6, 5, (2, 2), (4, 3), (1, 1), (1, 2), 2, (2, 1), True),
+    }[key]
+    inputs = dict(input=rand(2, ci, h, w), weight=rand(ci, co, *k))
+    if bias:
+        inputs["bias"] = rand(groups * co)
+    active = tuple(inputs) if bias else ("input",)
+
+    def forward(x, w, b=None):
+        return fg.conv_transpose2d(x, w, b, st, pad, extra, groups, dl)
+
+    def reference(x, w, b=None):
+        return conv_transpose2d(x, w, b, st, pad, extra, groups, dl)
+
+    def backward(xs, ys, dy):
+        args = (dy[0], xs[0], xs[1])
+        params = (st, pad, dl, True, extra, groups)
+        if key in ("direct", "stride2"):
+            # The frozen overrideable kernel applies the channel-tile
+            # offset twice once a group spans multiple tiles.
+            return fg.convolution_backward(*args, None, *params, (True, False, False))[
+                0
+            ]
+        if not bias:
+            return fg.convolution_overrideable_backward(*args, *params)
+        return fg.convolution_backward(
+            *args, [groups * co], *params, (True, True, True)
+        )
+
+    count = 2 if key == "static" else 1
+    if generated:
+        copy = ("_copy_value_kernel_rank_1",) if key == "static" else ()
+        return autograd_case(
+            inputs,
+            active,
+            forward,
+            reference,
+            generated_launches={"static": 4, "holes": 2}.get(key, 1),
+            handwritten_launches=count,
+            preprocess=copy * 4,
+            postprocess=copy * 3,
+        )
+    return Case(
+        inputs, active, forward, reference, backward, handwritten_launches=count
+    )
+
+
+def _transpose2d_scalar(config, rand):
+    import torch
+    import triton
+    import flag_gems as fg
+    from flag_gems.ops.conv_transpose2d import _conv_transpose2d_general_kernel
+    from torch.nn.functional import conv_transpose2d
+
+    h, w = (5, 7) if config == "tail" else (6, 8)
+    k, st, pad, dl, extra = (3, 2), (2, 1), (1, 1), (1, 2), (1, 0)
+    inputs = dict(input=rand(2, 6, h, w), weight=rand(6, 5, *k))
+
+    def forward(x, w):
+        out = torch.empty(
+            (x.shape[0], 10, 2 * x.shape[2], x.shape[3]), device=x.device, dtype=x.dtype
+        )
+        grid = (triton.cdiv(out.numel(), 128),)
+        _conv_transpose2d_general_kernel[grid](
+            x,
+            w,
+            None,
+            out,
+            out.numel(),
+            *x.shape,
+            *out.shape[1:],
+            *k,
+            5,
+            3,
+            *st,
+            *pad,
+            *dl,
+            False,
+            BLOCK_SIZE=128,
+            num_warps=4,
+        )
+        return out
+
+    def reference(x, w):
+        return conv_transpose2d(x, w, None, st, pad, extra, 2, dl)
+
+    def backward(xs, ys, dy):
+        return fg.convolution_overrideable_backward(
+            dy[0], *xs, st, pad, dl, True, extra, 2
+        )
+
+    return Case(inputs, ("input",), forward, reference, backward)
+
+
+def _thnn(op, config, rand, generated):
+    import flag_gems as fg
+    from torch.nn.functional import conv2d
+
+    _, kind, activity = op.removesuffix("_double").split("_")
+    tail = config == "tail"
+    ci, co = (5, 7) if tail else (16, 16)
+    if activity == "weight":
+        n, h, w = (1, 5, 7) if tail else (1, 6, 8)
+    elif activity == "joint":
+        n, h, w = (2, 17, 19) if tail else (2, 16, 16)
+    else:
+        n, h, w = (1, 9, 11) if tail else (2, 16, 16)
+    k, st, pad = ((3, 2), (2, 1), (1, 0)) if kind == "dot" else ((2, 3), (1, 2), (1, 1))
+    inputs = dict(input=rand(n, ci, h, w), weight=rand(co, ci, *k), bias=rand(co))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return fg.thnn_conv2d(x, w, k, b, st, pad)
+
+    def reference(x, w, b):
+        return conv2d(x, w, b, st, pad)
+
+    if generated:
+        return autograd_case(inputs, active, forward, reference)
+
+    def backward(xs, ys, dy):
+        mask = tuple(key in active for key in inputs)
+        result = fg.ops._slow_conv2d_backward(dy[0], *xs[:2], k, st, pad, mask)
+        return tuple(g for g in result if g is not None)
+
+    count = {
+        "input": 1,
+        "weight": 1,
+        "bias": 4 if kind == "dot" else 2,
+        "joint": 5 if kind == "dot" else 3,
+    }[activity]
     return Case(
         inputs, active, forward, reference, backward, handwritten_launches=count
     )

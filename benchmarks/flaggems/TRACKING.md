@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 644 FP32, 12 FP16, 2 BF16 and 35 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 502 one-to-one backward comparisons
-are the primary group. 189 comparisons include more than one backward
+The current checkpoint contains 673 FP32, 13 FP16, 2 BF16 and 40 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 525 one-to-one backward comparisons
+are the primary group. 201 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 567 distinct differentiated
-definitions. These include 565 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 584 distinct differentiated
+definitions. These include 582 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 567 | Actual differentiated source exercised against FP64 |
-| comparator | 393 | Handwritten side of a validated comparison |
+| validated | 584 | Actual differentiated source exercised against FP64 |
+| comparator | 397 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 31 | Review queue of potential additional pairs |
-| separate | 22,247 | Other roles or blockers documented per definition |
+| candidate | 16 | Review queue of potential additional pairs |
+| separate | 22,241 | Other roles or blockers documented per definition |
 
-The provisional worklist of 625 includes 567 validated definitions and
+The provisional worklist of 627 includes 584 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-31 leads, 7 look like direct pairs, 24 need launch accounting, 0
+16 leads, 1 look like direct pairs, 15 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3022,4 +3022,86 @@ python run-benchmark.py flaggems --op convolution_{direct,transpose}_{input,weig
 # Expected failure on the frozen checkout
 (cd flaggems-ref && PYTHONPATH=src python -m pytest -q tests/test_cudnn_convolution_transpose_backward.py -k reaches_autograd)
 for arm in ref vtc; do python benchmarks/flaggems/convolution_issues.py "$arm"; done
+```
+
+## Convolution dispatch and transposed convolutions
+
+* `im2col_{input,weight,joint}` uses the original Conv2d tuner. The
+  reverse loads zero in masked channel lanes, avoiding caller padding.
+  Strided bias is packed for the forward's unit-stride access. The frozen
+  joint autograd includes a native bias reduction. Its input-only and
+  filter-only comparisons invoke the library's corresponding standalone
+  schemas to avoid unrelated outputs. The FP64 joint case is separate.
+* `cudnn_conv_*` compares the input-only schema. Select the original
+  depthwise, pointwise GEMM, direct, or im2col primal before converting
+  low-precision points for reverse accumulation. Both arms run the
+  original forward autotuner. The standalone VTC derivative uses one
+  legal configuration when it has no previously selected tile.
+  `direct` and `split` exercise the same primal with different handwritten
+  schedules. `line` and `large3d` reuse the existing im2col definitions.
+* `transpose1d_*` and `transpose3d_*` preserve forward autotuning and
+  add autograd for input, weight and bias. The standalone input ABI has
+  no selected tile. Its derivative uses a fixed legal tile with the same
+  primal. For 2D that ABI uses the general scalar kernel, an existing
+  definition with no upstream public selector. `transpose2d_scalar`
+  launches that primal directly in both checkouts.
+* The two tiled ConvTranspose2d routes, the grouped 1×1 kernel and the
+  general residue path each have their own case. `transpose2d_static`
+  has four FP16 launches. The pullbacks share FP32 input shadows.
+  Only the first pullback is allowed to assume zero gradients. The
+  256-row forward tile required 151,552 bytes of shared memory in joint
+  reverse on sm_120. The reverse partitions the same domain into
+  64-row tiles. This is a scheduling constraint.
+* `transpose2d_scatter` initializes a bias-free result with a constant
+  and then scatters into disjoint positions. Its input derivative only
+  needs the scatter. `transpose2d_holes` enables bias and differentiates
+  both launches. The scatter uses an ordinary duplicated output with a
+  private seed. Its stores consume exactly the overwritten positions.
+  The initialization receives the remaining cotangent, accumulating
+  into the same bias shadow. No manual masking or retained tape.
+* `thnn_dot_*` and `thnn_fma_*_double` exercise the separate THNN
+  implicit GEMM and FP64 scalar primals. Their handwritten counterpart
+  is the matching mask of `_slow_conv2d_backward`. The THNN primal
+  uses one pullback for the requested activities. FP16 and BF16
+  gradients use FP32 accumulation and restore the input dtypes.
+  The dense joint dot required 147,456 bytes of shared memory on a
+  101,376-byte device. A reverse contraction tile of 32 with one stage
+  suffices. The forward grid and precision policy are unchanged.
+
+A correctness issue in the frozen `_conv_bwd_input_kernel` affects
+channel groups larger than 16. Both `w_base` and `w_row` add the tile
+offset. In a 17-channel transpose, channel 16 reads row 32. The
+diagnostic keeps both addresses inside a 33-row allocation, zeroes
+the excess rows and verifies the first 16 gradients. Row 16 is zero
+in the frozen result while its FP64 norm is nonzero. The alternate
+`convolution_backward` input mask passes the same oracle and serves
+as comparator for `transpose2d_stride2` and `transpose2d_direct`.
+The fork also checks two groups of 17 against PyTorch.
+
+The evolving-pointer pointwise GEMM and THNN dot both failed to
+differentiate with a dynamic contraction length. VTC reported
+`'memref.alloc' op Triton tape exceeds the scratch offset range`.
+The THNN scalar loop instead reported that it could not prove a
+constant upper bound. The caller specializes just the contraction
+length. Deriving bounds from operand geometry or rematerializing
+the pointer arithmetic would avoid this specialization. The isolated
+`evolving` and `wide` commands below reproduce the tape and shared
+memory errors respectively. `evolving_static` and `narrow` pass FP64.
+
+The fork passed the full Conv2d (122), ConvTranspose2d (41), THNN (91),
+overrideable input (32) and cuDNN-compatible input backward (26) test
+files. The quick cuDNN-compatible forward suite passed 57. The quick
+1D/3D transpose and overrideable suite passed 61 with 52 upstream skips.
+A nine-case timing smoke included all convolution families below, each
+with three complete captures in both workers. The shared machine is
+unsuitable for interpreting these timings as a performance result.
+
+```bash
+python run-benchmark.py flaggems --op im2col_joint im2col_joint_double cudnn_conv_gemm cudnn_conv_split thnn_dot_joint thnn_fma_joint_double --check-only
+python run-benchmark.py flaggems --op transpose1d_joint transpose3d_joint transpose2d_static transpose2d_holes transpose2d_scalar --config dense --check-only
+python run-benchmark.py flaggems --op depthwise3d_input depthwise3d_joint override_mask_weight override_mask_joint convolution_direct_joint convolution_wide_input convolution_wide_joint cudnn_transpose_weight im2col3d_bias --replays 7
+for arm in ref vtc; do python benchmarks/flaggems/convolution_issues.py "$arm"; done
+for mode in evolving evolving_static wide narrow; do python benchmarks/flaggems/conv_probe.py "$mode"; done
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{conv2d,conv_transpose2d,thnn_conv2d,convolution_overrideable_backward,cudnn_convolution_backward}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{conv_transpose1d,conv_transpose3d,cudnn_convolution}.py)
 ```
