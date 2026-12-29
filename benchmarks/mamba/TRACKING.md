@@ -18,7 +18,7 @@ are included below.
 ## Checks in progress
 
 Eleven training primals are pinned. The SISO candidate passed four
-BF16 pairs and six quadratic oracle tests. At 128×64 head dimensions,
+BF16 pairs and eight quadratic oracle tests. At 128×64 head dimensions,
 the maximum relative L2 across outputs and gradients was 0.00366
 upstream and 0.00360 for VTC. The upstream batched test also completed.
 The frozen upstream training tests ran in dense and packed modes.
@@ -37,6 +37,11 @@ Promoting the already rounded dot operands during replay allowed the
 standalone FP16 check to finish. All four small controls in the
 [standalone reproducer](scan_assembler.py) pass against FP64. Full
 autotuning checks on both gated precisions are underway.
+
+Both arms passed the 35 upstream determinism tests and the three
+generation tests. The SISO and MIMO module tests passed on both
+trees, including packed sequences and finite gradients. See the
+[large TileLang smoke-test limitation](#tilelang-mimo-shared-memory).
 
 ## Training primals
 
@@ -212,8 +217,8 @@ are counted once. These are mappings, not additional training targets.
   unaligned and aligned boundaries. Both embedded upstream validation
   functions returned true. This path uses eager replay because both
   original mapping functions read device offsets on the host.
-- **SISO in progress** passed the three BF16 comparison cases with a
-  token-by-token FP64 oracle and four fork tests with a separate
+- **SISO in progress** passed four BF16 comparison cases with a
+  token-by-token FP64 oracle and eight fork tests with a separate
   quadratic FP64 oracle. Large upstream shapes are under test before
   moving the pin. The largest configuration exercises 128-wide query
   and key inputs, 64-wide values and 64-token chunks.
@@ -463,5 +468,35 @@ installed. Three upstream failures are expected.
 for arm in ref vtc; do
   (cd mamba-$arm && MAMBA_DETERMINISTIC=1 TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0 \
     python -m pytest -q --import-mode=importlib --tb=short ../mamba-vtc/tests/ops/triton/test_vtc_split.py)
+done
+```
+
+### TileLang MIMO shared memory
+
+Both packed and dense upstream smoke tests use 128-wide Q/K, 64-wide
+V and rank 4. On the RTX 5090 the backward kernel requests 223,904
+bytes of dynamic shared memory per block. The hardware limit is 101,376
+bytes. Both pins fail with `tvm.error.InternalError: Failed to set the
+allowed dynamic shared memory size to 223904`. The failing calls in
+`mamba3_mimo_bwd.py:1513` and `mamba3_mimo_bwd_varlen.py:1586`
+precede the Triton segment pullbacks at lines 1563 and 1611. This is a
+hardware constraint on the TileLang schedule. The 64-wide rank-2
+MIMO module tests pass. The smaller N16, P64, rank-4, eight-token
+tests call both segment pullbacks. All 14 gradient comparisons with
+the upstream FP32 reference passed in dense and packed mode on both
+trees. We used TileLang 0.1.8 and apache-tvm-ffi 0.1.7.
+
+The [test harness](upstream.py) also checks the four Boolean return
+values from the original segment-sum tests. All four passed on both
+trees without TileLang.
+
+```sh
+export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
+for arm in ref vtc; do
+  python benchmarks/mamba/upstream.py "$arm" mimo
+  (cd "mamba-$arm" && python -m pytest -q --tb=short tests/modules/test_mamba3_varlen.py \
+    tests/ops/tilelang/test_mamba3_mimo.py -k 'True or smoke')
+  (cd "mamba-$arm" && python -m pytest -q --tb=short tests/ops/tilelang/test_mamba3_mimo.py \
+    -k 'N16_P64_R4_C8_BB128 and (test_mamba_mimo_bwd_combined_relative or test_bwd_varlen_relative)')
 done
 ```
