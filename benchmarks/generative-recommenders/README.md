@@ -24,6 +24,12 @@ python run-benchmark.py generative-recommenders --op broadcast-add --mode step
 python run-benchmark.py generative-recommenders --op all --config all --check-only
 ```
 
+The `single` entries have a single handwritten Triton backward launch.
+The `multi` entries compare the full backward, including reductions or
+multiple PyTorch operations. The `check` entry, `swiglu`, has a forward-only
+reference. Check it with `--check-only`. Timed `--op all` explicitly skips it.
+The full-precision FP8 training surrogate also has a separate contract label.
+
 Repeat `--op` or select a variant with `--config`. The first listed variant
 is the default. Use `--seed`, `--dtype`, `--repetitions` and `--output PATH`
 for independent runs. JSON defaults to `results/generative-recommenders/`.

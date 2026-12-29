@@ -123,7 +123,6 @@ def pair(ref, vtc, request):
             "seeds",
             "active",
             "layout",
-            "outputs",
             "seed",
             "dtype",
             "contract",
@@ -131,6 +130,14 @@ def pair(ref, vtc, request):
         ):
             if a[field] != b[field]:
                 raise ValueError(f"{key} mismatch in {field}")
+        expected_outputs = a["outputs"].copy()
+        if a["contract"] == "forward-only-reference":
+            if request["mode"] != "check" or any(k.startswith("d_") for k in expected_outputs):
+                raise ValueError("Cannot pair a forward-only reference with a timed derivative")
+            for name in a["active"]:
+                expected_outputs["d_" + name] = {k: a["layout"][name][k] for k in ("shape", "dtype")}
+        if b["outputs"] != expected_outputs:
+            raise ValueError(f"{key} mismatch in outputs")
         if a.get("dispatch") != b.get("dispatch"):
             raise ValueError(f"{key} dispatch mismatch")
         ratios = {}
@@ -160,7 +167,7 @@ def main():
     args = parser.parse_args()
     if args.list:
         for op, spec in OPS.items():
-            kind = "single" if spec.single else "multi"
+            kind = "single" if spec.single else "multi" if spec.paired else "check"
             print(
                 f"{op:26} {kind:6} {spec.contract} {spec.source}:{spec.primal}  [{', '.join(spec.configs)}]"
             )
@@ -172,6 +179,14 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     mode = "check" if args.check_only else args.mode
+    if mode != "check":
+        unpaired = {op for op, _ in pairs if not OPS[op].paired}
+        if unpaired:
+            message = f"{', '.join(sorted(unpaired))} has no handwritten backward. Use --check-only."
+            if "all" not in args.op:
+                parser.error(message)
+            print(f"Skipping unpaired operators. {message}", file=sys.stderr)
+            pairs = [(op, config) for op, config in pairs if op not in unpaired]
     request = dict(pairs=pairs, dtype=args.dtype, seed=args.seed, mode=mode, repetitions=args.repetitions)
     results = {}
     with tempfile.TemporaryDirectory() as tmp:

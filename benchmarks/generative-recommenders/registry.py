@@ -19,6 +19,10 @@ class Op:
     # Some FP8 wrappers call another module's non-quantized derivative.
     backward_source: str | None = None
 
+    @property
+    def paired(self):
+        return self.contract != "forward-only-reference"
+
     def reference(self, config):
         return dict(self.alternatives).get(config, self.backward)
 
@@ -204,6 +208,14 @@ OPS = {
         ("_helion_ln_mul_dropout_bwd_dx_du", "_helion_ln_mul_dropout_bwd_dwdb"),
         ("default", "concat", "silu", "replay", "eval"),
         single=False,
+    ),
+    "swiglu": Op(
+        "triton/triton_swiglu.py",
+        "_swiglu_fwd_kernel",
+        (),
+        ("default", "transposed", "gate-only", "no-gate-grad"),
+        single=False,
+        contract="forward-only-reference",
     ),
     "fp8-layer-norm": Op(
         "triton/triton_fp8.py",

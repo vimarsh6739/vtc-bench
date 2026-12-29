@@ -79,8 +79,8 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 |---:|---|---|
 | 9 | [`_quantize_fp8_per_row_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L40) | Quantization only, no training pullback. Output pitch fixed in [`921aaf9`](https://github.com/vimarsh6739/generative-recommenders/commit/921aaf937eac2d0d035779e568b7fd1025354dc5). |
 | 28 | [`_generate_random_mask`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L109) | Passive randomness only |
-| 87 | [`_swiglu_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L125) | Inference only, no handwritten VJP |
-| 88 | [`_swiglu_fwd_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L598) | Inference only, no handwritten VJP |
+| 87 | [`_swiglu_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L125) | Forward only in the reference. TLX extension and datacenter Blackwell required. |
+| 88 | [`_swiglu_fwd_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L598) | Forward only in the reference. Supplemental VTC gradient tested as `swiglu` ([`61fe0c0`](https://github.com/vimarsh6739/generative-recommenders/commit/61fe0c093c1f0045e3f9acef8756de6ea92ae32e)). |
 
 ## Inline JIT helpers
 
@@ -725,3 +725,22 @@ passed with nonuniform cotangents, zero and repeated gradients, including
 a real prepacked FP8 forward. The runner keeps the two FP8 contracts
 separate. In particular, timing `fp8-hstu-output` excludes these outer
 matrix launches.
+
+### Additional primal without a reference derivative
+
+**88** is the non-TLX fused SwiGLU. It has a callable launcher but no
+training wrapper, handwritten pullback or upstream test. The fork keeps
+the exact original JIT implementation and autotuned forward. A JIT
+wrapper supplies static K and compact weight strides for the generated
+reverse. The three gradients accumulate in FP32 and only requested inputs
+receive shadows. This adds one supplementary AD result outside the
+replacement count. In `swiglu` the frozen worker checks the primal alone.
+The VTC worker checks the primal and each active gradient against
+independent FP64 autograd. All four cases passed with relative L2
+at most 2.55e-7 and zero compiler scratch on the generated launches.
+Fork tests include BF16 and FP16. No handwritten timing exists.
+The unrelated TLX path in 87 cannot run on this stack.
+
+```sh
+python run-benchmark.py generative-recommenders --op swiglu --config all --check-only
+```

@@ -217,6 +217,19 @@ def make_case(op, config, dtype, seed, *, generated):
 
         return gated_dropout(op, config, seed, rand, Case)
 
+    if op == "swiglu":
+        from generative_recommenders.ops.triton.triton_swiglu import triton_swiglu_fwd
+
+        m, n, k = 71, 95, 79
+        x = rand(m, k) if config != "transposed" else rand(k, m).t()
+        inputs = dict(x=x * 0.25, gate=rand(n, k) * 0.25, up=rand(k, n).t() * 0.25)
+        return Case(
+            inputs,
+            triton_swiglu_fwd,
+            lambda x, g, u: torch.nn.functional.silu(x @ g.T) * (x @ u.T),
+            active={"gate-only": ("gate",), "no-gate-grad": ("x", "up")}.get(config),
+        )
+
     if op == "fp8-addmm-surrogate":
         from fp8_cases import fp8_addmm
 

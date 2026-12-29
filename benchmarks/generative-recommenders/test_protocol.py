@@ -26,7 +26,10 @@ class ProtocolTest(unittest.TestCase):
                 self.assertTrue(dict(spec.alternatives).keys() <= set(spec.configs))
                 for config in spec.configs:
                     self.assertEqual(spec.single, len(spec.reference(config)) == 1)
-                if spec.contract != "vjp":
+                if not spec.paired:
+                    self.assertEqual(name, "swiglu")
+                    self.assertEqual(spec.backward, ())
+                elif spec.contract != "vjp":
                     self.assertEqual(name, "fp8-addmm-surrogate")
                     self.assertEqual(spec.contract, "full-precision-surrogate")
 
@@ -57,6 +60,29 @@ class ProtocolTest(unittest.TestCase):
                 self.assertRaises(ValueError, pair, ref, changed, request)
         self.assertRaises(ValueError, pair, ref, dict(vtc, stack={"gpu": "different"}), request)
         self.assertRaises(ValueError, pair, ref, dict(vtc, rows=[]), request)
+
+    def test_unpaired_forward(self):
+        x = dict(shape=[5, 3], dtype="torch.float32")
+        y = dict(shape=[7, 5], dtype="torch.float32")
+        row = dict(
+            op="swiglu",
+            config="gate-only",
+            contract="forward-only-reference",
+            single_backward=False,
+            seed=42,
+            dtype="float32",
+            inputs="a",
+            seeds="b",
+            active=["gate"],
+            layout={"gate": dict(**x, strides=[3, 1])},
+            outputs={"y0": y},
+        )
+        request = dict(pairs=[("swiglu", "gate-only")], mode="check")
+        ref = dict(stack={}, rows=[row])
+        vtc = dict(stack={}, rows=[dict(row, outputs={"y0": y, "d_gate": x})])
+        self.assertEqual(pair(ref, vtc, request)[0]["vtc_over_handwritten"], {})
+        self.assertRaises(ValueError, pair, ref, ref, request)
+        self.assertRaises(ValueError, pair, ref, vtc, dict(request, mode="backward"))
 
     def test_compatibility(self):
         with tempfile.TemporaryDirectory() as tmp:

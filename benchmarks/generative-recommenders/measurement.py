@@ -188,7 +188,10 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         return torch.empty_strided(t.shape, t.stride(), dtype=t.dtype, device="cuda").copy_(t)
 
     inputs = {k: to_cuda(v).requires_grad_(k in active) for k, v in case.tensors.items()}
-    leaves = tuple(inputs[k] for k in active)
+    # In the upstream checkout SwiGLU has only a forward. It can still
+    # check the primal and use the same input and seed fingerprints.
+    differentiated = active if generated or spec.paired else ()
+    leaves = tuple(inputs[k] for k in differentiated)
     oracle_inputs = {
         k: v.double().requires_grad_(k in active) if v.is_floating_point() else v
         for k, v in case.tensors.items()
@@ -204,7 +207,7 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         return {
             **extra,
             **{f"y{i}": y for i, y in enumerate(ys)},
-            **{f"d_{k}": g for k, g in zip(active, gs, strict=True)},
+            **{f"d_{k}": g for k, g in zip(differentiated, gs, strict=True)},
         }
 
     ys = forward()
@@ -215,12 +218,18 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     expected = tensors(
         oracle_out,
         torch.autograd.grad(
-            pullback, tuple(oracle_inputs[k] for k in active), tuple(d.cpu().double() for d in seeds)
-        ),
+            pullback, tuple(oracle_inputs[k] for k in differentiated), tuple(d.cpu().double() for d in seeds)
+        )
+        if differentiated
+        else (),
         oracle=True,
     )
 
     def backward(out, upstream=seeds):
+        if not differentiated:
+            if any(y.requires_grad for y in out):
+                raise AssertionError("The reference now has a training path. Review the contract.")
+            return tensors(out, ())
         return tensors(out, torch.autograd.grad(out, leaves, upstream, retain_graph=True))
 
     def check(actual):
@@ -232,13 +241,14 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     check(backward(ys))
     if fingerprint(ys) != saved or fingerprint(seeds) != seed_hash or fingerprint(inputs.values()) != before:
         raise AssertionError("The first launch modified an input, output or seed")
-    zero = tuple(torch.zeros_like(y) for y in ys)
-    for key, value in backward(ys, zero).items():
-        if key.startswith("d_"):
-            torch.testing.assert_close(value, torch.zeros_like(value), atol=0, rtol=0)
-    check(backward(ys))
-    if fingerprint(ys) != saved or any(torch.count_nonzero(d) for d in zero):
-        raise AssertionError("Backward modified a primal output or a zero seed")
+    if differentiated:
+        zero = tuple(torch.zeros_like(y) for y in ys)
+        for key, value in backward(ys, zero).items():
+            if key.startswith("d_"):
+                torch.testing.assert_close(value, torch.zeros_like(value), atol=0, rtol=0)
+        check(backward(ys))
+        if fingerprint(ys) != saved or any(torch.count_nonzero(d) for d in zero):
+            raise AssertionError("Backward modified a primal output or a zero seed")
 
     launches = []
     original = CompiledKernel.launch_metadata
@@ -293,6 +303,8 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         launches=launches,
     )
     if mode != "check":
+        if not spec.paired:
+            raise ValueError(f"{op} has no handwritten backward")
         call = (lambda: backward(ys)) if mode == "backward" else (lambda: backward(forward()))
         target = backward_names[0] if mode == "backward" and spec.single else None
         if op == "helion-split" and mode == "step":
