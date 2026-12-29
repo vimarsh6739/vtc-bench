@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 613 FP32, 12 FP16, 2 BF16 and 35 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 478 one-to-one backward comparisons
-are the primary group. 182 comparisons include more than one backward
+The current checkpoint contains 623 FP32, 12 FP16, 2 BF16 and 35 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 484 one-to-one backward comparisons
+are the primary group. 186 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 562 distinct differentiated
-definitions. These include 560 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 564 distinct differentiated
+definitions. These include 562 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 562 | Actual differentiated source exercised against FP64 |
-| comparator | 379 | Handwritten side of a validated comparison |
+| validated | 564 | Actual differentiated source exercised against FP64 |
+| comparator | 387 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 22 | Review queue of potential additional pairs |
-| separate | 22,275 | Other roles or blockers documented per definition |
+| candidate | 20 | Review queue of potential additional pairs |
+| separate | 22,267 | Other roles or blockers documented per definition |
 
-The provisional worklist of 611 includes 562 validated definitions and
+The provisional worklist of 611 includes 564 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-22 leads, 0 look like direct pairs, 22 need launch accounting, 0
+20 leads, 0 look like direct pairs, 20 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2933,4 +2933,45 @@ python run-benchmark.py flaggems --op sct2d_{dot,fma}_{input,weight,bias,joint} 
 python run-benchmark.py flaggems --op sct2d_dot_input sct2d_dot_joint sct2d_fma_bias_double nnpack_weight nnpack_joint --replays 7
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_slow_conv_transpose2d{,_backward}.py tests/test_nnpack_spatial_convolution.py)
 for arm in ref vtc; do python benchmarks/flaggems/convolution_issues.py "$arm"; done
+```
+
+### Depthwise 3D and overrideable convolution
+
+* Depthwise 3D preserves the public backward helper, including calls
+  through ATen. Autograd keeps the selected forward configuration.
+  Standalone calls use a 256-element tile and four warps. A second grid
+  dimension handles the capped-grid case. Empty inputs return initialized
+  shadows. The public forward retains its FP32 accumulation. Use double
+  accumulation for double VJPs to preserve the standalone precision
+  requirement. The 72 forward and 138 backward tests passed.
+* The original grad-input path uses one autotuned gather. Each parameter
+  reduction has two stages. The reference worker calls the relevant
+  frozen path for a single activity, or the complete backward for all
+  five launches. FP16 and BF16 checks also verify four input/seed casts
+  and one output cast per active gradient on the generated side.
+* **Numerical scheduling opportunity.** In the large-window upstream test
+  an FP32 shared gradient stopped at 16,777,216 when the expected count
+  was 33,554,432. `atomic_precision.py` reproduces this on a two-channel
+  repeat without FlagGems. FP32 and FP64 both count 524,288 correctly.
+  At 2²⁵ FP32 saturates at 2²⁴ while FP64 is exact. Reverse scatter
+  additions of one no longer change a float at that magnitude. Promote
+  long depthwise reductions to double at this boundary. A compiler-side
+  hierarchical reduction would avoid relying on long scalar atomic
+  chains. This reproduces with a successful VTC
+  compilation.
+* The two overrideable backward APIs share the im2col pullback. One
+  returns just the input gradient for ordinary 1D/2D convolution. The
+  other exposes the three-bit output mask for 2D, including the out
+  variant. Explicit masked zero loads use only real channels in reverse,
+  avoiding materialized per-group padding. Standalone calls lack a prior
+  selection and use an existing legal tile. The forward tuner is unchanged.
+  Transpose and 3D routes use other primals. All 471 upstream and added
+  tests passed across the three files. The single bias case uses a unit
+  batch, while the joint case also charges the frozen layout copy.
+
+```bash
+python run-benchmark.py flaggems --op depthwise3d_{input,weight,bias,joint} override_{1d,2d}_input override_mask_{input,weight,bias,joint} --check-only
+for dt in fp16 bf16; do python run-benchmark.py flaggems --op depthwise3d_{input,weight,bias,joint} --dtype "$dt" --check-only; done
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_conv_depthwise3d{,_backward}.py tests/test_convolution_{overrideable,overrideable_backward,backward_overrideable}.py)
+python benchmarks/flaggems/atomic_precision.py
 ```

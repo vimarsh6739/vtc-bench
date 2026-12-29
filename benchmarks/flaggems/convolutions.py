@@ -6,6 +6,16 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "override_1d_input",
+    "override_2d_input",
+    "override_mask_input",
+    "override_mask_weight",
+    "override_mask_bias",
+    "override_mask_joint",
+    "depthwise3d_input",
+    "depthwise3d_weight",
+    "depthwise3d_bias",
+    "depthwise3d_joint",
     "nnpack_input",
     "nnpack_weight",
     "nnpack_bias",
@@ -48,6 +58,12 @@ OPS = (
 def make(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv2d
+
+    if op.startswith("override_"):
+        return _override(op, config, rand)
+
+    if op.startswith("depthwise3d_"):
+        return _depthwise(op, config, rand, generated)
 
     if op.startswith("nnpack_"):
         return _nnpack(op, config, rand, generated)
@@ -296,3 +312,172 @@ def _nnpack(op, config, rand, generated):
         return dx
 
     return Case(inputs, active, forward, reference, backward)
+
+
+def _depthwise(op, config, rand, generated):
+    import torch
+    import triton
+    import flag_gems as fg
+    from torch.nn.functional import conv3d
+    from importlib import import_module
+
+    m = import_module("flag_gems.ops.conv_depthwise3d_backward")
+    activity = op.split("_")[1]
+    n, c, d, h, w = (2, 3, 5, 7, 9) if config == "tail" else (2, 4, 8, 8, 8)
+    k, st, pad, dl = (2, 2, 3), (1, 1, 1), (0, 1, 1), (1, 2, 1)
+    inputs = dict(input=rand(n, c, d, h, w), weight=rand(c, 1, *k), bias=rand(c))
+    active = tuple(inputs) if activity == "joint" else (activity,)
+
+    def forward(x, w, b):
+        return fg.conv_depthwise3d(x, w, k, b, st, pad, dl)
+
+    def reference(x, w, b):
+        return conv3d(x, w, b, st, pad, dl, groups=c)
+
+    launches = dict(input=1, weight=2, bias=2, joint=5)[activity]
+    if generated or activity == "joint":
+        copies = (
+            ("_copy_value_kernel_rank_1",)
+            if inputs["input"].dtype != torch.float32
+            else ()
+        )
+        return autograd_case(
+            inputs,
+            active,
+            forward,
+            reference,
+            handwritten_launches=launches,
+            preprocess=copies * 4,
+            postprocess=copies * len(active),
+        )
+
+    def backward(xs, ys, dy):
+        # The public entry always computes both operand paths. Invoke
+        # its original launches and reductions for one operand at a time.
+        x, weight, bias = xs
+        g = dy[0]
+        od, oh, ow = g.shape[2:]
+        dx = torch.empty_like(dict(zip(inputs, xs))[activity])
+        if activity == "input":
+            planes = n * c * d
+            width = max(triton.next_power_of_2(w), 16)
+            bw = min(width, m._MAX_TILE_ELEMS)
+            cols = triton.cdiv(width, bw)
+
+            def grid(meta):
+                return m._grid(planes * triton.cdiv(h, meta["ROWS"]) * cols)
+
+            m._dw3d_gi_autotuned[grid](
+                planes,
+                g,
+                weight,
+                dx,
+                d,
+                h,
+                w,
+                c,
+                od,
+                oh,
+                ow,
+                *g.stride(),
+                *weight.stride()[1:],
+                *dx.stride(),
+                *st,
+                *pad,
+                *dl,
+                *k,
+                bw,
+                NCB=cols,
+                ACC_F64=False,
+            )
+            return dx
+        window = n * od * oh * ow
+        splits = triton.cdiv(window, m._RED_BLOCK)
+        taps = dx.numel()
+        partial = torch.empty((taps, splits), device=x.device, dtype=torch.float32)
+        options = dict(BLOCK=m._RED_BLOCK, num_warps=4, ACC_F64=False)
+        if activity == "weight":
+            m._dw3d_gw_kernel[m._grid(taps * splits)](
+                g,
+                x,
+                partial,
+                taps,
+                window,
+                splits,
+                od,
+                oh,
+                ow,
+                d,
+                h,
+                w,
+                *g.stride(),
+                *x.stride(),
+                *st,
+                *pad,
+                *dl,
+                *k,
+                **options,
+            )
+            m._run_split_reduce(
+                partial,
+                splits,
+                dx,
+                m._dw3d_gw_reduce_kernel,
+                taps,
+                (*dx.stride()[1:], *k),
+            )
+        else:
+            m._dw3d_gb_kernel[m._grid(c * splits)](
+                g, partial, window, splits, od, oh, ow, c, *g.stride(), **options
+            )
+            m._run_split_reduce(
+                partial, splits, dx, m._dw3d_gb_reduce_kernel, c, dx.stride()
+            )
+        return dx
+
+    return Case(
+        inputs, active, forward, reference, backward, handwritten_launches=launches
+    )
+
+
+def _override(op, config, rand):
+    import flag_gems as fg
+    from torch.nn.functional import conv1d, conv2d
+
+    _, abi, activity = op.split("_")
+    n = 1 if activity == "bias" else 2
+    ci, co, h, w = (3, 5, 7, 9) if config == "tail" else (8, 8, 8, 8)
+    groups = 2
+    dim = 1 if abi == "1d" else 2
+    shape = (h, w)[:dim]
+    k, st, pad, dl = (3, 2)[:dim], (2, 1)[:dim], (1, 1)[:dim], (1, 2)[:dim]
+    params = (st, pad, dl, False, (0,) * dim, groups)
+    inputs = dict(
+        input=rand(n, groups * ci, *shape),
+        weight=rand(groups * co, ci, *k),
+        bias=rand(groups * co),
+    )
+    active = tuple(inputs) if activity == "joint" else (activity,)
+    mask = tuple(key in active for key in inputs)
+
+    def forward(x, w, b):
+        return fg.convolution_overrideable(x, w, b, *params)
+
+    def reference(x, w, b):
+        return (conv1d if dim == 1 else conv2d)(x, w, b, st, pad, dl, groups)
+
+    def backward(xs, ys, dy):
+        args = (dy[0], xs[0], xs[1], *params)
+        if abi != "mask":
+            return fg.convolution_overrideable_backward(*args)
+        grads = fg.convolution_backward_overrideable(*args, mask)
+        return tuple(g for g in grads if g is not None)
+
+    return Case(
+        inputs,
+        active,
+        forward,
+        reference,
+        backward,
+        handwritten_launches=4 if activity == "joint" else 1,
+    )

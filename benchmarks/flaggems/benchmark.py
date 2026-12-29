@@ -74,6 +74,12 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "override_mask_joint",
+    "override_mask_bias",
+    "override_mask_weight",
+    "override_mask_input",
+    "override_2d_input",
+    "override_1d_input",
     "nnpack_joint",
     "nnpack_bias",
     "nnpack_weight",

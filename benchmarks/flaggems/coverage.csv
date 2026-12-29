@@ -1269,18 +1269,18 @@ ops/conj_physical_backward_.py:61:_flat_kernel,generic,entry,backward,derivative
 ops/conj_physical_backward_.py:101:_strided_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/constant_pad_nd_backward.py:60:_constant_pad_nd_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/conv2d.py:78:conv2d_forward_kernel,generic,entry,forward,multiple,candidate,unique,ops/conv2d.py:249:conv2d_backward_kernel_weight,,Weight and input gradients use different operations.
-ops/conv2d.py:249:conv2d_backward_kernel_weight,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/conv2d.py:249:conv2d_backward_kernel_weight,generic,entry,backward,derivative,comparator,none,,override_mask_joint|override_mask_weight,
 ops/conv3d.py:78:conv3d_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/conv_depthwise2d_backward.py:46:_cdw_gi_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/conv_depthwise2d_backward.py:102:_cdw_gw_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/conv_depthwise3d.py:52:conv_depthwise3d_kernel,generic,entry,forward,multiple,candidate,family,ops/conv_depthwise3d_backward.py:79:_dw3d_gi_kernel|ops/conv_depthwise3d_backward.py:178:_dw3d_gi_autotuned|ops/conv_depthwise3d_backward.py:270:_dw3d_gw_kernel|ops/conv_depthwise3d_backward.py:361:_dw3d_gw_reduce_kernel|ops/conv_depthwise3d_backward.py:393:_dw3d_gb_kernel|ops/conv_depthwise3d_backward.py:433:_dw3d_gb_reduce_kernel,,Account for the complete launch chain
+ops/conv_depthwise3d.py:52:conv_depthwise3d_kernel,generic,entry,forward,multiple,validated,observed,ops/conv_depthwise3d_backward.py:178:_dw3d_gi_autotuned|ops/conv_depthwise3d_backward.py:270:_dw3d_gw_kernel|ops/conv_depthwise3d_backward.py:361:_dw3d_gw_reduce_kernel|ops/conv_depthwise3d_backward.py:393:_dw3d_gb_kernel|ops/conv_depthwise3d_backward.py:433:_dw3d_gb_reduce_kernel,depthwise3d_bias|depthwise3d_input|depthwise3d_joint|depthwise3d_weight,
 ops/conv_depthwise3d_backward.py:79:_dw3d_gi_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/conv_depthwise3d_backward.py:178:_dw3d_gi_autotuned,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/conv_depthwise3d_backward.py:270:_dw3d_gw_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/conv_depthwise3d_backward.py:178:_dw3d_gi_autotuned,generic,entry,backward,derivative,comparator,none,,depthwise3d_input|depthwise3d_joint,
+ops/conv_depthwise3d_backward.py:270:_dw3d_gw_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_joint|depthwise3d_weight,
 ops/conv_depthwise3d_backward.py:350:_sum_splits,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/conv_depthwise3d_backward.py:361:_dw3d_gw_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/conv_depthwise3d_backward.py:393:_dw3d_gb_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/conv_depthwise3d_backward.py:433:_dw3d_gb_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/conv_depthwise3d_backward.py:361:_dw3d_gw_reduce_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_joint|depthwise3d_weight,
+ops/conv_depthwise3d_backward.py:393:_dw3d_gb_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_bias|depthwise3d_joint,
+ops/conv_depthwise3d_backward.py:433:_dw3d_gb_reduce_kernel,generic,entry,backward,derivative,comparator,none,,depthwise3d_bias|depthwise3d_joint,
 ops/conv_tbc.py:53:_conv_tbc_interior,generic,entry,forward,stage,separate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
 ops/conv_tbc.py:145:_conv_tbc_boundary,generic,entry,forward,stage,separate,family,ops/conv_tbc_backward.py:45:_mm_kernel|ops/conv_tbc_backward.py:98:_mm_at_kernel,,Interior and boundary programs form a single operator.
 ops/conv_tbc_backward.py:45:_mm_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -1288,7 +1288,7 @@ ops/conv_tbc_backward.py:98:_mm_at_kernel,generic,entry,backward,derivative,sepa
 ops/conv_transpose1d.py:80:conv_transpose1d_forward_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/conv_transpose2d.py:390:_conv_transpose2d_direct_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/conv_transpose2d.py:512:_conv_transpose2d_stride2_pad1_3x3_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/conv_transpose2d.py:632:_conv_transpose2d_residue_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/conv_transpose2d.py:632:_conv_transpose2d_residue_kernel,generic,entry,forward,unpaired,comparator,none,,override_mask_input|override_mask_joint,
 ops/conv_transpose2d.py:760:_conv_transpose2d_general_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/conv_transpose2d.py:837:_conv_transpose2d_residue_static_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/conv_transpose2d.py:961:_conv_transpose2d_scatter_init_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1327,8 +1327,8 @@ ops/convolution_backward.py:1722:_weight_gradient_compact,generic,entry,backward
 ops/convolution_backward.py:1783:_bias_gradient_compact,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/convolution_backward.py:1813:_copy_gradient_compact,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/convolution_backward.py:1878:_combined_gradients,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/convolution_overrideable.py:119:_conv2d_forward_kernel,generic,entry,forward,multiple,candidate,unique,ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,,Account for the complete launch chain
-ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/convolution_overrideable.py:119:_conv2d_forward_kernel,generic,entry,forward,multiple,validated,observed,ops/conv2d.py:249:conv2d_backward_kernel_weight|ops/conv_transpose2d.py:632:_conv_transpose2d_residue_kernel|ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel|ops/sum.py:370:sum_dim_kernel|utils/reduction_helpers.py:26:_copy_value,override_1d_input|override_2d_input|override_mask_bias|override_mask_input|override_mask_joint|override_mask_weight,
+ops/convolution_overrideable_backward.py:81:_conv_bwd_input_kernel,generic,entry,backward,derivative,comparator,none,,override_1d_input|override_2d_input,
 ops/copy.py:49:_copy_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy.py:55:_copy_to_bool_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/copy.py:61:_copy_to_narrow_int_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3490,7 +3490,7 @@ ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/su
 ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,sum|sum_inner|sum_multi|sum_non_inner,
 ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
 ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,rms_norm|rms_norm_loop|sum_inner,
-ops/sum.py:370:sum_dim_kernel,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,rms_norm|rms_norm_loop|sum_multi,
+ops/sum.py:370:sum_dim_kernel,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,override_mask_bias|override_mask_joint|rms_norm|rms_norm_loop|sum_multi,
 ops/sum_to_size.py:33:sum_to_size_flat_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/sum_to_size.py:57:sum_to_size_flat_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/svd.py:230:_small_jacobi_svd_kernel,generic,entry,forward,factorization,separate,family,ops/_linalg_svd.py:74:_svd_backward_coeff_kernel|ops/_linalg_svd.py:199:_svd_backward_fused_kernel|ops/_linalg_svd.py:321:_svd_backward_input_kernel,,Implicit derivative through a solver or factorization
@@ -23113,7 +23113,7 @@ utils/limits.py:38:get_dtype_min,generic,helper,device,helper,separate,none,,,De
 utils/pow_special.py:22:pow_special,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:29:uint_to_uniform_float,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:117:uniform,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|rms_norm|rms_norm_loop|topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
+utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|override_mask_joint|rms_norm|rms_norm_loop|topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
 utils/reduction_helpers.py:32:_fill_value,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/scalar_promotion.py:142:cast_operand,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/shape_utils.py:341:add_on_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

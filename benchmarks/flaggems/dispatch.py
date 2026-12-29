@@ -48,7 +48,15 @@ def verify_dispatch(entry, row):
             raise RuntimeError(f"Wrong matrix activity or launch order {derivatives}")
     if (
         row["op"].startswith(
-            ("nnpack_", "sct2d_", "slow_conv_", "dilated2d_", "dilated3d")
+            (
+                "override_",
+                "depthwise3d_",
+                "nnpack_",
+                "sct2d_",
+                "slow_conv_",
+                "dilated2d_",
+                "dilated3d",
+            )
         )
         and not generated
     ):
