@@ -44,6 +44,10 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "cummax_part",
+    "cummax_part_abc",
+    "cummin_part",
+    "cummin_part_abc",
     "median_global",
     "median_rows",
     "median_strided",

@@ -6,6 +6,14 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "cummax_staged",
+    "cummax_staged_abc",
+    "cummin_staged",
+    "cummin_staged_abc",
+    "cummax_part",
+    "cummax_part_abc",
+    "cummin_part",
+    "cummin_part_abc",
     "cummax",
     "cummax_abc",
     "cummin",
@@ -48,6 +56,57 @@ def make(op, config, rand, generated):
         shape = (3, n, 7) if abc else (n,)
         dim = int(abc)
         x = rand(*shape)
+        if "_staged" in op:
+            n = (2 if tail else 4) * (512 if abc else 1024)
+            x = rand(*((3, n, 7) if abc else (n,)))
+            vjp = (
+                getattr(m, name + "_staged_backward_vtc")
+                if generated
+                else manual.cummaxmin_backward
+            )
+            casts = ("_copy_kernel",) if x.dtype != torch.float32 else ()
+            return Case(
+                dict(x=x),
+                ("x",),
+                lambda a: tuple(fwd(a, dim)),
+                lambda a: tuple(getattr(a, name)(dim)),
+                lambda xs, ys, dy: (vjp(dy[0], xs[0], ys[1], dim),),
+                generated_launches=4,
+                replay_launches=3,
+                preprocess=casts + ("_copy_kernel",),
+                postprocess=casts,
+                kernel_scope=False,
+            )
+        if "_part" in op:
+            import triton
+
+            kind = name[3:]
+            entry = getattr(m, "part_" + kind + ("_abc" if abc else "") + "_kernel")
+            block = triton.next_power_of_2(n)
+            a, b, c = shape if abc else (1, n, 1)
+
+            def partial(t):
+                shape = (a, c) if abc else ()
+                val = t.new_empty(shape)
+                idx = t.new_empty(shape, dtype=torch.int64)
+                sizes = (b, c, 1) if abc else (b,)
+                entry[(a, 1, c) if abc else (1,)](
+                    t, None, val, idx, *sizes, block, False
+                )
+                return val, idx
+
+            def ref(t):
+                return tuple(z.select(dim, n - 1) for z in getattr(t, name)(dim))
+
+            def partial_vjp(xs, ys, dy):
+                if generated:
+                    from flag_gems.utils.vtc_cumulative import part_reverse
+
+                    return (part_reverse(entry, xs[0], dy[0], ys[1], (a, b, c), block),)
+                fn = getattr(import_module("flag_gems.ops." + kind), kind + "_backward")
+                return (fn(dy[0], xs[0], *ys, dim),)
+
+            return Case(dict(x=x), ("x",), partial, ref, partial_vjp)
         casts = ("_copy_kernel",) if x.dtype != torch.float32 else ()
         return Case(
             dict(x=x),

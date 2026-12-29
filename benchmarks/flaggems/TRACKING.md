@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 484 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 379 one-to-one backward comparisons
-are the primary group. 122 comparisons include more than one backward
+The current checkpoint contains 492 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 383 one-to-one backward comparisons
+are the primary group. 126 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 470 distinct differentiated
-definitions. These include 468 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 478 distinct differentiated
+definitions. These include 476 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 470 | Actual differentiated source exercised against FP64 |
+| validated | 478 | Actual differentiated source exercised against FP64 |
 | comparator | 303 | Handwritten side of a validated comparison |
 | blocked | 19 | Reproduced a limitation on the actual primal |
-| candidate | 81 | Review queue of potential additional pairs |
-| separate | 22,392 | Other roles or blockers documented per definition |
+| candidate | 77 | Review queue of potential additional pairs |
+| separate | 22,388 | Other roles or blockers documented per definition |
 
-The provisional worklist of 570 includes 470 validated definitions and
+The provisional worklist of 574 includes 478 validated definitions and
 19 [reproduced blockers](blockers.csv). Of the
-81 leads, 32 look like direct pairs, 44 need launch accounting, 5
+77 leads, 32 look like direct pairs, 44 need launch accounting, 1
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2086,4 +2086,46 @@ python run-benchmark.py flaggems --op nanmedian_small nanmedian_global nanmedian
 python run-benchmark.py flaggems --op cummax cummin cummax_abc cummin_abc --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_nanmedian{,_backward}.py tests/test_cum{max,min}.py)
 python run-benchmark.py flaggems --op median_global scatter_reduce_row scatter_reduce_mean_nd topk_single --replays 7
+```
+
+## Partial reductions and two-level cumulative scans
+
+* The four `*_part*` cases isolate the rightmost partial maximum or
+  minimum of one sequence or a batch. Compare the partial VJP to
+  the indexed max or min backward at the same location. FP64
+  cumulative extrema at the final sample independently check the
+  rightmost tie choice. FP32 is the partial workspace dtype.
+* The frozen partial kernels can return a position past the end of
+  an incomplete tile. For 239 copies of negative infinity in max or
+  positive infinity in min with block size 128, the second tile picks
+  255 instead of 238, in either layout. The padding carried valid-looking
+  offsets that won a rightmost tie. The fork excludes padded candidates
+  before using the selected input load. This observation is specific
+  to the intermediate indices. It need not affect the final public prefix.
+* The four `*_staged*` cases exercise the original two-level graph.
+  The carry now selects the value with the same predicate as its
+  position. For the VJP, the final position tells which input won.
+  Replay the partial reduction, local scans and prefix scan, then
+  reverse the carry and both scans before adding the partial VJP to
+  the same input shadow. Prefix replay reads the input positions
+  explicitly where the original aliased their output. No intermediate
+  from forward is retained. Both profiles use whole tiles for fixed
+  launch counting. The fork tests also cover incomplete tiles and
+  winners that change on equality. Deeper recursion is outside this
+  staged entry point. The public backward can use final indices alone.
+* The full two-file suite passed 190 tests. Both stress tests now
+  require exact equality for signed binary fractions. A single sample
+  can receive thousands of cotangents, so unquantized random data
+  previously gave order-dependent differences up to 2.2e-5 in
+  per-element assertions. The runner still uses random cotangents
+  and unchanged error limits. All eight comparisons passed FP32 in
+  both profiles. All staged cases also passed tail FP16 and BF16.
+  Repeated-position atomic scheduling is worth studying centrally.
+
+```sh
+python benchmarks/flaggems/cumulative_probe.py ref   # fails at the frozen revision
+python benchmarks/flaggems/cumulative_probe.py vtc
+python run-benchmark.py flaggems --op cummax_part cummin_part cummax_part_abc cummin_part_abc --check-only
+python run-benchmark.py flaggems --op cummax_staged cummin_staged cummax_staged_abc cummin_staged_abc --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_cum{max,min}.py)
 ```

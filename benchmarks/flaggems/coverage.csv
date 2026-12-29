@@ -1427,22 +1427,22 @@ ops/cudnn_rnn_flatten_weight.py:103:_flatten_weight_kernel,generic,entry,forward
 ops/cudnn_rnn_flatten_weight.py:136:_linear_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/cummax.py:34:tl_cummax,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cummax.py:41:part_max_with_index,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/cummax.py:66:part_max_kernel,generic,entry,forward,selection,candidate,explicit,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel,,Rightmost positions determine the VJP. Tile extrema admit an indexed reduction comparator. The full scan can also require a carry.
-ops/cummax.py:112:part_max_abc_kernel,generic,entry,forward,selection,candidate,explicit,ops/max.py:448:max_backward_lastdim_kernel|ops/max.py:476:max_backward_tile_kernel,,Rightmost positions determine the VJP. Tile extrema admit an indexed reduction comparator. The full scan can also require a carry.
-ops/cummax.py:160:add_base_max_kernel,generic,entry,forward,stage,separate,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,,Rightmost positions determine the VJP. Tile extrema admit an indexed reduction comparator. The full scan can also require a carry.
-ops/cummax.py:214:scan_part_max_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel,cummax,
-ops/cummax.py:328:scan_part_max_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummax_abc,
-ops/cummax.py:383:add_base_max_abc_kernel,generic,entry,forward,stage,separate,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,,Rightmost positions determine the VJP. Tile extrema admit an indexed reduction comparator. The full scan can also require a carry.
-ops/cummax.py:581:cummaxmin_backward_kernel,generic,entry,backward,derivative,comparator,none,,cummax|cummin,
-ops/cummax.py:621:cummaxmin_backward_inner_kernel,generic,entry,backward,derivative,comparator,none,,cummax_abc|cummin_abc,
+ops/cummax.py:66:part_max_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel|ops/max.py:448:max_backward_lastdim_kernel,cummax_part|cummax_staged,
+ops/cummax.py:112:part_max_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel|ops/max.py:476:max_backward_tile_kernel,cummax_part_abc|cummax_staged_abc,
+ops/cummax.py:160:add_base_max_kernel,generic,entry,forward,stage,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel,cummax_staged,
+ops/cummax.py:214:scan_part_max_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel,cummax|cummax_staged,
+ops/cummax.py:328:scan_part_max_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummax_abc|cummax_staged_abc,
+ops/cummax.py:383:add_base_max_abc_kernel,generic,entry,forward,stage,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummax_staged_abc,
+ops/cummax.py:581:cummaxmin_backward_kernel,generic,entry,backward,derivative,comparator,none,,cummax|cummax_staged|cummin|cummin_staged,
+ops/cummax.py:621:cummaxmin_backward_inner_kernel,generic,entry,backward,derivative,comparator,none,,cummax_abc|cummax_staged_abc|cummin_abc|cummin_staged_abc,
 ops/cummin.py:34:tl_cummin,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cummin.py:41:part_min_with_index,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/cummin.py:66:part_min_kernel,generic,entry,forward,selection,candidate,explicit,ops/min.py:439:min_backward_dim_kernel,,Cumulative minimum shares the cummaxmin backward from cummax. Its tile extrema admit an indexed minimum comparator.
-ops/cummin.py:112:part_min_abc_kernel,generic,entry,forward,selection,candidate,explicit,ops/min.py:439:min_backward_dim_kernel,,Cumulative minimum shares the cummaxmin backward from cummax. Its tile extrema admit an indexed minimum comparator.
-ops/cummin.py:160:add_base_min_kernel,generic,entry,forward,stage,separate,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,,Cumulative minimum shares the cummaxmin backward from cummax. Its tile extrema admit an indexed minimum comparator.
-ops/cummin.py:214:scan_part_min_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel,cummin,
-ops/cummin.py:328:scan_part_min_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummin_abc,
-ops/cummin.py:383:add_base_min_abc_kernel,generic,entry,forward,stage,separate,family,ops/cummax.py:581:cummaxmin_backward_kernel|ops/cummax.py:621:cummaxmin_backward_inner_kernel,,Cumulative minimum shares the cummaxmin backward from cummax. Its tile extrema admit an indexed minimum comparator.
+ops/cummin.py:66:part_min_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel|ops/min.py:439:min_backward_dim_kernel,cummin_part|cummin_staged,
+ops/cummin.py:112:part_min_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel|ops/min.py:439:min_backward_dim_kernel,cummin_part_abc|cummin_staged_abc,
+ops/cummin.py:160:add_base_min_kernel,generic,entry,forward,stage,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel,cummin_staged,
+ops/cummin.py:214:scan_part_min_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:581:cummaxmin_backward_kernel,cummin|cummin_staged,
+ops/cummin.py:328:scan_part_min_abc_kernel,generic,entry,forward,selection,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummin_abc|cummin_staged_abc,
+ops/cummin.py:383:add_base_min_abc_kernel,generic,entry,forward,stage,validated,observed,ops/cummax.py:621:cummaxmin_backward_inner_kernel,cummin_staged_abc,
 ops/cumprod.py:64:reduce_mul,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/cumprod.py:70:scan_part_product_kernel,generic,entry,forward,single,validated,observed,ops/cumprod.py:467:_cumprod_backward_kernel,cumprod_flat,
 ops/cumprod.py:93:multiply_base_product_kernel,generic,entry,forward,stage,separate,family,ops/cumprod.py:467:_cumprod_backward_kernel|ops/cumprod.py:532:_cumprod_backward_kernel_2d_batch|ops/cumprod.py:598:_cumprod_backward_kernel_3d_batch,,The full scan may combine several block-local stages.
@@ -2462,8 +2462,8 @@ ops/max.py:155:_select_extreme,generic,helper,device,helper,separate,none,,,Devi
 ops/max.py:166:_dense_extreme,generic,entry,forward,stage,validated,observed,ops/max.py:476:max_backward_tile_kernel,max_dim_inner|max_dim_merge,
 ops/max.py:208:_merge_extremes,generic,entry,forward,stage,validated,observed,ops/max.py:476:max_backward_tile_kernel,max_dim_merge,
 ops/max.py:235:_dense_extreme_rows,generic,entry,forward,selection,validated,observed,ops/max.py:448:max_backward_lastdim_kernel,max_dim_rows,
-ops/max.py:448:max_backward_lastdim_kernel,generic,entry,backward,derivative,comparator,none,,max_dim_generic|max_dim_rows,
-ops/max.py:476:max_backward_tile_kernel,generic,entry,backward,derivative,comparator,none,,max_dim_inner|max_dim_merge,
+ops/max.py:448:max_backward_lastdim_kernel,generic,entry,backward,derivative,comparator,none,,cummax_part|max_dim_generic|max_dim_rows,
+ops/max.py:476:max_backward_tile_kernel,generic,entry,backward,derivative,comparator,none,,cummax_part_abc|max_dim_inner|max_dim_merge,
 ops/max.py:520:evenly_distribute_count_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/max.py:543:evenly_distribute_fill_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/max.py:572:_even_share,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -2538,7 +2538,7 @@ ops/min.py:197:_merge_extremes,generic,entry,forward,stage,validated,observed,op
 ops/min.py:224:_dense_extreme_rows,generic,entry,forward,selection,validated,observed,ops/min.py:439:min_backward_dim_kernel,min_dim_rows,
 ops/min.py:380:min_backward_global_count_kernel,generic,entry,backward,derivative,comparator,none,,min|min_staged,
 ops/min.py:408:min_backward_global_fill_kernel,generic,entry,backward,derivative,comparator,none,,min|min_staged,
-ops/min.py:439:min_backward_dim_kernel,generic,entry,backward,derivative,comparator,none,,min_dim_generic|min_dim_inner|min_dim_merge|min_dim_rows,
+ops/min.py:439:min_backward_dim_kernel,generic,entry,backward,derivative,comparator,none,,cummin_part|cummin_part_abc|min_dim_generic|min_dim_inner|min_dim_merge|min_dim_rows,
 ops/minimum.py:46:minimum_kernel,generic,pointwise,forward,selection,validated,observed,ops/minimum.py:105:minimum_backward_fused_kernel|ops/minimum.py:57:minimum_backward_self_kernel|ops/minimum.py:70:minimum_backward_other_kernel,minimum|minimum_strided,
 ops/minimum.py:57:minimum_backward_self_kernel,generic,pointwise,backward,derivative,comparator,none,,minimum_strided,
 ops/minimum.py:70:minimum_backward_other_kernel,generic,pointwise,backward,derivative,comparator,none,,minimum_strided,
