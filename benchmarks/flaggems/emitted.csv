@@ -1,0 +1,3 @@
+path,line,generator,name,scope,role
+src/flag_gems/ops/index_add.py,57,generate_index_add_kernel,_index_add_jit_function,generic,forward
+src/flag_gems/ops/scatter.py,670,generate_scatter_kernel,_scatter_jit_function,generic,forward

@@ -58,3 +58,9 @@
 [submodule "nemo-vtc"]
 	path = nemo-vtc
 	url = ../Speech.git
+[submodule "flaggems-ref"]
+	path = flaggems-ref
+	url = ../FlagGems.git
+[submodule "flaggems-vtc"]
+	path = flaggems-vtc
+	url = ../FlagGems.git
