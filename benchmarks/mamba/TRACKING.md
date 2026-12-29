@@ -143,6 +143,16 @@ are counted once. These are mappings, not additional training targets.
 
 ## Validation and integration notes
 
+The signature audit compares non-private module functions and
+methods of non-private classes, including constructors, directly
+defined under `mamba_ssm`. It excludes JIT definitions. All 203
+original Python signatures are present, including the
+[BMM initialization hook](https://github.com/vimarsh6739/mamba/commit/92fed802c).
+Two private Python launchers changed. LayerNorm's `_layer_norm_bwd`
+now takes the actual residual and secondary input in place of
+presence flags and the original dtype hint. The state-passing VJP
+needs unshifted chunk inputs, as described below.
+
 - **SwiGLU** uses the original forward autotuner. Plain reverse borrows the
   seed. The optional recomputation path copies the seed into the supplied
   output layout. Strided packed destinations, repeated backward and zero

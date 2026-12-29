@@ -31,6 +31,39 @@ def audit():
     return counts
 
 
+def public_signatures(root):
+    """Compare ordinary Python call sites separately from private launchers and JIT functions."""
+    signatures = Counter()
+
+    def record(module, function, owner=""):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return
+        if function.name.startswith("_") and function.name != "__init__":
+            return
+        if any(ast.unparse(d).split("(")[0] == "triton.jit" for d in function.decorator_list):
+            return
+        signatures[module, owner + function.name, ast.unparse(function.args)] += 1
+
+    for path in (root / "mamba_ssm").rglob("*.py"):
+        module = str(path.relative_to(root))
+        for node in ast.parse(path.read_text()).body:
+            record(module, node)
+            if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+                for child in node.body:
+                    record(module, child, node.name + ".")
+    return signatures
+
+
+def audit_api():
+    root = Path(__file__).resolve().parents[2]
+    original = public_signatures(root / "mamba-ref")
+    current = public_signatures(root / "mamba-vtc")
+    if not original or original - current:
+        raise RuntimeError(f"Missing or changed Mamba Python signatures: {original - current}")
+    return original.total()
+
+
 if __name__ == "__main__":
     for category, count in audit().items():
         print(count, category)
+    print("Python signatures preserved", audit_api())

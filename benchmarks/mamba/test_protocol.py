@@ -17,12 +17,12 @@ if __package__:
     from . import benchmark
     from .benchmark import dispatch, launch_details, pair
     from .cases import OPERATORS
-    from .inventory import audit
+    from .inventory import audit, audit_api
 else:
     import benchmark
     from benchmark import dispatch, launch_details, pair
     from cases import OPERATORS
-    from inventory import audit
+    from inventory import audit, audit_api
 
 
 class ProtocolTest(unittest.TestCase):
@@ -36,6 +36,9 @@ class ProtocolTest(unittest.TestCase):
                 "Device helpers": 8,
             },
         )
+
+    def test_preserved_signatures(self):
+        self.assertEqual(audit_api(), 203)
 
     def test_training_kernels_are_runnable(self):
         ledger = Path(__file__).with_name("TRACKING.md").read_text()

@@ -23,10 +23,10 @@ from unittest.mock import patch
 
 if __package__:
     from .cases import CONFIGS, OPERATORS, make_case
-    from .inventory import audit
+    from .inventory import audit, audit_api
 else:
     from cases import CONFIGS, OPERATORS, make_case
-    from inventory import audit
+    from inventory import audit, audit_api
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXED_DTYPES = {"segsum": "fp32", "segsum-varlen": "fp32"}
@@ -444,6 +444,7 @@ def main():
         return
     if args.coverage:
         print(audit())
+        print("Python signatures preserved", audit_api())
         return
     selected, skipped = [], {}
     for op in CONFIGS if args.op == "all" else (args.op,):
