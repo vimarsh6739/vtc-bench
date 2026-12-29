@@ -58,3 +58,9 @@
 [submodule "nemo-vtc"]
 	path = nemo-vtc
 	url = ../Speech.git
+[submodule "equitriton-ref"]
+	path = equitriton-ref
+	url = ../EquiTriton.git
+[submodule "equitriton-vtc"]
+	path = equitriton-vtc
+	url = ../EquiTriton.git
