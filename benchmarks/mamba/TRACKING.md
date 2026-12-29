@@ -446,6 +446,32 @@ done
 python benchmarks/mamba/varlen_rounding.py
 ```
 
+### BF16 cache update in decoding
+
+We also ran the unmodified inference suite. The two trees passed 539
+of 540 selective-update tests. In the remaining test three of 65,536
+output coordinates failed the upstream tolerance. The updated cache
+itself passed. For example, at [1, 3377] the Triton result is
+0.044921875 and the PyTorch test expects −0.04736328125.
+
+[The independent reconstruction](update_rounding.py) evaluates the
+update and projection in FP64. Triton projects the accumulator before
+converting it to BF16 for the cache. PyTorch projects the stored BF16
+state and also rounds the SiLU gate. The FP64 calculation gives
+0.04494129 before rounding. Rounding the cache changes this to
+−0.04719697 and also rounding the gate gives −0.04725185. The two
+models with a final output cast reproduce all three affected
+coordinates exactly. The inference kernel is unchanged on the fork
+and has no training backward.
+
+```sh
+export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
+for arm in ref vtc; do
+  (cd "mamba-$arm" && python -m pytest -q --tb=short tests/ops/triton/test_selective_state_update.py)
+  python benchmarks/mamba/update_rounding.py "$arm"
+done
+```
+
 **Blackwell SISO regression.** With `return_final_states=False`,
 `mamba3_siso_combined` returns a tensor. The upstream test unpacks
 `out_kernel, *_`, losing the batch dimension. Its shape assertion fails
