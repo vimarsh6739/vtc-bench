@@ -218,6 +218,16 @@ def verify_dispatch(entry, row):
         if forward != primals + ["_merge_outd1_indices_kernel"]:
             raise RuntimeError(f"Wrong adaptive pooling index merge {forward}")
         forward = forward[:-1]
+    if row["op"] in ("ml_forward", "ml_forward_mean", "ml_forward_tiles"):
+        validation = [
+            "_clear_membership_kernel",
+            "_build_is_target_kernel",
+            "_reduce_invalid_flags_kernel",
+            "_membership_to_output_kernel",
+        ]
+        if forward[: len(validation)] != validation:
+            raise RuntimeError(f"Unexpected membership validation {forward}")
+        forward = forward[len(validation) :]
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

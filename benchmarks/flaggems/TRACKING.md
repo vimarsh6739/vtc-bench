@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 501 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 391 one-to-one backward comparisons
-are the primary group. 127 comparisons include more than one backward
+The current checkpoint contains 507 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 394 one-to-one backward comparisons
+are the primary group. 130 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 484 distinct differentiated
-definitions. These include 482 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 489 distinct differentiated
+definitions. These include 487 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 484 | Actual differentiated source exercised against FP64 |
-| comparator | 308 | Handwritten side of a validated comparison |
+| validated | 489 | Actual differentiated source exercised against FP64 |
+| comparator | 309 | Handwritten side of a validated comparison |
 | blocked | 19 | Reproduced a limitation on the actual primal |
-| candidate | 73 | Review queue of potential additional pairs |
-| separate | 22,381 | Other roles or blockers documented per definition |
+| candidate | 72 | Review queue of potential additional pairs |
+| separate | 22,376 | Other roles or blockers documented per definition |
 
-The provisional worklist of 576 includes 484 validated definitions and
+The provisional worklist of 580 includes 489 validated definitions and
 19 [reproduced blockers](blockers.csv). Of the
-73 leads, 31 look like direct pairs, 42 need launch accounting, 0
+72 leads, 30 look like direct pairs, 42 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2189,4 +2189,61 @@ python benchmarks/flaggems/dot_resources.py 32 --unbounded   # scratch offset di
 python run-benchmark.py flaggems --op mode mode_even mode_inner trilinear tensordot_left tensordot --check-only
 python run-benchmark.py flaggems --op rrelu_eval rrelu_sampled rrelu_fused --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{mode,trilinear,tensordot,rrelu_with_noise,rrelu_with_noise_backward}.py)
+```
+
+### Additional contraction checks
+
+The full tensordot suite exposed a frozen FP64 **forward** resource
+issue. Even the unmodified first FP64 contraction (shape 3 by 4 by 5
+and 4 by 5 by 6) dispatches a configuration requiring 262,144 shared
+bytes on this card. This is outside the validated dtypes. Retain the
+original forward autotuner. A five-case timing smoke including the
+FP32 left-only contraction, mode, trilinear, RReLU and two-level
+cummax passed with seven replays.
+
+```sh
+(cd flaggems-ref && PYTHONPATH=src python -m pytest -q 'tests/test_tensordot.py::test_tensordot[dtype3-shape_a0-shape_b0-dims_a0-dims_b0]')
+python run-benchmark.py flaggems --op mode trilinear tensordot_left rrelu_fused cummax_staged_abc --replays 7
+```
+
+## Multilabel margin with explicit membership
+
+This is the separate `multilabel_margin_loss_forward` family. The
+public output includes membership. Target multiplicities and the
+first sentinel must still be recovered. The fused row recomputes the
+prefix inline. For large class counts the runner accounts for one
+replay of the length pass. No additional tensor survives the forward.
+
+* `ml_forward` checks both public outputs and the one-to-one row VJP,
+  including repeated targets, a premature sentinel and zero margins.
+  The fused branch already requires at most 256 classes. Exposing the
+  bound and assigning one reverse program per row avoids an unbounded
+  tape diagnostic. `ml_forward_mean` adds the scalar reduction.
+* `ml_rows` and `ml_tiles` isolate both linear folds against the
+  original mean backward entries. For 1024 classes there are exactly
+  eight class tiles times 128 target tiles per row. This makes the
+  partial divisor the arithmetic mean denominator. Both standalone
+  cases use the FP32 workspace dtype.
+* `ml_forward_tiles` covers the large-class graph and
+  `ml_forward_classes` directly dispatches the alternate generic
+  class-only layout on CUDA with independently prepared membership
+  and lengths. This does not establish hardware coverage on Ascend.
+  The public backward uses VTC in either layout. The old profiler
+  assertion for a single handwritten mean was replaced by assertions
+  for exactly one reverse per primal stage and no handwritten kernel.
+* Keeping the data-dependent empty-tile skip around the class loop
+  produced `'memref.cast' op unsupported use of a Triton tape`. The
+  reduced example below fails even with a bound. The reverse drops
+  the redundant skip and uses the existing per-pair mask, preserving
+  the original forward. Handling nested control flow in the compiler
+  could retain the skip. Both FP32 profiles passed for all six cases.
+  All three public operator cases also passed FP16 and BF16. The full
+  upstream file including fork tests passed 128 tests.
+
+```sh
+python benchmarks/flaggems/margin_probe.py skip     # tape cast error
+python benchmarks/flaggems/margin_probe.py bounded  # same diagnostic
+python benchmarks/flaggems/margin_probe.py mask
+python run-benchmark.py flaggems --op ml_rows ml_tiles ml_forward ml_forward_mean ml_forward_tiles ml_forward_classes --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_multilabel_margin_loss_forward.py)
 ```

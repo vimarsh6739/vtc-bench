@@ -44,6 +44,9 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "ml_rows",
+    "ml_tiles",
+    "ml_forward_classes",
     "cummax_part",
     "cummax_part_abc",
     "cummin_part",

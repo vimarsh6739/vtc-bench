@@ -2490,8 +2490,8 @@ ops/maximum.py:89:maximum_backward_other_kernel,generic,pointwise,backward,deriv
 ops/maximum.py:104:_maximum_backward_flat_kernel,generic,entry,backward,derivative,comparator,none,,maximum,
 ops/mean.py:43:mean_kernel_1,generic,entry,forward,stage,validated,observed,ops/mean.py:94:_mean_backward_fill_kernel,mean,
 ops/mean.py:70:mean_kernel_2,generic,entry,forward,stage,validated,observed,ops/mean.py:94:_mean_backward_fill_kernel,mean,
-ops/mean.py:94:_mean_backward_fill_kernel,generic,entry,backward,derivative,comparator,none,,mean,
-ops/mean.py:125:_mean_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,mean_inner|mean_multi,
+ops/mean.py:94:_mean_backward_fill_kernel,generic,entry,backward,derivative,comparator,none,,mean|ml_rows,
+ops/mean.py:125:_mean_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,mean_inner|mean_multi|ml_tiles,
 ops/mean.py:160:_mean_backward_dim_kernel,generic,entry,backward,derivative,comparator,none,,mean_non_inner|mean_non_inner_vec,
 ops/mean.py:224:_mean_backward_bcast_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/mean.py:318:mean_dim_kernel_non_inner_vec,generic,entry,forward,single,validated,observed,ops/mean.py:160:_mean_backward_dim_kernel,mean_non_inner_vec,
@@ -2614,13 +2614,13 @@ ops/multilabel_margin_loss_forward.py:89:_build_is_target_kernel,generic,entry,f
 ops/multilabel_margin_loss_forward.py:159:_build_is_target_vector_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/multilabel_margin_loss_forward.py:217:_clear_membership_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/multilabel_margin_loss_forward.py:232:_membership_to_output_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/multilabel_margin_loss_forward.py:253:_fused_row_loss_kernel,generic,entry,forward,single,candidate,unique,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,,"Check launch, activities and independent math"
-ops/multilabel_margin_loss_forward.py:343:_tiled_loss_kernel,generic,entry,forward,stage,separate,unique,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/multilabel_margin_loss_forward.py:413:_class_tiled_loss_kernel,generic,entry,forward,stage,separate,unique,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/multilabel_margin_loss_forward.py:489:_reduce_tiled_rows_kernel,generic,entry,forward,stage,separate,unique,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/multilabel_margin_loss_forward.py:531:_reduce_rows_kernel,generic,entry,forward,stage,separate,unique,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/multilabel_margin_loss_forward.py:253:_fused_row_loss_kernel,generic,entry,forward,single,validated,observed,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,ml_forward|ml_forward_mean,
+ops/multilabel_margin_loss_forward.py:343:_tiled_loss_kernel,generic,entry,forward,stage,validated,observed,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,ml_forward_tiles,
+ops/multilabel_margin_loss_forward.py:413:_class_tiled_loss_kernel,generic,entry,forward,stage,validated,observed,ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,ml_forward_classes,
+ops/multilabel_margin_loss_forward.py:489:_reduce_tiled_rows_kernel,generic,entry,forward,stage,validated,observed,ops/mean.py:125:_mean_backward_row_kernel|ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,ml_forward_classes|ml_forward_tiles|ml_tiles,
+ops/multilabel_margin_loss_forward.py:531:_reduce_rows_kernel,generic,entry,forward,stage,validated,observed,ops/mean.py:94:_mean_backward_fill_kernel|ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,ml_forward_mean|ml_rows,
 ops/multilabel_margin_loss_forward.py:556:_reduce_invalid_flags_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,generic,entry,backward,derivative,comparator,none,,ml_forward|ml_forward_classes|ml_forward_mean|ml_forward_tiles,
 ops/multinomial.py:31:multinomial_with_replacement,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/mv.py:39:mv_kernel,generic,entry,forward,single,validated,observed,ops/mv.py:102:mv_backward_kernel,mv|outer,
 ops/mv.py:102:mv_backward_kernel,generic,entry,backward,derivative,comparator,none,,mv,

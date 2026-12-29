@@ -39,8 +39,23 @@ def test_entries_refer_to_frozen_sources():
         assert re.fullmatch("[0-9a-f]{40}", sha)
         assert set(entry["primal"].split("|")) <= sources
         assert set(entry["handwritten"].split("|")) <= sources
-        # Activity variants can share one commit for their common primal.
-        assert owners.setdefault(sha, entry["primal"]) == entry["primal"]
+        owners.setdefault(sha, set()).add(tuple(entry["primal"].split("|")))
+    # One change owns one kernel. Its isolated comparison can also
+    # share a commit with the chain that first connects that kernel.
+    isolated = {
+        chain[0]: sha
+        for sha, chains in owners.items()
+        for chain in chains
+        if len(chain) == 1
+    }
+    for sha, chains in owners.items():
+        if len(chains) > 1:
+            (only,) = (chain[0] for chain in chains if len(chain) == 1)
+            for chain in chains:
+                assert only in chain
+                for stage in chain:
+                    if stage != only:
+                        assert isolated[stage] != sha
 
 
 def launch(name):

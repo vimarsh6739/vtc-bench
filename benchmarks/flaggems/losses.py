@@ -15,6 +15,12 @@ CE = (
 )
 NLL = ("nll", "nll_spatial", "nll_nd", "nll2d", "nll2d_mean")
 OPS = (
+    "ml_forward",
+    "ml_rows",
+    "ml_forward_mean",
+    "ml_tiles",
+    "ml_forward_tiles",
+    "ml_forward_classes",
     *NLL,
     *CE,
     "multilabel_margin",
@@ -41,6 +47,8 @@ def make(op, config, rand, generated):
     shape = (67, 73) if config == "tail" else (512, 1024)
     x = rand(*shape)
     target = rand(*shape)
+    if op.startswith("ml_"):
+        return _membership_loss(op, config, rand, generated)
     if op.startswith("multilabel_margin"):
         mean = op.endswith("mean")
         split = op.endswith("split")
@@ -251,4 +259,119 @@ def make(op, config, rand, generated):
         lambda *xs: reference(*xs, reduction="mean" if reduced else "none", **opts),
         lambda xs, ys, dy: backward(dy[0], *xs, reduction, **opts),
         generated_launches=2 if reduced else 1,
+    )
+
+
+def _membership_loss(op, config, rand, generated):
+    from importlib import import_module
+    import torch
+    import triton
+
+    mod = import_module("flag_gems.ops.multilabel_margin_loss_forward")
+    tail = config == "tail"
+    if op in ("ml_rows", "ml_tiles"):
+        tiled = op == "ml_tiles"
+        x = rand(7 if tail else 64, 1024) if tiled else rand(517 if tail else 1024)
+        n = x.shape[-1]
+
+        def fold(t):
+            if tiled:
+                out = t.new_empty((t.shape[0],))
+                mod._reduce_tiled_rows_kernel[(t.shape[0],)](
+                    t, out, t.shape[0], n, n, 1.0, False, False, 256
+                )
+            else:
+                out = t.new_empty(())
+                mod._reduce_rows_kernel[(1,)](t, out, n, float(n), False, 256)
+            return out
+
+        def reverse(xs, ys, dy):
+            if generated:
+                if tiled:
+                    return (mod._tiles_vjp(dy[0], x.shape[0], n, n, x.dtype),)
+                return (mod._rows_vjp(dy[0], n, n, x.dtype),)
+            from flag_gems.ops.mean import mean_backward
+
+            return (mean_backward(dy[0], x.shape, x.dtype, [1] if tiled else None),)
+
+        return Case(
+            dict(partials=x), ("partials",), fold, lambda a: a.mean(-1), reverse
+        )
+    by_class = op == "ml_forward_classes"
+    tiled = by_class or op == "ml_forward_tiles"
+    mean = op == "ml_forward_mean"
+    n = (257 if tail else 1024) if tiled else (131 if tail else 256)
+    rows = 7 if tail else (16 if tiled else 64)
+    x = rand(rows, n).mul(4).round().div(4)
+    labels = torch.full((rows, n), -1, dtype=torch.long)
+    labels[:, :5] = torch.randint(n, (rows, 5))
+    labels[::4, 1:] = -1
+    labels[1::4, 1] = labels[1::4, 0]
+    labels[2::4, 0] = -1
+
+    def oracle(a, b):
+        return torch.ops.aten.multilabel_margin_loss_forward(a, b, int(mean))
+
+    casts = (
+        ("_copy_kernel_kernel_rank_2", "_copy_kernel_kernel_rank_" + str(int(not mean)))
+        if x.dtype != torch.float32
+        else ()
+    )
+    post = ("_copy_kernel_kernel_rank_2",) if casts else ()
+    build = ("_build_is_target_kernel",) if tiled else ()
+    args = dict(x=x, labels=labels)
+    if not by_class:
+        return autograd_case(
+            args,
+            ("x",),
+            lambda a, b: mod.multilabel_margin_loss_forward(a, b, int(mean)),
+            oracle,
+            generated_launches=1 + int(mean or tiled),
+            preprocess=casts + build,
+            postprocess=post,
+        )
+    # This generic definition normally dispatches on Ascend. Supply
+    # independently prepared public membership and prefix lengths so
+    # both arms can exercise the same definition directly on CUDA.
+    args["membership"] = oracle(x.double(), labels)[1].to(x.dtype)
+    args["lengths"] = labels.eq(-1).long().argmax(1)
+    classes = triton.cdiv(n, mod._LOSS_CLASS_BLOCK)
+
+    def classes_forward(a, b, mask, length):
+        mid = a.new_empty((rows, classes), dtype=torch.float32)
+        out = a.new_empty((rows,))
+        mod._class_tiled_loss_kernel[(rows * classes,)](
+            a,
+            b,
+            mask,
+            length,
+            mid,
+            n,
+            classes,
+            rows * classes,
+            False,
+            mod._LOSS_CLASS_BLOCK,
+            mod._BACKEND_LOSS_TARGET_BLOCK,
+        )
+        mod._reduce_tiled_rows_kernel[(rows,)](
+            mid, out, rows, classes, n, 1.0, False, False, 256
+        )
+        return out
+
+    def class_reverse(xs, ys, dy):
+        a, b, mask, _ = xs
+        if generated:
+            return (
+                mod._partial_loss_vjp(dy[0], a, b, mask, torch.float32, by_class=True),
+            )
+        return (mod.multilabel_margin_loss_forward_backward(dy[0], a, b, 0, mask),)
+
+    return Case(
+        args,
+        ("x",),
+        classes_forward,
+        lambda a, b, *_: oracle(a, b)[0],
+        class_reverse,
+        generated_launches=2,
+        preprocess=build,
     )
