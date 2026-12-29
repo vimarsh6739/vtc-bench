@@ -45,6 +45,7 @@ OPS = {
     "vocab_parallel_cross_entropy": "LigerVocabParallelCEFunction",
     "mhc_coeffs": "LigerMHCCoeffsFunction",
     "fused_moe": "LigerFusedMoEFunction",
+    "mlp": "LigerMLPFunction",
 }
 
 
@@ -53,13 +54,12 @@ OPS = {
 EXCLUDED = {
     "LigerFusedLinearScaledCrossEntropyFunction": "CuTe DSL, cuTile or PyTorch fallback",
     "LigerFusedLinearScaledCrossEntropyTPFunction": "native tensor-parallel CuTe or PyTorch fallback",
-    "LigerMLPFunction": "host TensorDescriptor inputs are unsupported by the VTC activity binder",
     "LigerTiledMLPFunction": "generic checkpointing of a supplied PyTorch module",
 }
 
 # A kernel ratio is only meaningful with a single target launch in both
 # implementations. A composite still gets a GPU step measurement.
-COMPOSITES = {"neighborhood_attention", "multi_token_attention", "mhc_coeffs", "fused_moe"}
+COMPOSITES = {"neighborhood_attention", "multi_token_attention", "mhc_coeffs", "fused_moe", "mlp"}
 
 # These wrappers branch on a device scalar or build a dynamic token list.
 # Measure actual launches in eager mode on both sides, without modifying the
@@ -640,6 +640,27 @@ def make_case(name, dtype, small):
             lambda *a: apply(*a, True, iterations, rms_eps, pre_eps, sink_eps, 2.0),
             mixing,
             launches=2,
+        )
+    if name == "mlp":
+        # TMA requires 16-byte aligned row strides. Exercise masked tails
+        # and non-unit multipliers in the small configuration.
+        batch, length, width, hidden = (2, 37, 96, 264) if small else (2, 256, 256, 512)
+        gate_scale, down_scale = (1.7, 0.85) if small else (1.0, 1.0)
+
+        def mlp(x, gate, up, down):
+            projected = F.silu(F.linear(x, gate) * gate_scale) * F.linear(x, up)
+            return F.linear(projected, down) * down_scale
+
+        return Case(
+            dict(
+                x=rand(batch, length, width),
+                gate=rand(hidden, width) / width**0.5,
+                up=rand(hidden, width) / width**0.5,
+                down=rand(width, hidden) / hidden**0.5,
+            ),
+            ("x", "gate", "up", "down"),
+            lambda *a: apply(*a, gate_scale, down_scale),
+            mlp,
         )
     if name == "fused_moe":
         tokens, experts, hidden, intermediate, k = (31, 4, 65, 49, 2) if small else (512, 8, 256, 128, 2)

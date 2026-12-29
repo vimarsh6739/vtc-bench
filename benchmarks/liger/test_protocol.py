@@ -13,11 +13,11 @@ import torch
 
 if __package__:
     from . import measurement
-    from .benchmark import report
+    from .benchmark import compact_mlp_tiles, report
     from .cases import COMPOSITES, EXCLUDED, HOST_SYNC, OPS, inventory
 else:
     import measurement
-    from benchmark import report
+    from benchmark import compact_mlp_tiles, report
     from cases import COMPOSITES, EXCLUDED, HOST_SYNC, OPS, inventory
 
 
@@ -76,7 +76,24 @@ class Protocol(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 observe(launches, single, generated, "op")
         composite = SimpleNamespace(phase="backward", launches=2)
-        self.assertIsNone(observe([fwd, vjp, vjp], composite, True, "op"))
+        self.assertIsNone(observe([fwd, vjp, vjp], composite, True, "mhc_coeffs"))
+        # Sequence GRPO reverses two launches even though token GRPO
+        # uses one. The case determines the measurement boundary.
+        self.assertIsNone(observe([fwd, vjp, vjp], composite, True, "grpo"))
+        self.assertIsNone(observe([fwd, bwd], composite, False, "grpo"))
+        with self.assertRaises(RuntimeError):
+            observe([fwd], composite, False, "grpo")
+
+        self.assertIsNone(observe([fwd, bwd, bwd], single, False, "mlp"))
+        self.assertIsNone(observe([fwd, vjp], single, True, "mlp"))
+        for launches, generated in (
+            ([fwd], False),
+            ([fwd, bwd], False),
+            ([fwd, bwd], True),
+            ([fwd, vjp, bwd], True),
+        ):
+            with self.assertRaises(RuntimeError):
+                observe(launches, single, generated, "mlp")
 
     def test_shared_kernel_names(self):
         row = dict(
@@ -109,6 +126,28 @@ class Protocol(unittest.TestCase):
         with patch.object(measurement, "profile", side_effect=[reset, step]):
             with self.assertRaisesRegex(RuntimeError, "sequence"):
                 measurement.timings(lambda: None, lambda: None, ["primal", "reverse"], 1)
+
+    def test_compact_mlp_preserves_hooks_and_scope(self):
+        hook = object()
+        original = [SimpleNamespace(kwargs={"BLOCK_M": 64}, num_warps=4, num_stages=3, pre_hook=hook)]
+        cache = {"existing": True}
+        a, b, c = [SimpleNamespace(configs=original, cache=cache) for _ in range(3)]
+        mlp = SimpleNamespace(_launch_projection=a, _swiglu_kernel_forward=b, _swiglu_kernel_backward_dI=c)
+        for generated, targets in ((True, (a,)), (False, (b, c))):
+            with contextlib.ExitStack() as stack:
+                compact_mlp_tiles(stack, mlp, generated)
+                for tuner in targets:
+                    self.assertEqual(tuner.cache, {})
+                    self.assertEqual([cfg.num_warps for cfg in tuner.configs], [4, 8])
+                    for cfg in tuner.configs:
+                        self.assertIs(cfg.pre_hook, hook)
+                        self.assertEqual(cfg.kwargs["BLOCK_M"], 32)
+                        self.assertEqual(cfg.num_stages, 1)
+                self.assertIs((b if generated else a).configs, original)
+            for tuner in (a, b, c):
+                self.assertIs(tuner.configs, original)
+                self.assertIs(tuner.cache, cache)
+            self.assertEqual(original[0].kwargs, {"BLOCK_M": 64})
 
     def test_matched_pairs_and_retiming(self):
         shared = dict(
@@ -145,6 +184,10 @@ class Protocol(unittest.TestCase):
                 wrong["signature"][k] = "mismatch"
                 with self.assertRaisesRegex(ValueError, k):
                     report("op", path, [], a, wrong)
+            compact = row("ref", "a", 4)
+            compact["signature"]["mlp_tiles"] = "compact"
+            with self.assertRaisesRegex(ValueError, "tile settings"):
+                report("op", path, [], compact, b)
             report("op", path, [old, row("ref", "a", 5)], a, b)
             saved = json.loads(path.read_text())
             self.assertEqual(saved["measurements"], [old, a, b])

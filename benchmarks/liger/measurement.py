@@ -253,9 +253,19 @@ def validate_dispatch(kernels, case, generated, op):
     if len(reverse) != (case.launches if generated else 0) or any(k["phase"] != case.phase for k in reverse):
         raise RuntimeError(f"Unexpected VTC dispatch for {op}: {kernels}")
     candidates = [k for k in kernels if k["phase"] == case.phase]
-    if case.launches == 1 and len(candidates) != 1:
+    # The number of generated VJPs need not match the number of
+    # handwritten kernels. A fused MLP VJP replaces two such kernels.
+    if op == "mlp":
+        if len(candidates) != (1 if generated else 2):
+            raise RuntimeError(f"Unexpected MLP backward launches: {candidates}")
+        return None
+    if case.launches != 1:
+        if not candidates:
+            raise RuntimeError(f"Missing {case.phase} Triton launches for {op}")
+        return None
+    if len(candidates) != 1:
         raise RuntimeError(f"Expected a single {case.phase} Triton kernel, got {candidates}")
-    return candidates[0]["name"] if case.launches == 1 else None
+    return candidates[0]["name"]
 
 
 def measure(row, restore, step, expected, dtype, history):

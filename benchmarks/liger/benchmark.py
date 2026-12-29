@@ -9,9 +9,11 @@ import sys
 import traceback
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
+from copy import copy
 from importlib.metadata import version
 from pathlib import Path
 from statistics import median
+from unittest.mock import patch
 
 if __package__:
     from .cases import COMPOSITES, EXCLUDED, HOST_SYNC, OPS, inventory, make_case
@@ -22,6 +24,26 @@ else:
 
 ROOT = Path(__file__).resolve().parents[2]
 DTYPES = {"bf16": "bfloat16", "fp32": "float32", "fp16": "float16"}
+
+
+def compact_mlp_tiles(stack, mlp, generated):
+    """Scope a small FP32 correctness launch to one MLP worker."""
+    tuners = (
+        [mlp._launch_projection]
+        if generated
+        else [mlp._swiglu_kernel_forward, mlp._swiglu_kernel_backward_dI]
+    )
+    for tuner in tuners:
+        # Keep the original descriptor hooks and tuning mechanism. The
+        # reference dGU launch reuses the selected forward configuration.
+        configs = []
+        for warps in (4, 8):
+            cfg = copy(tuner.configs[0])
+            cfg.kwargs = dict(BLOCK_M=32, BLOCK_N=32, BLOCK_K=32, GROUP_SIZE_M=1)
+            cfg.num_stages, cfg.num_warps = 1, warps
+            configs.append(cfg)
+        stack.enter_context(patch.object(tuner, "configs", configs))
+        stack.enter_context(patch.object(tuner, "cache", {}))
 
 
 def run(op, arm, args, history):
@@ -46,7 +68,7 @@ def run(op, arm, args, history):
     torch.manual_seed(args.seed)
     torch.set_num_threads(min(6, torch.get_num_threads()))
     dtype = getattr(torch, DTYPES[args.dtype])
-    with torch.cuda.stream(torch.cuda.Stream()):
+    with torch.cuda.stream(torch.cuda.Stream()), ExitStack() as stack:
         case = make_case(op, dtype, args.small)
         flags = dict(
             op=op,
@@ -56,6 +78,12 @@ def run(op, arm, args, history):
             small=args.small,
             replay="eager" if op in HOST_SYNC else "graph",
         )
+        if op == "mlp" and args.compact_mlp:
+            from liger_kernel.ops import mlp
+
+            compact_mlp_tiles(stack, mlp, arm == "vtc")
+            flags["mlp_tiles"] = "32x32x32, one stage, 4 or 8 warps"
+            print(f"{op:24} {arm:4} FP32 check with {flags['mlp_tiles']}", flush=True)
         row, restore, step, expected = evaluate(
             case, dtype, arm == "vtc", flags, inspect_code=not args.check_only
         )
@@ -90,6 +118,8 @@ def report(op, path, history, ref, vtc):
     ):
         if ref["signature"][k] != vtc["signature"][k]:
             raise ValueError(f"{op} mismatched {k}")
+    if ref["signature"].get("mlp_tiles") != vtc["signature"].get("mlp_tiles"):
+        raise ValueError("mismatched MLP tile settings")
     if "runs_us" not in ref and "runs_us" not in vtc:
         return {}
     if ref["runs_us"].keys() != vtc["runs_us"].keys():
@@ -181,6 +211,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--retime", action="store_true")
+    parser.add_argument(
+        "--compact-mlp",
+        action="store_true",
+        help="check FP32 MLP using 32x32x32 TMA tiles on both sides when the original tiles exceed shared memory",
+    )
     parser.add_argument("--dtype", choices=DTYPES, default="bf16")
     parser.add_argument("--small", action="store_true", help="small shapes including masked tails")
     parser.add_argument("--seed", type=int, default=42)
@@ -202,7 +237,10 @@ def main():
     names = args.op or ["relu_squared"]
     if args.single_kernel:
         names = [op for op in OPS if op not in COMPOSITES]
-    compare(list(OPS) if args.full or "all" in names else list(dict.fromkeys(names)), args)
+    names = list(OPS) if args.full or "all" in names else list(dict.fromkeys(names))
+    if args.compact_mlp and (not args.check_only or args.dtype != "fp32" or "mlp" not in names):
+        parser.error("--compact-mlp requires --check-only --dtype fp32 and an MLP case")
+    compare(names, args)
 
 
 if __name__ == "__main__":

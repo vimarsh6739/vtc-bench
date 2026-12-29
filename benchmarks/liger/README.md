@@ -29,9 +29,19 @@ masked tails. `--dtype` accepts `bf16`, `fp16` and `fp32`.
 
 ```sh
 python run-benchmark.py liger --full --check-only --report results/liger-checks.json
+python run-benchmark.py liger --full --small --dtype fp16 --check-only
+python run-benchmark.py liger --full --small --dtype fp32 --check-only --compact-mlp
 python run-benchmark.py liger --single-kernel --report results/liger-kernels.json
 python run-benchmark.py liger --op mhc_coeffs --op fused_moe
 ```
+
+For FP32 correctness the runner defaults to IEEE dot products. On the
+RTX 5090 the native MLP training candidates exceeded the 99 KiB shared
+memory limit in both checkouts. `--compact-mlp` offers a smaller
+32 × 32 × 32 tile with one stage and four or eight warps in both workers.
+It preserves the descriptor hooks and scopes the tuner changes to the MLP
+call. The report records the override. It is restricted to FP32 checks.
+All timings use the native launchers.
 
 To run the smoke suite with Liger's one-candidate MoE setting, set
 `LIGER_FUSED_MOE_AUTOTUNE=0` before invoking Python. Both workers inherit
@@ -43,7 +53,7 @@ tuners select their own configurations and records the observed launches.
 [The registry](cases.py) assigns every public `*Function` exported from
 `liger_kernel.ops` at the reference pin. `--coverage` checks the inventory
 by parsing the frozen file and fails on omissions or duplicate assignments.
-There are **36 paired functions out of 40**. Each row below represents one
+There are **37 paired functions out of 40**. Each row below represents one
 or more autograd calls, with one primary configuration per function. The
 coverage count refers to public functions, not every flag or model.
 
@@ -58,15 +68,18 @@ coverage count refers to public functions, not every flag or model.
 | Projected losses | `fused_linear_cross_entropy`, `fused_linear_kl_div`, `fused_linear_jsd`, `fused_linear_score_centering` | 512 tokens and one logits chunk, with vocabulary sizes 2,048, 8,192, 2,048 and 4,096 |
 | Policy | `grpo` | 4 × 128 tokens, vocabulary 16,384, token-level sampling |
 | Residual mixing | `attn_res`, `mhc_pre`, `mhc_post_res` | Four streams, 1,024 tokens, width 2,048 |
+| MLP | `mlp` | Batch 2, sequence length 256, input width 256 and hidden width 512. Requires CUDA TMA (Hopper or later). |
 | Composites | `mhc_coeffs`, `neighborhood_attention`, `multi_token_attention`, `fused_moe` | Four-stream mixing with eight Sinkhorn iterations, two attention problems of length 256, or 512 tokens sent to two of eight experts |
 
-The four composites have multiple differentiated kernels per call. They
-get full GPU step measurements only. The four exclusions are
-`LigerMLPFunction` (host tensor descriptors), `LigerTiledMLPFunction`
-(checkpointing an arbitrary PyTorch module) and the two scaled linear
+The five composites, including MLP, get full GPU step measurements only.
+The MLP has one generated projection VJP and two handwritten Triton
+backward kernels. Each of the other composites has multiple VJPs.
+The three exclusions are `LigerTiledMLPFunction` (checkpointing an
+arbitrary PyTorch module) and the two scaled linear
 cross-entropy functions (CuTe DSL, cuTile or PyTorch paths).
 [Integration notes](integration.md) cover saved state, caller changes,
-test coverage and standalone VTC limitations.
+test coverage and standalone VTC limitations. See [performance](performance.md)
+for the paired measurements and remaining gaps.
 
 ## What a ratio means
 
