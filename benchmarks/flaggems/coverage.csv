@@ -310,9 +310,9 @@ ops/__rshift__.py:28:_rshift_tensor_kernel,generic,pointwise,forward,unpaired,se
 ops/__rshift__.py:34:_rshift_scalar_kernel,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/__xor__.py:13:xor_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/__xor__.py:29:xor_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/_adaptive_avg_pool2d_backward.py:34:_adaptive_avg_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/_adaptive_avg_pool3d.py:33:adaptive_avg_pool3d_vec_kernel,generic,entry,forward,single,candidate,family,ops/adaptive_avg_pool3d_backward.py:74:_flat_body|ops/adaptive_avg_pool3d_backward.py:130:_exact_flat_kernel|ops/adaptive_avg_pool3d_backward.py:178:_exact_flat_auto_kernel|ops/adaptive_avg_pool3d_backward.py:224:_plane_kernel|ops/adaptive_avg_pool3d_backward.py:276:_rows_body|ops/adaptive_avg_pool3d_backward.py:333:_exact_rows_auto_kernel|ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,,"Check launch, activities and independent math"
-ops/_adaptive_avg_pool3d.py:151:adaptive_avg_pool3d_tile_kernel,generic,entry,forward,single,candidate,family,ops/adaptive_avg_pool3d_backward.py:74:_flat_body|ops/adaptive_avg_pool3d_backward.py:130:_exact_flat_kernel|ops/adaptive_avg_pool3d_backward.py:178:_exact_flat_auto_kernel|ops/adaptive_avg_pool3d_backward.py:224:_plane_kernel|ops/adaptive_avg_pool3d_backward.py:276:_rows_body|ops/adaptive_avg_pool3d_backward.py:333:_exact_rows_auto_kernel|ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,,"Check launch, activities and independent math"
+ops/_adaptive_avg_pool2d_backward.py:34:_adaptive_avg_pool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,adaptive_avg_pool2d,
+ops/_adaptive_avg_pool3d.py:33:adaptive_avg_pool3d_vec_kernel,generic,entry,forward,single,validated,observed,ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,adaptive_avg_pool3d_vec,
+ops/_adaptive_avg_pool3d.py:151:adaptive_avg_pool3d_tile_kernel,generic,entry,forward,single,validated,observed,ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,adaptive_avg_pool3d_tile,
 ops/_add_relu.py:29:add_relu_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_add_relu.py:39:add_relu_func_tensor_scalar,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/_add_relu.py:48:add_relu_func_scalar_tensor,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -851,14 +851,14 @@ ops/acosh.py:30:acosh_func,generic,pointwise,forward,single,validated,observed,o
 ops/acosh.py:35:_acosh_forward,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/acosh.py:55:_acosh_backward_kernel,generic,entry,backward,derivative,comparator,none,,acosh,
 ops/acosh.py:142:_acosh_inplace_autograd_func,generic,pointwise,forward,inplace,separate,unique,ops/acosh.py:55:_acosh_backward_kernel,,In-place or aliasing semantics need review
-ops/adaptive_avg_pool2d.py:29:_adaptive_pool_windows,generic,entry,forward,single,candidate,unique,ops/_adaptive_avg_pool2d_backward.py:34:_adaptive_avg_pool2d_backward_kernel,,"Check launch, activities and independent math"
+ops/adaptive_avg_pool2d.py:29:_adaptive_pool_windows,generic,entry,forward,single,validated,observed,ops/_adaptive_avg_pool2d_backward.py:34:_adaptive_avg_pool2d_backward_kernel,adaptive_avg_pool2d,
 ops/adaptive_avg_pool3d_backward.py:74:_flat_body,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:130:_exact_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:178:_exact_flat_auto_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:224:_plane_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:276:_rows_body,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_avg_pool3d_backward.py:333:_exact_rows_auto_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/adaptive_avg_pool3d_backward.py:380:_gather_kernel,generic,entry,backward,derivative,comparator,none,,adaptive_avg_pool3d_tile|adaptive_avg_pool3d_vec,
 ops/adaptive_max_pool2d.py:35:adaptive_max_pool2d_forward_kernel,generic,entry,forward,selection,candidate,unique,ops/adaptive_max_pool2d_backward.py:35:adaptive_max_pool2d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
 ops/adaptive_max_pool2d_backward.py:35:adaptive_max_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/adaptive_max_pool3d.py:41:_kernel_direct,generic,entry,forward,selection,candidate,unique,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,,"Check ties, saved indices and exact subgradient semantics"
@@ -867,10 +867,10 @@ ops/adaptive_max_pool3d.py:305:_d_reduce_kernel,generic,entry,forward,stage,sepa
 ops/adaptive_max_pool3d.py:352:_merge_outd1_indices_kernel,generic,entry,forward,stage,separate,unique,ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/adaptive_max_pool3d.py:389:_fill_identity_indices_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/add.py:35:add_func,generic,pointwise,forward,single,candidate,unique,ops/add.py:67:_add_backward_kernel,,Check scalar paths separately from the tensor autograd node.
+ops/add.py:35:add_func,generic,pointwise,forward,single,validated,observed,ops/add.py:67:_add_backward_kernel,add,
 ops/add.py:43:add_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
 ops/add.py:51:add_func_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
-ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,comparator,none,,add,
 ops/addbmm.py:31:_addbmm_kernel,generic,entry,forward,single,validated,observed,ops/addbmm.py:144:addbmm_backward_kernel,addbmm,
 ops/addbmm.py:144:addbmm_backward_kernel,generic,entry,backward,derivative,comparator,none,,addbmm,
 ops/addcdiv.py:31:_div_rn_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1035,10 +1035,10 @@ ops/attention.py:370:_attn_bwd_preprocess,generic,entry,backward,derivative,sepa
 ops/attention.py:414:_attn_bwd_dkdv,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/attention.py:514:_attn_bwd_dq,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/attention.py:624:_attn_bwd,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/avg_pool2d.py:62:avg_pool2d_forward_kernel,generic,entry,forward,single,candidate,unique,ops/avg_pool2d.py:157:avg_pool2d_backward_kernel,,"Check launch, activities and independent math"
-ops/avg_pool2d.py:157:avg_pool2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/avg_pool3d.py:63:avg_pool3d_forward_kernel,generic,entry,forward,single,candidate,unique,ops/avg_pool3d.py:199:avg_pool3d_backward_kernel,,"Check launch, activities and independent math"
-ops/avg_pool3d.py:199:avg_pool3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/avg_pool2d.py:62:avg_pool2d_forward_kernel,generic,entry,forward,single,validated,observed,ops/avg_pool2d.py:157:avg_pool2d_backward_kernel,avg_pool2d,
+ops/avg_pool2d.py:157:avg_pool2d_backward_kernel,generic,entry,backward,derivative,comparator,none,,avg_pool2d,
+ops/avg_pool3d.py:63:avg_pool3d_forward_kernel,generic,entry,forward,single,validated,observed,ops/avg_pool3d.py:199:avg_pool3d_backward_kernel,avg_pool3d,
+ops/avg_pool3d.py:199:avg_pool3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,avg_pool3d,
 ops/baddbmm.py:34:_gradient_product,generic,entry,backward,derivative,separate,none,,,Bias reductions and matrix gradients depend on activity and layout.
 ops/baddbmm.py:84:_matrix_gradients_kernel,generic,entry,backward,derivative,separate,none,,,Bias reductions and matrix gradients depend on activity and layout.
 ops/baddbmm.py:195:_scalar_bias_partials,generic,entry,backward,derivative,separate,none,,,Bias reductions and matrix gradients depend on activity and layout.
@@ -1526,19 +1526,19 @@ ops/dist.py:366:dist_max_kernel_1,generic,entry,forward,unpaired,separate,none,,
 ops/dist.py:379:dist_max_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/dist.py:393:dist_min_kernel_1,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/dist.py:406:dist_min_kernel_2,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/div.py:52:div_complex_kernel,generic,pointwise,forward,complex,separate,unique,ops/div_backward.py:73:_div_backward_kernel,,Keep integer floor and truncation separate from true division.
-ops/div.py:77:true_div_func,generic,pointwise,forward,single,candidate,unique,ops/div_backward.py:73:_div_backward_kernel,,Keep integer floor and truncation separate from true division.
-ops/div.py:83:true_div_func_tensor_scalar,generic,pointwise,forward,single,candidate,unique,ops/div_backward.py:73:_div_backward_kernel,,Keep integer floor and truncation separate from true division.
-ops/div.py:89:true_div_func_scalar_tensor,generic,pointwise,forward,single,candidate,unique,ops/div_backward.py:73:_div_backward_kernel,,Keep integer floor and truncation separate from true division.
+ops/div.py:52:div_complex_kernel,generic,pointwise,forward,complex,separate,unique,ops/div_backward.py:73:_div_backward_kernel,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:77:true_div_func,generic,pointwise,forward,complex,separate,unique,ops/div_backward.py:73:_div_backward_kernel,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:83:true_div_func_tensor_scalar,generic,pointwise,forward,complex,separate,unique,ops/div_backward.py:73:_div_backward_kernel,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:89:true_div_func_scalar_tensor,generic,pointwise,forward,complex,separate,unique,ops/div_backward.py:73:_div_backward_kernel,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
 ops/div.py:129:_int_floordiv,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/div.py:171:_ascend_floor_divide_f16_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/div.py:216:_ascend_floor_divide_f16_tensors,generic,pointwise,forward,specialized,separate,none,,,Keep integer floor and truncation separate from true division.
+ops/div.py:216:_ascend_floor_divide_f16_tensors,generic,pointwise,forward,specialized,separate,none,,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
 ops/div.py:221:_float_floordiv,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/div.py:253:real_divide_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/div.py:289:real_div_tensor,generic,pointwise,forward,discrete,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,Keep integer floor and truncation separate from true division.
-ops/div.py:306:real_div_tensor_scalar,generic,pointwise,forward,discrete,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,Keep integer floor and truncation separate from true division.
-ops/div.py:323:real_div_scalar_tensor,generic,pointwise,forward,discrete,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,Keep integer floor and truncation separate from true division.
-ops/div_backward.py:73:_div_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/div.py:289:real_div_tensor,generic,pointwise,forward,single,validated,observed,ops/div_backward.py:73:_div_backward_kernel,div,
+ops/div.py:306:real_div_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:323:real_div_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div_backward.py:73:_div_backward_kernel,generic,entry,backward,derivative,comparator,none,,div,
 ops/dot.py:31:dot_kernel,generic,entry,forward,single,validated,observed,ops/dot_backward.py:61:_dot_backward_kernel,dot,
 ops/dot.py:47:dot_kernel_1,generic,entry,forward,stage,validated,observed,ops/dot_backward.py:61:_dot_backward_kernel,dot_staged,
 ops/dot.py:63:dot_kernel_2,generic,entry,forward,stage,validated,observed,ops/dot_backward.py:61:_dot_backward_kernel,dot_staged,
@@ -2370,15 +2370,15 @@ ops/log_softmax.py:137:log_softmax_backward_kernel,generic,entry,backward,deriva
 ops/log_softmax.py:333:_rowwise,generic,entry,backward,derivative,comparator,none,,log_softmax_inner|log_softmax_non_inner,
 ops/log_softmax.py:371:_chunked,generic,entry,backward,derivative,separate,none,,,Backward-only short row and chunked programs use the saved log probability.
 ops/logaddexp.py:35:_logaddexp_grads,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/logaddexp.py:48:_logaddexp_backward_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logaddexp.py:87:_logaddexp_backward_tail_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logaddexp.py:125:logaddexp_func,generic,pointwise,forward,single,candidate,family,ops/logaddexp.py:48:_logaddexp_backward_flat_kernel|ops/logaddexp.py:87:_logaddexp_backward_tail_kernel|ops/logaddexp.py:143:logaddexp_backward_func,,"Check launch, activities and independent math"
-ops/logaddexp.py:143:logaddexp_backward_func,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logaddexp2.py:29:logaddexp2_func,generic,pointwise,forward,single,candidate,family,ops/logaddexp2.py:115:logaddexp2_backward_func|ops/logaddexp2.py:129:logaddexp2_backward_self_func|ops/logaddexp2.py:138:logaddexp2_backward_other_func|ops/logaddexp2.py:151:_logaddexp2_backward_kernel,,"Check launch, activities and independent math"
-ops/logaddexp2.py:115:logaddexp2_backward_func,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/logaddexp.py:48:_logaddexp_backward_flat_kernel,generic,entry,backward,derivative,comparator,none,,logaddexp,
+ops/logaddexp.py:87:_logaddexp_backward_tail_kernel,generic,entry,backward,derivative,comparator,none,,logaddexp,
+ops/logaddexp.py:125:logaddexp_func,generic,pointwise,forward,single,validated,observed,ops/logaddexp.py:143:logaddexp_backward_func|ops/logaddexp.py:48:_logaddexp_backward_flat_kernel|ops/logaddexp.py:87:_logaddexp_backward_tail_kernel,logaddexp,
+ops/logaddexp.py:143:logaddexp_backward_func,generic,pointwise,backward,derivative,comparator,none,,logaddexp,
+ops/logaddexp2.py:29:logaddexp2_func,generic,pointwise,forward,single,validated,observed,ops/logaddexp2.py:115:logaddexp2_backward_func|ops/logaddexp2.py:151:_logaddexp2_backward_kernel,logaddexp2,
+ops/logaddexp2.py:115:logaddexp2_backward_func,generic,pointwise,backward,derivative,comparator,none,,logaddexp2,
 ops/logaddexp2.py:129:logaddexp2_backward_self_func,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/logaddexp2.py:138:logaddexp2_backward_other_func,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/logaddexp2.py:151:_logaddexp2_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/logaddexp2.py:151:_logaddexp2_backward_kernel,generic,entry,backward,derivative,comparator,none,,logaddexp2,
 ops/logcumsumexp.py:55:_logaddexp_scan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/logcumsumexp.py:67:logcumsumexp_kernel,generic,entry,forward,single,candidate,unique,ops/logcumsumexp.py:201:logcumsumexp_backward_kernel,,"Check launch, activities and independent math"
 ops/logcumsumexp.py:180:logcumsumexp_backward_combine,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -2628,9 +2628,9 @@ ops/mvlgamma.py:29:_fallback_lgamma,generic,helper,device,helper,separate,none,,
 ops/mvlgamma.py:48:mvlgamma_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/mvlgamma_.py:29:_fallback_lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mvlgamma_.py:48:mvlgamma_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/nan_to_num.py:33:nan_to_num_func,generic,pointwise,forward,single,candidate,family,ops/nan_to_num.py:74:nan_to_num_backward_kernel|ops/nan_to_num.py:89:_nan_to_num_dense_backward,,"Check launch, activities and independent math"
-ops/nan_to_num.py:74:nan_to_num_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/nan_to_num.py:89:_nan_to_num_dense_backward,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/nan_to_num.py:33:nan_to_num_func,generic,pointwise,forward,single,validated,observed,ops/nan_to_num.py:74:nan_to_num_backward_kernel|ops/nan_to_num.py:89:_nan_to_num_dense_backward,nan_to_num,
+ops/nan_to_num.py:74:nan_to_num_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,nan_to_num,
+ops/nan_to_num.py:89:_nan_to_num_dense_backward,generic,entry,backward,derivative,comparator,none,,nan_to_num,
 ops/nanmean.py:19:nanmean_kernel_1,generic,entry,forward,stage,separate,unique,ops/nanmean.py:406:_mean_backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/nanmean.py:58:nanmean_kernel_2,generic,entry,forward,stage,separate,unique,ops/nanmean.py:406:_mean_backward,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/nanmean.py:87:nanmean_global_single_kernel,generic,entry,forward,single,candidate,unique,ops/nanmean.py:406:_mean_backward,,"Check launch, activities and independent math"
@@ -3052,9 +3052,9 @@ ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,generic,ent
 ops/rrelu_with_noise_functional.py:36:rrelu_with_noise_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rsqrt.py:30:rsqrt_func,generic,pointwise,forward,independent,validated,observed,ops/rsqrt.py:36:rsqrt_backward_func,rsqrt,
 ops/rsqrt.py:36:rsqrt_backward_func,generic,pointwise,backward,derivative,comparator,none,,rsqrt,
-ops/rsub.py:30:rsub_func,generic,pointwise,forward,single,candidate,unique,ops/rsub.py:62:rsub_backward_kernel,,"Check launch, activities and independent math"
-ops/rsub.py:38:rsub_func_tensor_scalar,generic,pointwise,forward,single,candidate,unique,ops/rsub.py:62:rsub_backward_kernel,,"Check launch, activities and independent math"
-ops/rsub.py:62:rsub_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/rsub.py:30:rsub_func,generic,pointwise,forward,single,validated,observed,ops/rsub.py:62:rsub_backward_kernel,rsub,
+ops/rsub.py:38:rsub_func_tensor_scalar,generic,pointwise,forward,single,validated,observed,ops/rsub.py:62:rsub_backward_kernel,rsub_scalar,
+ops/rsub.py:62:rsub_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,rsub|rsub_scalar,
 ops/scalar_tensor.py:27:scalar_tensor_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/scaled_grouped_mm.py:34:_decode_e4m3,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/scaled_grouped_mm.py:53:_decode_e4m3_tensor,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3616,17 +3616,17 @@ ops/triangular_solve.py:562:_inverse_solve_kernel,generic,entry,forward,stage,se
 ops/triangular_solve_backward.py:112:_solve_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/triangular_solve_backward.py:241:_grad_a_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/triangular_solve_backward.py:332:_reduce_batch_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/tril.py:37:_tril_tile_kernel,generic,entry,forward,single,candidate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,"Check launch, activities and independent math"
-ops/tril.py:77:_tril_rows_kernel,generic,entry,forward,single,candidate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,"Check launch, activities and independent math"
-ops/tril.py:114:_tril_flat_kernel,generic,entry,forward,single,candidate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,"Check launch, activities and independent math"
-ops/tril.py:137:_tril_exact_row_kernel,generic,entry,forward,single,candidate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,"Check launch, activities and independent math"
-ops/tril.py:156:_tril_exact_diag0_tile_kernel,generic,entry,forward,single,candidate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,"Check launch, activities and independent math"
+ops/tril.py:37:_tril_tile_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_tile,
+ops/tril.py:77:_tril_rows_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_rows,
+ops/tril.py:114:_tril_flat_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_flat,
+ops/tril.py:137:_tril_exact_row_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_exact_row,
+ops/tril.py:156:_tril_exact_diag0_tile_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_exact_diag0_tile,
 ops/tril.py:192:_tril_inplace_zero_tile_kernel,generic,entry,forward,inplace,separate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,In-place or aliasing semantics need review
 ops/tril.py:225:_tril_inplace_zero_strided_tile_kernel,generic,entry,forward,inplace,separate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,In-place or aliasing semantics need review
 ops/tril.py:285:_tril_inplace_zero_strided_flat_kernel,generic,entry,forward,inplace,separate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,In-place or aliasing semantics need review
-ops/tril.py:332:_tril_strided_out_tile_kernel,generic,entry,forward,single,candidate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,"Check launch, activities and independent math"
+ops/tril.py:332:_tril_strided_out_tile_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_strided_out_tile,
 ops/tril_backward.py:43:_tril_backward_tile,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/tril_backward.py:142:_tril_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/tril_backward.py:142:_tril_backward_kernel,generic,entry,backward,derivative,comparator,none,,tril_exact_diag0_tile|tril_exact_row|tril_flat|tril_rows|tril_strided_out_tile|tril_tile,
 ops/trilinear.py:50:trilinear_kernel,generic,entry,forward,multiple,candidate,family,ops/trilinear.py:79:_trilinear_grad_one|ops/trilinear.py:160:_trilinear_backward_kernel,,Account for the complete launch chain
 ops/trilinear.py:69:_linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/trilinear.py:79:_trilinear_grad_one,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3719,13 +3719,13 @@ ops/upsample_bicubic2d_backward.py:395:_upsample_bicubic2d_backward_axis_vector,
 ops/upsample_bicubic2d_backward.py:460:_bicubic_copy_bounded,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_bicubic2d_backward.py:505:_upsample_bicubic2d_backward_row_x,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_bicubic2d_backward.py:549:_upsample_bicubic2d_backward_row_y,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/upsample_bilinear2d.py:35:upsample_bilinear2d_kernel,generic,entry,forward,single,candidate,family,ops/upsample_bilinear2d_backward.py:97:_upsample_bilinear2d_backward_kernel|ops/upsample_bilinear2d_backward.py:215:_upsample_bilinear2d_backward_ascend_copy|ops/upsample_bilinear2d_backward.py:230:_upsample_bilinear2d_backward_scalar_kernel|ops/upsample_bilinear2d_backward.py:360:_upsample_bilinear2d_backward_exact2x_kernel|ops/upsample_bilinear2d_backward.py:447:_upsample_bilinear2d_backward_ascend_rows|ops/upsample_bilinear2d_backward.py:521:_upsample_bilinear2d_backward_ascend_axis|ops/upsample_bilinear2d_backward.py:622:_upsample_bilinear2d_backward_unrolled_kernel|ops/upsample_bilinear2d_backward.py:709:_upsample_bilinear2d_backward_disjoint_kernel|ops/upsample_bilinear2d_backward.py:785:_upsample_bilinear2d_backward_table_kernel|ops/upsample_bilinear2d_backward.py:821:_bilinear_backward_table_axis|ops/upsample_bilinear2d_backward.py:857:_upsample_bilinear2d_backward_axis_kernel|ops/upsample_bilinear2d_backward.py:914:_upsample_bilinear2d_backward_axis_fp32|ops/upsample_bilinear2d_backward.py:1741:_upsample_bilinear2d_backward_ascend_fused|ops/upsample_bilinear2d_backward.py:1821:_upsample_bilinear2d_backward_ascend_down2,,"Check launch, activities and independent math"
+ops/upsample_bilinear2d.py:35:upsample_bilinear2d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_bilinear2d_backward.py:360:_upsample_bilinear2d_backward_exact2x_kernel,upsample_bilinear2d,
 ops/upsample_bilinear2d_backward.py:41:_bilinear_backward_isinf,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/upsample_bilinear2d_backward.py:51:_bilinear_backward_weight,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/upsample_bilinear2d_backward.py:97:_upsample_bilinear2d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_bilinear2d_backward.py:215:_upsample_bilinear2d_backward_ascend_copy,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_bilinear2d_backward.py:230:_upsample_bilinear2d_backward_scalar_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/upsample_bilinear2d_backward.py:360:_upsample_bilinear2d_backward_exact2x_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/upsample_bilinear2d_backward.py:360:_upsample_bilinear2d_backward_exact2x_kernel,generic,entry,backward,derivative,comparator,none,,upsample_bilinear2d,
 ops/upsample_bilinear2d_backward.py:447:_upsample_bilinear2d_backward_ascend_rows,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_bilinear2d_backward.py:521:_upsample_bilinear2d_backward_ascend_axis,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_bilinear2d_backward.py:622:_upsample_bilinear2d_backward_unrolled_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3743,8 +3743,8 @@ ops/upsample_lanczos2d_aa.py:63:_lanczos3,generic,helper,device,helper,separate,
 ops/upsample_lanczos2d_aa.py:81:_lanczos_weights_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/upsample_lanczos2d_aa.py:123:_lanczos_horizontal_kernel,generic,entry,forward,stage,separate,family,ops/_upsample_lanczos2d_aa_backward.py:51:_fused_precomputed_backward_kernel|ops/_upsample_lanczos2d_aa_backward.py:137:_precompute_weights_kernel|ops/_upsample_lanczos2d_aa_backward.py:170:_pass1_w_gather_nchw_kernel|ops/_upsample_lanczos2d_aa_backward.py:221:_pass2_h_gather_nchw_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/upsample_lanczos2d_aa.py:183:_lanczos_vertical_kernel,generic,entry,forward,stage,separate,family,ops/_upsample_lanczos2d_aa_backward.py:51:_fused_precomputed_backward_kernel|ops/_upsample_lanczos2d_aa_backward.py:137:_precompute_weights_kernel|ops/_upsample_lanczos2d_aa_backward.py:170:_pass1_w_gather_nchw_kernel|ops/_upsample_lanczos2d_aa_backward.py:221:_pass2_h_gather_nchw_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/upsample_linear1d.py:28:upsample_linear1d_kernel,generic,entry,forward,single,candidate,unique,ops/upsample_linear1d_backward.py:25:upsample_linear1d_backward_kernel,,"Check launch, activities and independent math"
-ops/upsample_linear1d_backward.py:25:upsample_linear1d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/upsample_linear1d.py:28:upsample_linear1d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_linear1d_backward.py:25:upsample_linear1d_backward_kernel,upsample_linear1d,
+ops/upsample_linear1d_backward.py:25:upsample_linear1d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_linear1d,
 ops/upsample_nearest1d.py:34:upsample_nearest1d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_nearest1d_backward.py:31:_upsample_nearest1d_backward_kernel,upsample_nearest1d,
 ops/upsample_nearest1d_backward.py:31:_upsample_nearest1d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_nearest1d,
 ops/upsample_nearest2d.py:34:upsample_nearest2d_kernel,generic,entry,forward,independent,validated,observed,ops/upsample_nearest2d_backward.py:210:_upsample_nearest2d_backward_kernel,upsample_nearest2d,
@@ -3756,8 +3756,8 @@ ops/upsample_nearest2d_backward.py:210:_upsample_nearest2d_backward_kernel,gener
 ops/upsample_nearest2d_backward.py:298:_upsample_nearest2d_backward_scalar_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/upsample_nearest3d.py:35:upsample_nearest3d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_nearest3d_backward.py:44:_upsample_nearest3d_backward_kernel,upsample_nearest3d,
 ops/upsample_nearest3d_backward.py:44:_upsample_nearest3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_nearest3d,
-ops/upsample_trilinear3d.py:32:upsample_trilinear3d_kernel,generic,entry,forward,single,candidate,unique,ops/upsample_trilinear3d_backward.py:27:upsample_trilinear3d_backward_kernel,,"Check launch, activities and independent math"
-ops/upsample_trilinear3d_backward.py:27:upsample_trilinear3d_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/upsample_trilinear3d.py:32:upsample_trilinear3d_kernel,generic,entry,forward,single,validated,observed,ops/upsample_trilinear3d_backward.py:27:upsample_trilinear3d_backward_kernel,upsample_trilinear3d,
+ops/upsample_trilinear3d_backward.py:27:upsample_trilinear3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,upsample_trilinear3d,
 ops/values_backward.py:50:_copy_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/values_copy.py:64:_copy_flat_kernel,generic,entry,forward,host,separate,host,@ops/values_copy.py:300:backward,,Check for an equivalent handwritten Triton comparator
 ops/values_copy.py:85:_copy_nd_kernel,generic,entry,forward,host,separate,host,@ops/values_copy.py:300:backward,,Check for an equivalent handwritten Triton comparator
@@ -3817,8 +3817,8 @@ ops/weightnorm.py:35:weight_norm_kernel_last,generic,entry,forward,single,valida
 ops/weightnorm.py:77:weight_norm_kernel_first,generic,entry,forward,single,validated,observed,ops/weightnorm.py:171:weight_norm_bwd_kernel_first,weight_first,
 ops/weightnorm.py:119:weight_norm_bwd_kernel_last,generic,entry,backward,derivative,comparator,none,,weight_last,
 ops/weightnorm.py:171:weight_norm_bwd_kernel_first,generic,entry,backward,derivative,comparator,none,,weight_first,
-ops/where.py:32:where_inner,generic,pointwise,forward,single,candidate,unique,ops/where_backward.py:62:_where_bwd_kernel,,"Check launch, activities and independent math"
-ops/where_backward.py:62:_where_bwd_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/where.py:32:where_inner,generic,pointwise,forward,single,validated,observed,ops/where_backward.py:62:_where_bwd_kernel,where|where_self,
+ops/where_backward.py:62:_where_bwd_kernel,generic,entry,backward,derivative,comparator,none,,where|where_self,
 ops/xlogy.py:27:_xlogy_compute,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/xlogy.py:40:xlogy_func,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"
 ops/xlogy.py:46:xlogy_func_tensor_scalar,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"

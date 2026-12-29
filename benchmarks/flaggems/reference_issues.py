@@ -33,6 +33,55 @@ def exact_nearest(fg, dim):
         raise AssertionError(f"Unexpected agreement for (forward, backward): {hits}")
 
 
+def pool_ceil():
+    import torch
+    import torch.nn.functional as F
+    from flag_gems.ops.avg_pool2d import avg_pool2d, avg_pool2d_backward
+
+    x = torch.ones((1, 1, 4, 4), device="cuda")
+    ref = x.cpu().double().requires_grad_()
+    args = (3, 2, 0, True, True, None)
+    out = avg_pool2d(x, *args)
+    gold = F.avg_pool2d(ref, *args)
+    g = torch.ones_like(out)
+    dx = avg_pool2d_backward(g, x, *args)
+    (expected,) = torch.autograd.grad(gold, ref, g.double().cpu())
+    print("avg_pool2d ceil_mode, count_include_pad, no explicit padding")
+    print("FlagGems", out.flatten().tolist(), dx.flatten()[-1].item())
+    print("FP64", gold.flatten().tolist(), expected.flatten()[-1].item())
+    torch.testing.assert_close(
+        out.cpu().flatten(), torch.tensor([1.0, 2 / 3, 2 / 3, 4 / 9])
+    )
+    torch.testing.assert_close(gold, torch.ones_like(gold))
+    torch.testing.assert_close(dx.cpu().flatten()[-1], torch.tensor(1 / 9))
+    assert expected.flatten()[-1].item() == 0.25
+
+
+def sinc_cancellation(fg):
+    import torch
+
+    # Reproduce the benchmark's tail shape, random draw and upstream seed.
+    x = torch.randn((67, 73), generator=torch.Generator().manual_seed(42))
+    x[0, :3] = torch.tensor([0.0, 0.5, -0.5])
+    ref = x.double().requires_grad_()
+    dy = torch.randn(x.shape, generator=torch.Generator().manual_seed(43))
+    (want,) = torch.autograd.grad(torch.sinc(ref), ref, dy.double())
+    got = fg.sinc_backward(dy.cuda(), x.cuda()).cpu().double()
+    delta = (got - want).abs()
+    j = delta.argmax()
+    peak = delta.max() / want.abs().max()
+    print(
+        "sinc, max error at x",
+        x.flatten()[j].item(),
+        "FlagGems",
+        got.flatten()[j].item(),
+        "FP64",
+        want.flatten()[j].item(),
+        "normalized peak",
+        peak.item(),
+    )
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -42,3 +91,5 @@ if __name__ == "__main__":
 
     for dim in (1, 2):
         exact_nearest(flag_gems, dim)
+    pool_ceil()
+    sinc_cancellation(flag_gems)

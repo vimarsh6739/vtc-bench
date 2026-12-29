@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 119 FP32 tail comparisons. Both checkouts
-passed independent FP64 checks. The 107 one-to-one backward comparisons
-are the primary group. 10 comparisons include more than one backward
+The current checkpoint contains 142 FP32 tail comparisons. Both checkouts
+passed independent FP64 checks. The 129 one-to-one backward comparisons
+are the primary group. 11 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 124 distinct differentiated
+Counting shared primals once, the cases exercise 146 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Each of these full chains has one handwritten comparator.
@@ -74,15 +74,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 124 | Actual differentiated source exercised against FP64 |
-| comparator | 104 | Handwritten side of a validated comparison |
+| validated | 146 | Actual differentiated source exercised against FP64 |
+| comparator | 123 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 308 | Review queue of potential additional pairs |
-| separate | 22,716 | Other roles or blockers documented per definition |
+| candidate | 284 | Review queue of potential additional pairs |
+| separate | 22,699 | Other roles or blockers documented per definition |
 
-The provisional worklist of 443 includes 124 validated definitions and
+The provisional worklist of 441 includes 146 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-308 leads, 162 look like direct pairs, 105 need launch accounting, 37
+284 leads, 138 look like direct pairs, 105 need launch accounting, 37
 have index or tie semantics and 4 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -542,4 +542,83 @@ boundaries matter when exact ATen emulation is required.
 ```bash
 python -m pytest -q --quick tests/test_binary_cross_entropy_with_logits{,_backward}.py
 python -m pytest -q --quick tests/test_binary_cross_entropy_with_logits_backward.py -k test_logits_
+```
+
+### Triangular masks, pooling and interpolation
+
+Six distinct lower-triangular primals share one manual backward. The
+autograd node remembers the selected row, wide row or 2D launch plan.
+The strided out variant has an explicit VJP with the same physical
+output strides. No tensor tape is needed. The standalone schema that
+accepts only the incoming gradient remains separately available.
+The two upstream files gave 196 passes and 2 skips.
+
+The two ordinary and three adaptive average pooling kernels differentiate
+the window addresses used by the primals. Use the existing tuning choices,
+resetting the gradient between trials, and accumulate overlapping windows
+in opmath precision. The upstream group gave 189 passes and 14 skips.
+
+On the frozen revision, a 4 × 4 plane of ones pooled with a 3 × 3
+window, stride 2, zero padding, ceil mode and count_include_pad=True
+returns [1, 2/3, 2/3, 4/9]. With a unit seed its last input receives
+1/9. PyTorch FP64 gives four ones and 1/4. The extra right and bottom
+positions are outside the explicitly padded plane. Bound the divisor
+by its actual extent in the fork. The timing case uses ordinary windows
+on which both sides agree. Reproduce with
+`python benchmarks/flaggems/reference_issues.py`.
+
+For 1D linear interpolation, share the scale and bias computation.
+In the 3D variant, express the input-channel traversal as a counted loop.
+For bilinear 2D, the forward uses modulo to wrap the final tile, which
+duplicates output stores. This gives the correct value yet causes a
+scatter VJP to count some pixels twice. Mask these duplicate stores.
+Compare an independent first-order VJP with the exact 2× handwritten
+kernel. The general deterministic, out and FP64 interfaces have separate
+contracts. The interpolation tests gave 478 passes and 40 skips.
+
+```bash
+python -m pytest -q --quick tests/test_tril{,_backward}.py
+python -m pytest -q --quick tests/test_avg_pool{2,3}d.py tests/test_adaptive_avg_pool2d{,_backward}.py tests/test__adaptive_avg_pool3d.py
+python -m pytest -q --quick tests/test_upsample_{linear1d,trilinear3d,trilinear3d_backward,bilinear2d}.py
+```
+
+### Arithmetic, masks and exceptional values
+
+* Add and both reverse-subtraction maps are affine. The autograd
+  pullbacks use zero evaluation points and the original scalar scale.
+  Add uses real storage views for complex data and a real scale. The
+  explicit alias-returning add_backward entry is independent. Where
+  differentiates the two data arguments under the original mask. The
+  single active operand case costs one launch on both sides. With both
+  active the reference launches twice. The runner records each scope.
+* The real division route is real_div_tensor in mode zero. The
+  true_div_func family wraps complex arithmetic. DivFunction and
+  div_backward both use the VTC pullback of the real tensor kernel.
+  On NVIDIA, native FP64 division replaces an opaque __nv_ddiv_rn
+  in that mode. The FP32 correctly rounded intrinsic remains.
+  Across add, rsub, where_backward and div_backward, 234 tests passed,
+  five skipped and one upstream BF16 broadcast check failed. With
+  inputs from test_div_vtc_broadcast_fp64 and seeds 0–5, all 96
+  denominator gradients matched FP64 rounded to BF16. Rounding the
+  intermediate operations as ATen does gave 50 different values.
+* Logaddexp and logaddexp2 use a common ordering for the maximum
+  and signed shift. This preserves the half-weight for equal inputs
+  without assuming independent tie conventions for max and abs. Use
+  FP64 opmath for double inputs so 16777217 and 16777216 stay distinct.
+  The natural-log version now returns the infinite limit for equal
+  signed infinities. Both VJPs retain the undefined gradients there.
+  Empty broadcast reductions return zeros of the operand shape.
+* Nan-to-num has a separate VJP for finite cotangents, including when
+  x contains NaN or infinity. A selected constant masks its cotangent.
+  The upstream node additionally requires NaN times zero to propagate
+  a NaN cotangent even on replaced lanes. That policy is outside the
+  derivative of the selection. Retain its independent general API.
+* The latter three families had 111 passes, 72 skips and three BF16
+  logaddexp2 broadcast differences against same-dtype autograd. The
+  fixed-seed FP64 unbroadcast checks and both sets of activity and
+  tie tests passed. No upstream numerical tolerance was changed.
+
+```bash
+python -m pytest -q --quick tests/test_{add,rsub,where_backward,div_backward}.py
+python -m pytest -q --quick tests/test_{nan_to_num,nan_to_num_backward,logaddexp,logaddexp2}.py
 ```

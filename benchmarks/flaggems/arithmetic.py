@@ -1,0 +1,92 @@
+"""Pointwise arithmetic and reductions to broadcast shapes."""
+
+if __package__:
+    from .contracts import Case, autograd_case
+else:
+    from contracts import Case, autograd_case
+
+OPS = (
+    "add",
+    "rsub",
+    "rsub_scalar",
+    "where",
+    "where_self",
+    "div",
+    "nan_to_num",
+    "logaddexp",
+    "logaddexp2",
+)
+
+
+def make(op, config, rand, generated):
+    import flag_gems as fg
+    import torch
+
+    shape = (67, 73) if config == "tail" else (512, 1024)
+    x = rand(*shape)
+    y = rand(*shape)
+    args = {"x": x, "y": y}
+    active = ("x", "y")
+    if op == "nan_to_num":
+        x[0, 0:3] = torch.tensor(
+            [float("nan"), float("inf"), -float("inf")], dtype=x.dtype
+        )
+        if generated:
+            from flag_gems.ops.nan_to_num import nan_to_num_primal_vjp
+
+            return Case(
+                {"x": x.t()},
+                ("x",),
+                lambda a: fg.nan_to_num(a, -0.5, 2.0, -2.0),
+                lambda a: torch.nan_to_num(a, -0.5, 2.0, -2.0),
+                lambda xs, ys, dy: nan_to_num_primal_vjp(dy[0], xs[0], -0.5, 2.0, -2.0),
+            )
+        return autograd_case(
+            {"x": x.t()},
+            ("x",),
+            lambda a: fg.nan_to_num(a, -0.5, 2.0, -2.0),
+            lambda a: torch.nan_to_num(a, -0.5, 2.0, -2.0),
+        )
+    if op in ("logaddexp", "logaddexp2"):
+        y[::4, :] = x[::4, :]
+        return autograd_case(args, active, getattr(fg, op), getattr(torch, op))
+    if op == "div":
+        from flag_gems.ops.div_backward import DivFunction
+
+        args["y"] = y.sign().masked_fill(y == 0, 1) * (0.5 + y.abs())
+        return autograd_case(args, active, DivFunction.apply, torch.div)
+    if op in ("where", "where_self"):
+        data = {"mask": rand(*shape) > 0.25, **args}
+        if op == "where":
+            return autograd_case(
+                data, active, fg.where_self, torch.where, handwritten_launches=2
+            )
+        if generated:
+            from flag_gems.ops.where import where_primal_vjp
+
+            def backward(xs, ys, dy):
+                return where_primal_vjp(dy[0], xs[0], (1,))
+
+        else:
+            from flag_gems.ops.where_backward import _operand_grad, _operand_meta
+
+            def backward(xs, ys, dy):
+                return _operand_grad(dy[0], xs[0], _operand_meta(xs[1]), swap=False)
+
+        return Case(data, ("x",), fg.where_self, torch.where, backward)
+    if op == "rsub_scalar":
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda x: fg.rsub_scalar(x, 1.75, alpha=-0.75),
+            lambda x: torch.rsub(x, 1.75, alpha=-0.75),
+        )
+
+    fn = {"add": fg.add, "rsub": fg.rsub_tensor}[op]
+    oracle = getattr(torch, op)
+    return autograd_case(
+        args,
+        active,
+        lambda x, y: fn(x, y, alpha=-0.75),
+        lambda x, y: oracle(x, y, alpha=-0.75),
+    )

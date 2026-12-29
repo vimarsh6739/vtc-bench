@@ -314,14 +314,14 @@ ops/diagflat.py:170:_diagflat_tile_kernel,single,unique,ops/diagflat.py:224:_dia
 ops/diagflat.py:208:_diagflat_scatter_kernel,stage,unique,ops/diagflat.py:224:_diagflat_gather_kernel,
 ops/diagflat.py:87:_diagflat_zero_kernel,auxiliary,none,,
 ops/diagonal_scatter.py:12:scatter_diag_kernel,multiple,family,ops/diagonal_scatter_backward.py:76:_copy_zero_diagonal_kernel|ops/diagonal_scatter_backward.py:107:_gather_diagonal_kernel,
-ops/div.py:216:_ascend_floor_divide_f16_tensors,specialized,none,,Keep integer floor and truncation separate from true division.
-ops/div.py:289:real_div_tensor,discrete,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,Keep integer floor and truncation separate from true division.
-ops/div.py:306:real_div_tensor_scalar,discrete,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,Keep integer floor and truncation separate from true division.
-ops/div.py:323:real_div_scalar_tensor,discrete,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,Keep integer floor and truncation separate from true division.
-ops/div.py:52:div_complex_kernel,complex,unique,ops/div_backward.py:73:_div_backward_kernel,Keep integer floor and truncation separate from true division.
-ops/div.py:77:true_div_func,single,unique,ops/div_backward.py:73:_div_backward_kernel,Keep integer floor and truncation separate from true division.
-ops/div.py:83:true_div_func_tensor_scalar,single,unique,ops/div_backward.py:73:_div_backward_kernel,Keep integer floor and truncation separate from true division.
-ops/div.py:89:true_div_func_scalar_tensor,single,unique,ops/div_backward.py:73:_div_backward_kernel,Keep integer floor and truncation separate from true division.
+ops/div.py:216:_ascend_floor_divide_f16_tensors,specialized,none,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:289:real_div_tensor,single,unique,ops/div_backward.py:73:_div_backward_kernel,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:306:real_div_tensor_scalar,host,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:323:real_div_scalar_tensor,host,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:52:div_complex_kernel,complex,unique,ops/div_backward.py:73:_div_backward_kernel,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:77:true_div_func,complex,unique,ops/div_backward.py:73:_div_backward_kernel,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:83:true_div_func_tensor_scalar,complex,unique,ops/div_backward.py:73:_div_backward_kernel,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
+ops/div.py:89:true_div_func_scalar_tensor,complex,unique,ops/div_backward.py:73:_div_backward_kernel,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
 ops/dot.py:31:dot_kernel,single,unique,ops/dot_backward.py:61:_dot_backward_kernel,
 ops/dot.py:47:dot_kernel_1,stage,unique,ops/dot_backward.py:61:_dot_backward_kernel,
 ops/dot.py:63:dot_kernel_2,stage,unique,ops/dot_backward.py:61:_dot_backward_kernel,
