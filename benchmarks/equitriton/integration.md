@@ -1,8 +1,9 @@
 # EquiTriton integration tracker
 
 The [archived IntelLabs source](https://github.com/IntelLabs/EquiTriton/tree/c94411fe522b03c08f3490aaad8651e912bd86b0)
-is frozen at `c94411fe522b03c08f3490aaad8651e912bd86b0`. Work proceeds on
-[the fork's vtc branch](https://github.com/vimarsh6739/EquiTriton/tree/vtc).
+is frozen at `c94411fe522b03c08f3490aaad8651e912bd86b0`. The [fork](https://github.com/vimarsh6739/EquiTriton/tree/vtc)
+contains 16 separate kernel integrations through
+[`15ac3ba`](https://github.com/vimarsh6739/EquiTriton/commit/15ac3ba10249c7711d54d892171236352de92115).
 The two gitlinks in this benchmark select exact revisions.
 
 ## Definition inventory
@@ -31,13 +32,13 @@ separate output pointer for every nonconstant component through that order.
 | direct-6 | `direct/y_6.py` | `sixth_order_fwd` | `sixth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/db37e03) |
 | direct-7 | `direct/y_7.py` | `seventh_order_fwd` | `seventh_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/18682e5) |
 | direct-8 | `direct/y_8.py` | `eighth_order_fwd` | `eighth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/f07390c) |
-| direct-9 | `direct/y_9.py` | `ninth_order_fwd` | `ninth_order_bwd` | Pending |
-| direct-10 | `direct/y_10.py` | `tenth_order_fwd` | `tenth_order_bwd` | Pending |
-| fused-2 | `direct/special.py` | `joint_second_order_fwd` | `joint_second_order_bwd` | Pending |
-| cumulative-1 | `triton_kernels.py` | `_triton_first_order_fwd` | PyTorch in `bindings.py` | Pending |
-| cumulative-2 | `triton_kernels.py` | `_triton_second_order_fwd` | `_triton_second_order_bwd` | Pending |
-| cumulative-3 | `triton_kernels.py` | `_triton_third_order_fwd` | `_triton_third_order_bwd` | Pending |
-| cumulative-4 | `triton_kernels.py` | `_triton_fourth_order_fwd` | `_triton_fourth_order_bwd` | Pending |
+| direct-9 | `direct/y_9.py` | `ninth_order_fwd` | `ninth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/586c638) |
+| direct-10 | `direct/y_10.py` | `tenth_order_fwd` | `tenth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/1488e59) |
+| fused-2 | `direct/special.py` | `joint_second_order_fwd` | `joint_second_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/d0439dc) |
+| cumulative-1 | `triton_kernels.py` | `_triton_first_order_fwd` | PyTorch in `bindings.py` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/f1e7a27) |
+| cumulative-2 | `triton_kernels.py` | `_triton_second_order_fwd` | `_triton_second_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/8be0097) |
+| cumulative-3 | `triton_kernels.py` | `_triton_third_order_fwd` | `_triton_third_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/2fcc5af) |
+| cumulative-4 | `triton_kernels.py` | `_triton_fourth_order_fwd` | `_triton_fourth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/15ac3ba) |
 
 ## Comparison boundaries and initial findings
 
@@ -50,7 +51,7 @@ separate output pointer for every nonconstant component through that order.
   should enter aggregate handwritten Triton comparisons.
 - `TritonSphericalHarmonic.apply` on a list launches a direct kernel per
   order in each direction. Backward must preserve the incoming seed and
-  sum into the same coordinate buffer. Test this composition separately.
+  sum into the same coordinate buffer. The fork tests cover mixed, repeated and unsorted orders.
 - The direct grid helper returns the number of rows, ignoring block size.
   Keep the original grid on both sides. Examine its scheduling cost later.
 
@@ -82,9 +83,9 @@ assertions and low-precision marks. Run from either checkout with
   projection 8, including its sign at (0, −1, 0). The handwritten VJP
   agrees with the degree-eight polynomial. Treat this as a source error.
 
-## Numerical checks in progress
+## Correctness checks
 
-Direct orders 0–8 passed the independent FP32 and FP64 cases, including
+Direct orders 0–10 passed the independent FP32 and FP64 cases, including
 masked tails, a second backward with zero seed and guard columns for the
 bindings that accept preallocated storage. The corrected order-eight
 primal and PyTorch mirror use `VAR15 * VAR15`. A parity regression test
@@ -99,3 +100,26 @@ returned −0.0001788924479342313. Quantizing just the coefficients of the
 mirror to the FP32 literals materialized by Triton gave a relative L2
 gradient error of 3.2e-16, versus 5.2e-8 for the unrounded polynomial.
 The original kernel and upstream assertions are unchanged.
+
+All 16 cases passed the paired CUDA tests with FP32 and FP64 inputs
+at 131 rows, seed 42. Each VJP came from the respective Triton primal
+with `fast_math=True` and the default combined reverse pipeline.
+The direct and fused kernels bind one active coordinate pointer.
+Cumulative kernels handle all seven nonempty x/y/z activity subsets
+and use `Const` for passive coordinates. The upstream first-order
+PyTorch backward is a separate full-backward control.
+
+Only gradients already cleared by the caller are named in
+`zeroed_grad_args`. The first VJP in a list can make that promise,
+later orders must accumulate. The caller gives write-only projection
+pointers to `DuplicatedNoNeed.from_seed`. There are no saved outputs to
+reuse. The cumulative order-two wrapper now keeps the existing padding
+mask like the other three bindings. No additional forward activations
+or user-managed tape are needed.
+
+Combined test collection currently gives 297 passes (including 73 new
+CUDA tests), 7 failures, 396 XPU skips, 156 expected failures and 12
+unexpected passes. Remaining allclose misses affect direct-10 FP64
+forward, direct-8 through direct-10 FP32 backward, and cumulative-4
+FP32 backward. The inputs depend on test collection order because
+the upstream tests use a global generator. Separate diagnostics follow.
