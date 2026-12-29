@@ -255,8 +255,8 @@ of [five Enzyme-JAX changes](https://github.com/EnzymeAD/Enzyme-JAX/compare/7cc7
 Both the previous and the updated callers passed **58/58** paired
 comparisons at seed 42. VTC passed the three reference diagnostics.
 The independent large-offset probe again reached a maximum relative
-L2 error of 2.42e-7. The updated callers also pass all 58 cases on
-the repository's standard dev35 stack.
+L2 error of 2.42e-7. The updated callers also passed all 58 cases on
+the dev35 baseline.
 
 All 129 Triton compiler tests and 154 VTC raw-launch tests passed.
 The full VTC suite passed all 187 tests in both editable and wheel

@@ -35,9 +35,9 @@ The two [Speech changes](https://github.com/vimarsh6739/Speech/compare/57ec2135b
 share detached target values in KL and paired projection. Only
 the combined series includes these changes.
 
-The [benchmark requirements](../../requirements.txt) keep dev35 for
-joint evaluation of the other suites. To select dev38 explicitly, use
-the [isolated environments below](#reproduction).
+The [benchmark requirements](../../requirements.txt) now select dev38.
+To reproduce the dev35 baseline alongside it, use the
+[isolated environments below](#reproduction).
 
 ## Dev38 results
 

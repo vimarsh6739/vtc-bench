@@ -8,9 +8,10 @@ integration commit, including the two controls and frozen source errors.
 ## Setup
 
 Run from the root of vtc-bench in the [CUDA PyTorch and VTC environment](../../README.md#artifact-evaluation).
-Use Triton 3.9, VTC 0.1.0.dev35 and the matching Triton-enabled
-`enzyme-ad==0.0.10+vtc.315893296.716ea82b7` wheel. The workers import
-the pinned source trees directly. No training stack or dataset is needed.
+Use Triton 3.9, the [pinned VTC version](../../requirements.txt) and
+its matching Triton-enabled Enzyme wheel. The [original validation](integration.md)
+used dev35. The workers import the pinned source trees directly.
+No training stack or dataset is needed.
 
 ```sh
 git submodule update --init -- equitriton-ref equitriton-vtc
