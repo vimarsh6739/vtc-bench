@@ -4,6 +4,12 @@ Benchmarks for [VTC](https://github.com/EnzymeAD/vtc), which differentiates Trit
 
 [Workloads](benchmarks/README.md#workloads) · [Ablations](benchmarks/README.md#ablations) · [Compiler and regression checks](benchmarks/README.md#compiler-and-regression-checks) · [Reverse-mode tape requirements](benchmarks/README.md#reverse-mode-tape-requirements)
 
+## Performance dashboard
+
+[Collect and view speedups](benchmarks/dashboard/) for a fixed selection or
+the full set of paired comparisons. Select a case to see its commit history,
+or download the current figure as a PNG. Above 1×, VTC is faster.
+
 ## Flash Linear Attention
 
 Initialize both [FLA implementations](benchmarks/fla/) with

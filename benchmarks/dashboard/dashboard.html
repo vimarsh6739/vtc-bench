@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>VTC · Benchmarks</title>
+<style>
+:root { --ink:#162d39; --sub:#506572; --line:#dce4e6; --teal:#007764; --orange:#ba5124; --light:#edf6f4 }
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:#f5f7f7; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; font-variant-numeric:tabular-nums }
+main,header>div { max-width:1200px; margin:auto; padding:0 32px }
+header { background:white; border-bottom:1px solid var(--line) }
+header>div,nav,.row,.filters,label,.legend { display:flex; align-items:center; gap:14px; flex-wrap:wrap }
+header>div { gap:38px; min-height:64px }
+header strong { font-size:20px; letter-spacing:-.7px; display:flex; gap:10px; align-items:center }
+.mark { background:var(--teal); width:28px; height:28px; border-radius:7px; color:white; display:grid; place-items:center; font-size:18px; font-weight:800 }
+nav { gap:24px }
+nav button { background:transparent; border:0; border-radius:0; color:var(--sub); padding:21px 2px 18px; border-bottom:3px solid transparent }
+nav button[aria-pressed=true] { border-color:var(--teal); color:var(--teal) }
+main { padding-bottom:50px }
+h1,h2,p { margin:0 }
+h1 { font-size:30px; letter-spacing:-1px; line-height:1.25 }
+h2 { font-size:19px; letter-spacing:-.4px }
+p,.muted,summary,label { color:var(--sub) }
+p { margin-top:6px }
+a,.link { color:var(--teal); text-decoration:none }
+a:hover,.link:hover { text-decoration:underline }
+#source { margin-left:auto; font-size:14px }
+button,input,select { font:inherit; color:var(--ink); padding:8px 12px; border-radius:7px; border:1px solid #c8d4d9; background:white; max-width:100%; min-width:0 }
+button,select,summary { cursor:pointer }
+button { font-weight:600 }
+button:hover { background:var(--light) }
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible { outline:3px solid #30abaf; outline-offset:2px }
+#download { color:white; background:var(--teal); border:none; padding:10px 17px }
+#download:hover { background:#005d50 }
+.row { justify-content:space-between }
+#heading { margin:31px 0 21px }
+.filters { gap:16px; margin-bottom:14px; font-size:14px }
+label { gap:8px; min-width:0 }
+select { max-width:360px }
+#buildSelect { margin-left:auto }
+.panel { border:1px solid var(--line); background:white; border-radius:12px; overflow:hidden }
+#plot { position:relative }
+canvas { display:block; width:100%; touch-action:pan-y }
+#tip { position:absolute; pointer-events:none; background:#132c38; color:white; border-radius:7px; padding:10px 13px; font-size:13px; line-height:1.6; white-space:pre-line; max-width:min(330px,95%); overflow-wrap:anywhere; box-shadow:0 3px 10px #152b3828 }
+#explain { font-size:14px; padding:14px 2px 0; line-height:1.6 }
+#status { color:#7a5116; background:#fff6e4; padding:9px 14px; border-radius:7px; margin-bottom:14px; font-size:14px }
+details { padding:13px 2px 0; font-size:14px }
+summary { font-weight:600; width:fit-content }
+#metadata { font-family:ui-monospace,monospace; font-size:12px; line-height:1.8; overflow-wrap:anywhere; white-space:pre-wrap; margin-top:8px }
+#tableHead { margin:24px 0 12px }
+#find { font-size:14px; width:240px }
+.table { overflow-x:auto }
+table { border-collapse:collapse; width:100%; font-size:14px }
+td,th { text-align:right; padding:11px 16px; font-weight:400; white-space:nowrap }
+th { background:#edf2f3; text-align:right; color:var(--sub); font-size:13px; font-weight:600 }
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2) { text-align:left }
+th button,.link { padding:0; border:0; background:none; color:inherit; border-radius:0 }
+td .link { color:var(--teal); text-align:left }
+td { border-top:1px solid #e8edef }
+tr:hover { background:#f5fafa }
+tr .up { color:var(--teal); font-weight:650 }
+tr .down { color:var(--orange); font-weight:650 }
+#count { font-size:14px; font-weight:400; letter-spacing:0; margin-left:7px }
+#foot { font-size:13px; margin-top:11px }
+[hidden] { display:none!important }
+@media (max-width:800px) {
+  main,header>div { padding-left:15px; padding-right:15px }
+  h1 { font-size:25px }
+  #buildSelect { margin-left:0 }
+  header>div { gap:16px }
+  #source { font-size:13px }
+  nav { gap:15px }
+  #heading { margin:20px 0 16px }
+  .filters { gap:9px }
+  label { flex:1 1 280px; flex-wrap:nowrap; justify-content:space-between }
+  select { flex:1; max-width:none }
+  body { font-size:14px }
+  td,th { padding:10px 12px }
+}
+@media (max-width:545px) {
+  #source { display:none }
+  header>div { justify-content:space-between; gap:6px }
+  header strong { font-size:17px; gap:6px }
+  #find { width:100% }
+  main,header>div { padding-left:10px; padding-right:10px }
+  nav { gap:10px }
+}
+</style>
+</head>
+<body>
+<header><div>
+  <strong><span class="mark" aria-hidden="true">V</span>vtc-bench</strong>
+  <nav aria-label="View"><button id="snapshot" aria-pressed="true">Speedups</button><button id="history" aria-pressed="false">History</button></nav>
+  <a id="source" href="https://github.com/vimarsh6739/vtc-bench">Repository ↗</a>
+</div></header>
+<main>
+  <div class="row" id="heading">
+    <div><h1 id="title"></h1><p id="byline"></p></div>
+    <button id="download" aria-label="Download PNG">↓ &nbsp;Download PNG</button>
+  </div>
+  <div class="filters">
+    <label id="librarySelect">Suite <select id="suite"></select></label>
+    <label id="scopeSelect">Scope <select id="scope"></select></label>
+    <label id="buildSelect">Run <select id="run"></select></label>
+    <label id="caseSelect" hidden>Case <select id="case"></select></label>
+    <label id="metricSelect" hidden>Metric <select id="metric"><option value="time">Latency (µs)</option><option value="speed">Speedup</option></select></label>
+  </div>
+  <div id="status" hidden></div>
+  <section class="panel" id="plot" aria-label="Benchmark figure">
+    <canvas id="chart" role="img">Values are listed in the measurements table below.</canvas>
+    <div id="tip" hidden></div>
+  </section>
+  <p id="explain"></p>
+  <details><summary>Measurement details</summary><p id="method"></p><div id="metadata"></div></details>
+  <div class="row" id="tableHead">
+    <h2><span id="tableTitle">Measurements</span><span class="muted" id="count"></span></h2>
+    <input type="search" placeholder="Find a case" id="find" aria-label="Find a case in the table">
+  </div>
+  <div class="panel table"><table><thead id="columns"></thead><tbody id="values"></tbody></table></div>
+  <p id="foot"></p>
+</main>
+<script>
+"use strict";
+const runs = /*RUNS*/;
+const $ = id => document.getElementById(id);
+const names = {liger:"Liger", jvp:"JVP", fla:"Flash Linear Attention", nemo:"NeMo Speech",
+  equitriton:"EquiTriton", flaggems:"FlagGems", "generative-recommenders":"Generative Recommenders"};
+const scopes = {overview:"All comparisons", kernel:"Backward kernel", joint:"Joint value + gradient", jvp:"JVP kernel",
+  backward:"Full backward", "forward-backward":"Forward + backward", gpu_step:"GPU step",
+  forward_backward:"Forward + backward", backward_gpu:"Backward GPU activity",
+  forward_jvp:"Value + JVP", training:"Training call", control:"Controls", step:"Training step"};
+const colors = {ink:"#152f3d", muted:"#526979", line:"#dce5e8", up:"#008471", down:"#c25a27", ref:"#546d9d"};
+const fmt = x => (x >= 100 ? x.toFixed(1) : x < .01 ? x.toPrecision(2) : x.toFixed(2)) + "×";
+const micros = x => x.toLocaleString("en-US", {maximumFractionDigits:3,minimumFractionDigits:2});
+// Numerical roundoff in CUDA timestamp subtraction can make equal times differ by a few ulps.
+const ratio = r => Math.abs(r.ref_us/r.vtc_us-1)<1e-9 ? 1 : r.ref_us / r.vtc_us;
+const geo = list => Math.exp(list.reduce((s,r) => s + Math.log(ratio(r)),0) / list.length);
+const wins = list => list.filter(r => ratio(r) > 1).length;
+const short = run => run.commit.slice(0,7);
+const ver = run => run.vtc.replace(/^0\.1\.0\./,"");
+const label = run => (run.label || (run.profile === "full" ? "Full sweep" : "Selected")) + " · " + short(run) + " · " + ver(run);
+const scopeLabel = scope => scopes[scope] || scope.replaceAll("_"," ");
+const unique = arr => [...new Set(arr)];
+const byCase = r => [names[r.suite], r.op, r.config].join(" · ");
+const caseId = (run,r) => JSON.stringify([r.suite,r.op,r.config,r.scope,r.control,
+  run.device,run.triton,run.torch,run.cuda,run.driver,run.pins[r.suite+"-ref"]]);
+const sortedRuns = runs.slice().sort((a,b) => a.order - b.order);
+const latest = runs.at(-1);
+const cases = new Map();
+// When a sweep and a quick run cover the same build, keep the quick
+// measurement in the trend. The full sweep still supplies its own figure.
+for (const run of sortedRuns) for (const r of run.rows) {
+  const key = caseId(run,r);
+  if (!cases.has(key)) cases.set(key, []);
+  const series=cases.get(key);
+  if (!series.some(p=>p.run.commit===run.commit && p.run.vtc===run.vtc && p.run.enzyme===run.enzyme))
+    series.push({run,r});
+}
+let mode = "snapshot", active = latest, data, trend, hits = [], sortColumn = 4, ascending = true;
+function options(id, entries, value) {
+  const sel = $(id);
+  sel.replaceChildren(...entries.map(([k,v]) => new Option(v,k)));
+  if (entries.some(([k]) => k === value)) sel.value = value;
+}
+function commitLink(run) {
+  const a = document.createElement("a");
+  a.href = "https://github.com/vimarsh6739/vtc-bench/commit/" + run.commit;
+  a.textContent = short(run);
+  return a;
+}
+function resetSuites(suite,scope) {
+  const suites = unique(active.rows.map(r=>r.suite));
+  options("suite", [...(suites.length>1 ? [["all","All suites"]] : []),
+    ...suites.map(s=>[s,names[s]])], suite);
+  $("librarySelect").hidden = suites.length<2;
+  resetScopes(scope);
+}
+function subset() {
+  return active.rows.filter(r => $("suite").value==="all" || r.suite===$("suite").value);
+}
+function resetScopes(scope) {
+  const available = unique(subset().map(r=>r.scope));
+  if ($("suite").value==="all") available.push("overview");
+  const order = Object.keys(scopes);
+  available.sort((a,b) => (order.includes(a)?order.indexOf(a):100) - (order.includes(b)?order.indexOf(b):100));
+  options("scope",available.map(k=>[k,scopeLabel(k)]),scope);
+}
+// Select one measured boundary per workload for the cross-library overview.
+// Prefer a single kernel if available, otherwise retain the complete operation.
+function overview(rows) {
+  const best=new Map();
+  const priorities={kernel:1,joint:1,jvp:1,backward:2,backward_gpu:2};
+  for (const r of rows) {
+    const key=JSON.stringify([r.suite,r.op,r.config]);
+    const rank=scope=>priorities[scope] || (scope.endsWith(" kernel")?1:3);
+    if (!best.has(key) || rank(r.scope)<rank(best.get(key).scope)) best.set(key,r);
+  }
+  return [...best.values()];
+}
+function setView(view,key) {
+  mode = view;
+  const history = view === "history";
+  for (const id of ["snapshot","history"]) $(id).setAttribute("aria-pressed",String(id===mode));
+  $("librarySelect").hidden = history || $("suite").options.length<2;
+  $("scopeSelect").hidden = $("buildSelect").hidden = $("find").hidden = history;
+  $("caseSelect").hidden = $("metricSelect").hidden = !history;
+  $("find").value = "";
+  if (history) {
+    const current=new Set(selection().map(r=>caseId(active,r)));
+    const list = [...cases].sort((a,b)=>Number(current.has(b[0]))-Number(current.has(a[0])) || b[1].length-a[1].length);
+    options("case",list.map(([id,points]) => {
+      const {r,run} = points.at(-1);
+      return [id,byCase(r)+" · "+scopeLabel(r.scope)+" · "+points.length+" run"+(points.length===1?"":"s")+" · "+short(run)];
+    }),key || (current.has($("case").value) ? $("case").value : ""));
+  }
+  sortColumn = history ? -1 : 4; ascending = true;
+  update();
+}
+function selection() {
+  const rows=subset();
+  return $("scope").value==="overview" ? overview(rows) : rows.filter(r=>r.scope===$("scope").value);
+}
+function update() {
+  const history = mode==="history";
+  const allScopes=$("scope").value==="overview";
+  data = selection();
+  trend = history ? cases.get($("case").value) : null;
+  const run = history ? trend.at(-1).run : active;
+  const n = history ? trend.length : data.length;
+  $("title").textContent = history ? "Performance history" : "Speedup over handwritten code";
+  const profile = {sample:"Sample",full:"Full sweep",quick:"Selected benchmarks"}[run.profile];
+  $("byline").replaceChildren(profile+" · ",commitLink(run)," · VTC "+ver(run)+" · "+run.gpu+" · "+run.date);
+  if (/^[0-9]+$/.test(run.run_id)) {
+    const link=document.createElement("a");
+    link.href="https://github.com/vimarsh6739/vtc-bench/actions/runs/"+run.run_id;
+    link.textContent="CI run ↗";
+    $("byline").append(" · ",link);
+  }
+  const newer = sortedRuns.at(-1);
+  let status = run.note || "";
+  if (!history && run===latest && newer.order>run.order)
+    status = "The full sweep covers "+short(run)+". Selected measurements are available through "+short(newer)+" in History.";
+  $("status").textContent = status;
+  $("status").hidden = !status;
+  $("method").textContent = run.method;
+  $("metadata").textContent = ["vtc-bench  "+run.commit, "VTC  "+run.vtc+"    enzyme-ad  "+run.enzyme,
+    "Triton  "+run.triton+"    PyTorch  "+run.torch+"    CUDA  "+run.cuda+"    Driver  "+run.driver,
+    ...Object.entries(run.pins).map(([name,pin])=>name+"  "+pin)].join("\n");
+  $("explain").textContent = history ?
+    "Each point is a matched run. A shorter latency is better. Speedup is handwritten time divided by VTC time." :
+    allScopes ? "One point per case, using the single kernel where available and otherwise the measured operation. Each row compares like timings. To the right of 1×, VTC is faster." :
+    "Speedup is handwritten time divided by VTC time. Above 1×, VTC is faster. Each configuration has equal weight in its geometric mean.";
+  $("tableTitle").textContent = history ? "Runs" : "Measurements";
+  $("foot").textContent = history ? "History is grouped by case, timing scope, reference, inputs and device environment." :
+    "Select a case to inspect its history. Searching the table leaves the figure unchanged.";
+  $("chart").setAttribute("aria-label",history ? byCase(trend[0].r)+" across "+n+" runs" :
+    scopeLabel($("scope").value)+" speedups. "+wins(data)+" of "+n+" faster with VTC. See the table for exact values.");
+  renderTable(); draw();
+  if (!restoring) saveView();
+}
+
+// Keep the URL portable across rebuilds. A run's index changes as history rolls.
+const runId = r => [r.profile,r.commit,ver(r),r.enzyme,r.device,
+  ...(r.profile==="sample"?unique(r.rows.map(p=>p.suite)).sort():[])].join("-");
+let restoring=false;
+function saveView() {
+  const params = mode==="history" ?
+    {history:$("case").value,metric:$("metric").value} :
+    {run:runId(active),suite:$("suite").value,scope:$("scope").value};
+  const hash="#"+new URLSearchParams(params);
+  if (hash!==location.hash) window.history.pushState(null,"",hash);
+}
+function restoreView() {
+  const p=new URLSearchParams(location.hash.slice(1));
+  const key=p.get("history");
+  const point=cases.get(key)?.at(-1);
+  const match=point?.run || runs.find(r=>runId(r)===p.get("run"));
+  active=match || latest;
+  $("run").value=String(runs.indexOf(active));
+  resetSuites(point?.r.suite || p.get("suite"),point?.r.scope || p.get("scope"));
+  $("metric").value=p.get("metric")==="speed"?"speed":"time";
+  restoring=true;
+  setView(point?"history":"snapshot",key);
+  restoring=false;
+  if ((key && !point) || (p.has("run") && !match)) {
+    $("status").textContent="This measurement is no longer in the dashboard. Showing "+short(active)+". "+$("status").textContent;
+    $("status").hidden=false;
+  }
+}
+
+function renderTable() {
+  const history = mode==="history";
+  const allScopes=$("scope").value==="overview";
+  const columns = history ? ["Commit","VTC build","Handwritten (µs)","VTC (µs)","Speedup"] :
+    ["Benchmark",allScopes?"Configuration · Scope":"Configuration","Handwritten (µs)","VTC (µs)","Speedup"];
+  let rows = history ? trend.slice() : data.map(r=>({run:active,r}));
+  const filter = $("find").value.toLowerCase().trim();
+  if (filter) rows = rows.filter(({r})=>byCase(r).toLowerCase().includes(filter));
+  $("count").textContent = rows.length;
+  const header = document.createElement("tr");
+  columns.forEach((title,index)=>{
+    const th = document.createElement("th"), btn = document.createElement("button");
+    btn.textContent = title + (index===sortColumn ? (ascending?" ↑":" ↓") : "");
+    if (index===sortColumn) th.setAttribute("aria-sort",ascending?"ascending":"descending");
+    btn.onclick = () => { ascending = sortColumn!==index || !ascending; sortColumn=index; renderTable(); };
+    th.append(btn); header.append(th);
+  });
+  $("columns").replaceChildren(header);
+  const field = ({r,run}) => [history?run.commit:byCase(r),history?run.vtc:r.config,r.ref_us,r.vtc_us,ratio(r)][sortColumn];
+  if (sortColumn>=0) rows.sort((a,b)=> (ascending?1:-1) *
+    (sortColumn<2 ? field(a).localeCompare(field(b)) : field(a)-field(b)));
+  const body = document.createDocumentFragment();
+  for (const {run,r} of rows) {
+    const row = document.createElement("tr");
+    if (history) {
+      row.insertCell().append(commitLink(run));
+      row.insertCell().textContent = (run.label || run.profile)+" · "+ver(run);
+    } else {
+      const link = document.createElement("button");
+      link.className="link"; link.textContent = ($("suite").value==="all" ? names[r.suite]+" / " : "")+r.op;
+      link.onclick=()=>{ setView("history",caseId(run,r)); window.scrollTo(0,0); };
+      row.insertCell().append(link);
+      row.insertCell().textContent = r.config+(allScopes?" · "+scopeLabel(r.scope):"");
+    }
+    row.insertCell().textContent = micros(r.ref_us);
+    row.insertCell().textContent = micros(r.vtc_us);
+    const val=row.insertCell();
+    val.textContent=fmt(ratio(r));
+    val.className=ratio(r)>1?"up":ratio(r)<1?"down":"";
+    body.append(row);
+  }
+  $("values").replaceChildren(body);
+}
+
+// Both the responsive view and the slide export use the same drawing functions.
+function painter(canvas,w,h,scale) {
+  canvas.width=Math.round(w*scale); canvas.height=Math.round(h*scale);
+  const ctx=canvas.getContext("2d");
+  ctx.scale(scale,scale); ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);
+  function text(str,x,y,sz=13,color=colors.ink,align="left",weight=400,max=w) {
+    ctx.font=weight+" "+sz+"px Arial, sans-serif"; ctx.textAlign=align;
+    ctx.fillStyle=color;ctx.fillText(str,x,y,max);
+  }
+  function line(x,y,u,v,color=colors.line,width=1,dash=[]) {
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);
+    ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();ctx.setLineDash([]);
+  }
+  function dot(x,y,r,color) {
+    ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
+  }
+  function rect(x,y,width,height,color) {
+    ctx.fillStyle=color;ctx.fillRect(x,y,width,height);
+  }
+  return {text,line,dot,rect};
+}
+const niceOp = op => op.replace(/^rnnt-/,"RNN-T ").replace(/^ctc$/,"CTC")
+  .replace(/joint-kl/,"joint KL").replace(/ kl$/," KL").replace(/^subsampling$/,"Subsampling");
+function draw(canvas=$("chart"),width,scale) {
+  const w=width || $("plot").clientWidth;
+  if (!width) { hits=[]; $("tip").hidden=true; }
+  const targets=width ? [] : hits;
+  const dpr=scale || Math.max(2,window.devicePixelRatio || 1);
+  const history=mode==="history";
+  const run=history ? trend.at(-1).run : active;
+  const mobile=w<680, pad=mobile?14:30, edge=w-pad;
+  const suite=history?trend[0].r.suite:$("suite").value;
+  const scope=history?trend[0].r.scope:$("scope").value;
+  const allScopes=scope==="overview";
+  const title=allScopes ? "Speedup by suite and timing scope" :
+    (names[suite] || "All suites")+"  /  "+scopeLabel(scope);
+  const groupBySuite=unique(data.map(r=>r.suite)).length>1;
+  const groups=new Map();
+  for (const r of data) {
+    const key=allScopes ? names[r.suite]+" · "+scopeLabel(r.scope) :
+      groupBySuite ? names[r.suite] : niceOp(r.op);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(r);
+  }
+  const ranked=!allScopes && (groups.size>14 || (groups.size===1 && data.length>14));
+  const top=mobile?152:108, rowH=mobile?60:groups.size>10?40:53;
+  const base=top+(history||ranked?255:Math.max(2,groups.size)*rowH);
+  const h=base+(mobile?110:91);
+  const {text,line,dot,rect}=painter(canvas,w,h,dpr);
+  if (!width) canvas.style.height=h+"px";
+  const mid=(a,b)=>(a+b)/2;
+  const gray=colors.muted, teal=colors.up, orange=colors.down, ink=colors.ink;
+  const color=v=>v>1?teal:v<1?orange:gray;
+  text(title,pad,34,mobile?17:21,ink,"left",700,mobile?w-2*pad:w-337);
+  const subtitle=history ? trend[0].r.op+"  ·  "+trend[0].r.config :
+    "Handwritten time / VTC time   ·   "+data.length+" "+(data.length===1?"case":"cases");
+  text(subtitle,pad,57,mobile?13:15,gray,"left",400,mobile?w-2*pad:w-325);
+  if (!history) {
+    const y=mobile?87:36;
+    const summary = (x,value,caption) => {
+      text(value,x,y,mobile?19:23,ink,"right",700);
+      text(caption,x,y+19,mobile?12:13,gray,"right");
+    };
+    if (!groupBySuite && !allScopes) summary(mobile?pad+111:edge-134,fmt(geo(data)),"Geometric mean");
+    summary(edge,wins(data)+" / "+data.length,"VTC faster");
+  }
+  line(pad,top-36,edge,top-36);
+  function hit(x,y,r,source=run,bar=null) { targets.push({x,y,r,run:source,bar}); }
+  if (history) {
+    const speed=$("metric").value==="speed", left=pad+54, right=edge-18;
+    const values=trend.flatMap(({r})=>speed?[ratio(r),1]:[r.ref_us,r.vtc_us]);
+    const hi=Math.max(...values)*1.12, lo=0;
+    const x=i=>trend.length===1?mid(left,right):left+(right-left)*i/(trend.length-1);
+    const y=v=>base-((v-lo)/(hi-lo))*(base-top);
+    const series=speed?[[ratio,teal,"Speedup"]]:[
+      [r=>r.ref_us,colors.ref,"Handwritten"], [r=>r.vtc_us,teal,"VTC"]];
+    const unit=10**Math.floor(Math.log10(hi/4));
+    const step=[1,2,2.5,5,10].map(k=>k*unit).find(k=>k>=hi/5);
+    for (let i=0;i<=Math.floor(hi/step);i++) {
+      const v=i*step;
+      line(left,y(v),right,y(v));
+      text(speed?fmt(v):Number(v.toPrecision(3))+"",left-9,y(v)+4,12,gray,"right");
+    }
+    if (speed) line(left,y(1),right,y(1),ink,1.3,[4,3]);
+    text(speed?"Handwritten / VTC":"Latency (µs)",pad,top-13,13,gray);
+    series.forEach(([field,c,name],idx)=>{
+      const keyX=(mobile?pad:edge-219)+idx*133;
+      const keyY=mobile?86:32;
+      line(keyX,keyY,keyX+18,keyY,c,2.5); dot(keyX+9,keyY,3.6,c);
+      text(name,keyX+24,keyY+5,14,ink);
+      trend.forEach(({r,run:source},i)=>{
+        const xx=x(i), yy=y(field(r));
+        if (i) line(x(i-1),y(field(trend[i-1].r)),xx,yy,c,2.4);
+        dot(xx,yy,trend.length>25?3:4.8,c);
+        hit(xx,yy,r,source);
+      });
+    });
+    const stride=Math.max(1,Math.ceil(trend.length*88/(right-left)));
+    trend.forEach(({run:source},i)=>{
+      if ((trend.length-1-i)%stride!==0) return;
+      const align=i===trend.length-1 && trend.length>1?"right":i===0 && trend.length>1?"left":"center";
+      text(short(source),x(i),base+21,13,ink,align,600);
+      text(ver(source),x(i),base+38,12,gray,align);
+    });
+  } else if (!ranked) {
+    // A beeswarm keeps every measurement, including coincident timings.
+    const left=mobile?pad+4:pad+Math.min(w*.30,allScopes?318:209), right=mobile?edge-4:edge-160;
+    const all=data.map(ratio);
+    const low=Math.min(0.5,...all), high=Math.max(2,...all);
+    const ticks=[.5,.75,1,1.5,2];
+    if (low<.5 || high>2) {
+      ticks.length=0;
+      for(let n=Math.floor(Math.log2(low));n<=Math.ceil(Math.log2(high));n++) ticks.push(2**n);
+      if (low>=.5 && high<=4 && !mobile) ticks.push(.75,1.5,3);
+    }
+    const min=Math.log2(Math.min(...ticks))-.05, max=Math.log2(Math.max(...ticks))+.05;
+    const x=v=>left+(right-left)*(Math.log2(v)-min)/(max-min);
+    const bottom=top+groups.size*rowH;
+    if (!mobile) {
+      text(allScopes?"Suite · Scope":groupBySuite?"Suite":"Operator",pad,top-13,13,gray,"left",600);
+      text("Geo. mean",edge-72,top-13,13,gray,"right",600);
+      text("Faster",edge,top-13,13,gray,"right",600);
+    }
+    text("Handwritten faster",left,top-13,mobile?11:13,orange,"left",600,(x(1)-left)-3);
+    text("VTC faster",right,top-13,mobile?11:13,teal,"right",600,(right-x(1))-4);
+    for (const v of ticks) {
+      const p=x(v);
+      line(p,top,p,bottom,v===1?ink:colors.line,v===1?1.6:1,v===1?[]:[3,4]);
+      const stride=Math.ceil(ticks.length*54/(right-left));
+      if (v===1 || stride<=1 || Math.log2(v)%stride===0)
+        text(Number(v.toPrecision(3))+"×",p,bottom+22,12,v===1?ink:gray,"center",v===1?700:400,44);
+    }
+    let j=0;
+    for (const [name,rows] of groups) {
+      const y=top+j*rowH;
+      const center=y+(mobile?39:rowH/2);
+      if (j) line(pad,y,edge,y,"#eaf0f1");
+      const ty=mobile?y+15:center+5;
+      if (mobile) rect(pad,y,w-2*pad,19,"#fff");
+      text(name,pad,ty,mobile?12:allScopes?13:15,ink,"left",600,mobile?w-151:left-pad-14);
+      text(fmt(geo(rows)),edge-(mobile?58:72),ty,mobile?12:15,ink,"right",600);
+      text(wins(rows)+"/"+rows.length,edge,ty,mobile?12:14,gray,"right");
+      const placed=[];
+      const radius=rows.length>150?2.1:rows.length>40?3.5:mobile?4.1:5.6;
+      const step=radius*2+1;
+      for (const [i,r] of rows.slice().sort((a,b)=>ratio(a)-ratio(b)).entries()) {
+        const xx=x(ratio(r));
+        let offset=0;
+        for (let lane=0;lane<12;lane++) {
+          offset=(lane%2?1:-1)*Math.ceil(lane/2)*step;
+          if (Math.abs(offset)+radius>(mobile?18:rowH/2-2)) {
+            offset=(Math.sin(i*2.4))*(mobile?12:rowH/2-radius-2); break;
+          }
+          if (placed.every(p=>Math.hypot(p.x-xx,p.dy-offset)>=step)) break;
+        }
+        const yy=center+offset;
+        dot(xx,yy,radius,color(ratio(r))+(rows.length>40?"98":"eb"));
+        placed.push({x:xx,dy:offset}); hit(xx,yy,r);
+      }
+      j++;
+    }
+    text("Speedup (log scale)",mid(left,right),bottom+44,13,gray,"center");
+  } else {
+    // Rank very large suites rather than trying to put 1,000 names on one axis.
+    const sorted=data.slice().sort((a,b)=>ratio(a)-ratio(b));
+    const left=pad+54, right=edge-4;
+    const low=Math.min(-1,Math.floor(Math.log2(ratio(sorted[0]))));
+    const high=Math.max(1,Math.ceil(Math.log2(ratio(sorted.at(-1)))));
+    const y=v=>base-(Math.log2(v)-low)/(high-low)*(base-top);
+    const step=(right-left)/sorted.length;
+    for(let i=low;i<=high;i++) {
+      if (i!==0 && i%Math.ceil((high-low)/7)) continue;
+      line(left,y(2**i),right,y(2**i));
+      text(Number((2**i).toPrecision(3))+"×",left-9,y(2**i)+4,12,gray,"right");
+    }
+    sorted.forEach((r,i)=>{
+      const v=ratio(r), xx=left+(i+.5)*step, yy=y(v);
+      rect(xx-.45*step,Math.min(yy,y(1)),Math.max(.9*step,1),Math.max(1,Math.abs(yy-y(1))),color(v));
+      hit(xx,yy,r,run,{half:step/2,baseline:y(1)});
+    });
+    line(left,y(1),right,y(1),ink,1.5);
+    text("Handwritten faster",left,top-13,13,orange,"left",600,(right-left)*.6);
+    text("VTC faster",right,top-13,13,teal,"right",600);
+    text("1",left,base+20,12,gray);
+    text(String(sorted.length),right,base+20,12,gray,"right");
+    text("Cases ranked by speedup (log scale)",mid(left,right),base+38,13,gray,"center");
+  }
+  line(pad,base+56,edge,base+56);
+  const provenance = "vtc-bench "+short(run)+"    ·    VTC "+ver(run)+"    ·    "+run.gpu.replace("NVIDIA GeForce ","");
+  const note = run.note || (run.profile==="full"?"Full sweep":run.profile==="sample"?"Single-suite run":"Selected cases");
+  text(provenance,pad,base+78,mobile?11:13,gray,"left",400,mobile?w-2*pad:w*.51);
+  text(note,mobile?pad:edge,base+(mobile?97:78),mobile?11:13,gray,mobile?"left":"right",400,mobile?w-2*pad:w*.41);
+}
+
+function nearest(e) {
+  const rect=$("chart").getBoundingClientRect();
+  const x=e.clientX-rect.left, y=e.clientY-rect.top;
+  let closest, distance=hits.length>100?30:20;
+  for (const hit of hits) {
+    if (hit.bar && Math.abs(x-hit.x)<hit.bar.half && (hit.y-y)*(hit.bar.baseline-y)<=0) return hit;
+    const d=Math.hypot(x-hit.x,y-hit.y);
+    if (d<distance) { closest=hit;distance=d; }
+  }
+  return closest;
+}
+$("chart").onpointermove=e=>{
+  const hit=nearest(e), tip=$("tip");
+  tip.hidden=!hit;
+  $("chart").style.cursor=hit && mode==="snapshot"?"pointer":"default";
+  if (!hit) return;
+  const {r,run,x,y}=hit;
+  tip.textContent=byCase(r)+" · "+scopeLabel(r.scope)+"\n"+fmt(ratio(r))+"   ·   "+micros(r.ref_us)+" / "+micros(r.vtc_us)+" µs\n"+label(run);
+  tip.style.left=Math.max(4,Math.min(x+13,$("plot").clientWidth-tip.offsetWidth-5))+"px";
+  tip.style.top=(y<tip.offsetHeight+18?y+10:y-tip.offsetHeight-10)+"px";
+};
+$("chart").onpointerleave=()=>{ $("tip").hidden=true; };
+$("chart").onclick=e=>{
+  const hit=nearest(e);
+  if (mode==="snapshot" && hit) setView("history",caseId(hit.run,hit.r));
+};
+$("download").onclick=()=>{
+  const canvas=document.createElement("canvas");
+  draw(canvas,1160,3);
+  const run=mode==="history"?trend.at(-1).run:active;
+  const id=mode==="history"?trend[0].r.op+"-"+$("metric").value:$("suite").value+"-"+$("scope").value;
+  canvas.toBlob(blob=>{
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(blob);
+    link.download=("vtc-"+id+"-"+short(run)+"-"+ver(run)+".png").replace(/[^a-zA-Z0-9_.-]/g,"-");
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  },"image/png");
+};
+$("snapshot").onclick=()=>setView("snapshot");
+$("history").onclick=()=>setView("history");
+$("run").onchange=()=>{
+  active=runs[Number($("run").value)];
+  resetSuites($("suite").value,$("scope").value);
+  update();
+};
+$("suite").onchange=()=>{ resetScopes($("scope").value); update(); };
+$("scope").onchange=$("case").onchange=$("metric").onchange=update;
+$("find").oninput=renderTable;
+options("run",runs.map((r,i)=>[String(i),label(r)]).reverse(), String(runs.length-1));
+window.addEventListener("hashchange",restoreView);
+restoreView();
+new ResizeObserver(()=>draw()).observe($("plot"));
+</script>
+</body>
+</html>

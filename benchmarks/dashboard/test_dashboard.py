@@ -1,0 +1,176 @@
+"""CPU-only tests for the timing, history and publication contracts."""
+
+import json
+import math
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from build import build, merge, validate
+from collect import QUICK, ROOT, SUITES, check_coverage, command
+from reports import checked, point, rows
+
+
+def record():
+    return point("liger", "softmax", "bf16", "kernel", [50, 8, 7], [4, 3, 8], 0.5, ["ref", "inputs"])
+
+
+def run(order, profile="quick"):
+    return {
+        "profile": profile,
+        "order": order,
+        "commit": f"{order:040x}",
+        "vtc": "dev1",
+        "device": "device",
+        "gpu": "GPU",
+        "driver": "driver",
+        "torch": "torch",
+        "cuda": "cuda",
+        "triton": "triton",
+        "enzyme": "compiler",
+        "pins": {"liger-ref": "ref"},
+        "date": "2026-01-01",
+        "rows": [record()],
+        "coverage": {"liger": 1},
+        "method": "Test",
+    }
+
+
+class Reports(unittest.TestCase):
+    def test_native_ratios_are_not_speedups(self):
+        r = record()
+        self.assertEqual((r["ref_us"], r["vtc_us"]), (8, 4))
+        with self.assertRaises(ValueError):
+            point("liger", "test", "", "kernel", [8], [4], 2, "ref")
+
+    def test_fla_milliseconds_and_already_inverted_speedup(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fla.csv"
+            path.write_text("op,shape,ref_ms,vtc_ms,speedup\nl2norm,B8,0.12,0.24,0.5\n")
+            (r,) = rows("fla", path)
+        self.assertEqual((r["scope"], r["ref_us"], r["vtc_us"]), ("training", 120, 240))
+
+    def test_invalid_samples_including_outliers(self):
+        for value in (0, -1, math.inf, math.nan):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                point("s", "op", "", "kernel", [value, 2, 2], [1], 0.5, "ref")
+        for error in ("reused", "validation_failures", "dirty", "error"):
+            with self.subTest(error=error), self.assertRaises(ValueError):
+                checked({"errors": {"dx": 0}, error: True})
+
+    def test_joint_and_step_remain_distinct(self):
+        def arm(x):
+            return {
+                "signature": {"dtype": "bf16", "seed": 42, "inputs": "x", "phase": "forward"},
+                "commit": "rev",
+                "errors": {"dx": 0},
+                "runs_us": {"kernel": [x], "gpu_step": [10]},
+            }
+
+        report = {"ce": {"ref": arm(8), "vtc": arm(4), "vtc_over_liger": {"kernel": 0.5, "gpu_step": 1}}}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "liger.json"
+            path.write_text(json.dumps(report))
+            results = {r["scope"]: r for r in rows("liger", path)}
+        self.assertEqual(set(results), {"joint", "gpu_step"})
+        self.assertEqual(results["joint"]["vtc_us"], 4)
+
+    def test_jvp_requires_paired_inputs(self):
+        sig = {"op": "qgdn-pre", "seed": 42, "inputs": "x", "device": "d", "torch": "t", "triton": "tr"}
+        arm = {"errors": {"dy": 0}, "commit": "c", "runs_us": [3]}
+        a = dict(arm, signature=dict(sig, arm="ref"))
+        b = dict(arm, signature=dict(sig, arm="vtc"))
+        report = {"measurements": [a, b], "vtc_over_ref": 1}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "qgdn-pre.json"
+            path.write_text(json.dumps(report))
+            self.assertEqual(next(rows("jvp", path.parent))["scope"], "jvp")
+            b["signature"]["inputs"] = "y"
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "inputs"):
+                list(rows("jvp", path.parent))
+
+    def test_nemo_phase_is_not_an_isolated_kernel(self):
+        sig = {"inputs": "x", "protocol": 2, "autotune": False}
+        timings = {
+            "backward": {"runs_us": {"kernel": [4], "phase": [7]}},
+            "forward-backward": {"runs_us": {"phase": [13]}},
+        }
+        arm = {"errors": {"dx": 0}, "commit": "rev", "signature": sig, "timings": timings}
+        ratios = {"backward": {"kernel": 1, "phase": 1}, "forward-backward": {"phase": 1}}
+        report = {
+            "op": "ctc",
+            "config": "fp32",
+            "benchmark_dirty": False,
+            "diagnostic": False,
+            "ref": arm,
+            "vtc": arm,
+            "vtc_over_ref": ratios,
+        }
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ctc.json"
+            path.write_text(json.dumps(report))
+            by_scope = {r["scope"]: r["vtc_us"] for r in rows("nemo", path.parent)}
+            self.assertEqual(by_scope, {"kernel": 4, "backward": 7, "forward-backward": 13})
+
+    def test_every_registered_suite_has_a_plan(self):
+        for suite in SUITES:
+            cmd, path = command(suite, False, Path("out"))
+            self.assertIn(str(path), cmd)
+            self.assertNotIn("--check-only", cmd)
+            if suite in ("jvp", "liger"):
+                self.assertIn("--retime", cmd)
+        for suite, names in QUICK.items():
+            cmd, _ = command(suite, True, Path("out"))
+            self.assertNotIn("all", cmd)
+            self.assertTrue(set(names) <= set(cmd))
+
+    def test_quick_coverage(self):
+        with self.assertRaises(ValueError):
+            check_coverage("liger", True, [record()])
+        self.assertEqual(check_coverage("jvp", True, [{"op": "qgdn-pre"}]), 1)
+
+    def test_entry_point_needs_no_gpu_to_inspect_plan(self):
+        cmd = [sys.executable, "benchmarks/dashboard/collect.py", "full", "--plan"]
+        result = subprocess.check_output(cmd, cwd=ROOT, text=True)
+        self.assertEqual(len(result.splitlines()), len(SUITES))
+
+
+class Publication(unittest.TestCase):
+    def test_retry_and_out_of_order_full_sweep(self):
+        first, last, recent = run(1, "full"), run(3, "full"), run(4)
+        retry = dict(recent, date="2026-02-01")
+        self.assertEqual(merge([last, recent, first, retry]), [retry, last])
+        self.assertEqual(len(merge([run(i) for i in range(60)])), 50)
+
+    def test_compiler_change_at_same_benchmark_revision(self):
+        base = run(1)
+        other = dict(base, enzyme="new compiler")
+        self.assertEqual(len(merge([base, other])), 2)
+
+    def test_invalid_and_partial_results(self):
+        for bad in ([], [record(), record()], [dict(record(), ref_us=math.nan)]):
+            with self.assertRaises(ValueError):
+                validate(dict(run(2), rows=bad))
+        with self.assertRaises(ValueError):
+            validate(dict(run(2, "full"), coverage={"liger": 2}))
+
+    def test_offline_data_escaping_and_failed_export(self):
+        with TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            build(dest, [dict(run(1), note="</script><script>bad()</script>")], False)
+            page = (dest / "index.html").read_text()
+            self.assertNotIn("/*RUNS*/", page)
+            self.assertNotIn("<script>bad()", page)
+            self.assertIn(r"\u003c/script>", page)
+            with patch("build.render_png", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+                build(dest, [run(2, "full")], True)
+            self.assertEqual((dest / "index.html").read_text(), page)
+            self.assertEqual(len(json.loads((dest / "state.json").read_text())), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
