@@ -84,7 +84,7 @@ Counts below are test methods unless a row names individual examples.
 |---|---|
 | Fork AD regressions | 64 passed |
 | LayerNorm, RMS, mm, FP8, signatures and HSTU bias | 29 passed. Three need internal Hammer tools, one needs SM100 and one needs A100 with TLX. Two further large-tensor methods passed in separate processes. |
-| Jagged, Helion, multirow and position | 21 passed. Three storage stress methods excluded. |
+| Jagged, Helion, multirow and position | 21 passed. The full [position storage test](#position-embeddings) passed separately. The two jagged storage methods are excluded from this count. |
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
 | Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory. Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
@@ -152,7 +152,7 @@ when interpreting correctness failures.
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | tested ([`225052b`](https://github.com/vimarsh6739/generative-recommenders/commit/225052b05ad84c7a82dc3dc7a244e9be5b38635e)) | No affine parameters. |
 | 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested ([`3229218`](https://github.com/vimarsh6739/generative-recommenders/commit/32292187ba4a61559b44e67cf5bef4cb50d7810c), accumulation [`532885f`](https://github.com/vimarsh6739/generative-recommenders/commit/532885f8a1823011ed2f673668f3739eeca13bd8), dev33 [`448f2fe`](https://github.com/vimarsh6739/generative-recommenders/commit/448f2fe9f263cef861f576b59f121fb2cea8caae)) | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | tested ([`41609cd`](https://github.com/vimarsh6739/generative-recommenders/commit/41609cdf4e4febdda524aaa06e597a392042035c)) | SiLU and per-head striding are configurations. |
-| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested ([`bc2f622`](https://github.com/vimarsh6739/generative-recommenders/commit/bc2f6221d1ebea86d50f0707940d0c7590c6536b), tracing [`ddaf6af`](https://github.com/vimarsh6739/generative-recommenders/commit/ddaf6af0dc1cdab2aa3c9345763712edd5fe6585)) | Two sorted index streams, two shared tables. |
+| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 ×2 + identity | tested ([`bc2f622`](https://github.com/vimarsh6739/generative-recommenders/commit/bc2f6221d1ebea86d50f0707940d0c7590c6536b), tracing [`ddaf6af`](https://github.com/vimarsh6739/generative-recommenders/commit/ddaf6af0dc1cdab2aa3c9345763712edd5fe6585), storage test [`04b6508`](https://github.com/vimarsh6739/generative-recommenders/commit/04b6508d51751c36314ab1c8ac6ae355ed1a53d6)) | Two sorted index streams, two shared tables. |
 | 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | tested ([`c798bab`](https://github.com/vimarsh6739/generative-recommenders/commit/c798bababbaf555207bd0c05915c954c9d2f73b3)) | Separate Triton source in triton_aot. |
 
 ## Backward-only kernels
@@ -413,11 +413,28 @@ cases and all four FP16 cases. Exact errors vary with tuning and atomics.
 
 The position VJP also has a fake implementation that describes only
 the three gradient shapes and dtypes. The upstream fake-trace test and
-the cold mixed-precision trace passed. The 130 × 32768 × 512 storage
-stress case exhausted the shared GPU on a 4.06 GiB allocation for the
-reference cotangent, before reaching the generated backward.
+the cold mixed-precision trace passed.
+
+**Full position grid.** The 130 × 32768 × 512 BF16 storage test initially
+ran out of memory on a shared GPU. With more free memory both forwards
+and the first backward completed. The subsequent `torch.isclose` ran out
+of memory trying to allocate another 4.06 GiB. The fork checks the full
+shape, then applies the same `torch.testing.assert_close` to consecutive
+32,768-row slices in the original argument order with identical thresholds.
+The randomized and large tests both pass. The upstream storage test only
+compares two calls to the same Triton implementation and skips its second
+backward.
+
+A separate check used the full 2,181,038,080-element input with
+nonuniform BF16 seeds and FP32 tables. The reference used FP64 autograd
+one sequence at a time and accumulated the shared parameters across
+sequences. Relative L2 errors were 0.00230 for the output, zero for the
+input gradient, 5.54e-9 for the position table and 3.28e-6 for the time
+table. Peak PyTorch allocation was 20.51 GiB. Use `--batch 2` for a
+small check. The upstream tests need [FBGEMM](README.md#upstream-tests).
 
 ```sh
+python benchmarks/generative-recommenders/repros/long_position.py
 python benchmarks/generative-recommenders/repros/position_reduction.py
 # Nonzero exit expected from the handwritten reduction.
 python run-benchmark.py generative-recommenders --op position --config all --dtype bfloat16 --check-only

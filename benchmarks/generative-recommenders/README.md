@@ -218,6 +218,17 @@ on a free GPU in the primary environment. Peak allocated memory was 21 GiB.
 )
 ```
 
+The [position storage test](TRACKING.md#position-embeddings) also ran in
+a separate process, this time using the FBGEMM environment.
+
+```sh
+(
+  cd generative-recommenders-vtc
+  python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' -q \
+    generative_recommenders/ops/tests/position_test.py
+)
+```
+
 The [tracker](TRACKING.md#upstream-checks) lists the remaining large-input
 and hardware coverage gaps. The
 [HSTU projection investigation](TRACKING.md#fused-normalization-gating-and-dropout)
