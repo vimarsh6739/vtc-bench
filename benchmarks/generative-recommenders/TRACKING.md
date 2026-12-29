@@ -1,0 +1,116 @@
+# Generative Recommenders kernel tracker
+
+Pinned [upstream source](https://github.com/meta-recsys/generative-recommenders/tree/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops). IDs refer to definitions at that revision. Paths below start at `generative_recommenders/ops/`.
+
+All 1,083 tracked entries were searched. The Python AST contains 89 `@triton.jit` definitions, including 28 inline helpers and 61 entry points. Of the latter, 36 have a training derivative or a related comparison, 21 are backward-only, and 4 have no derivative to replace. No handwritten Triton JVP was found. AOT specs importing kernels, tuning candidates, dtypes and flags do not count as extra definitions. External CUTLASS and CK submodules are separate C++ dependencies.
+
+A split may itself serve as the derivative of a concat and vice versa. Each is counted once as a primal. A plus sign in the reference column denotes more work in the backward, including reductions. An identity can be a returned alias. Multi-launch comparisons must stay separate from single-kernel numbers.
+
+## Primal candidates
+
+| ID | Source | Case | Handwritten backward | Status | Scope |
+|---:|---|---|---|---|---|
+| 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | pending | Generic tiled GEMM. Matrix and vector bias. |
+| 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | hardware | SM100 descriptor path, warp specialization. |
+| 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | hardware | TLX warp specialization. Explicit forward only. |
+| 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | hardware | TLX persistent dispatch. |
+| 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | pending | Only full precision Y carries a training seed. FP8 and scale are metadata. |
+| 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | pending | FP8 side output. Fused replay in HSTU projection, full precision training path. |
+| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | surrogate | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
+| 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | pending | Ragged attention, masked loops. Delta query is an inference specialization. |
+| 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | dormant | Persistent grid with no host launch in this checkout. |
+| 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | pending | Separate RNG family. Replay must match forward masks. |
+| 30 | [`_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L393) | `ln-dropout` | 32 + 33 | pending | Optional extra 28. RMS, activation, concat, dropout and Y replay are configurations. |
+| 34 | [`_group_norm_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1767) | `group-dropout` | 35 + 36 | pending | Group norm with optional replay. |
+| 37 | [`_helion_ln_mul_dropout_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2626) | `helion-dropout` | 38 + 39 | pending | Checked-in Triton generated by Helion. |
+| 41 | [`jagged_dense_bmm_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L370) | `jagged-bmm` | 41 + 42 or 43 | pending | With or without bias. Some backward paths also reduce split-K partials. |
+| 44 | [`jagged_dense_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L875) | `broadcast-add` | 45 + identity | pending | Broadcast with per-segment reductions. |
+| 47 | [`concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1540) | `concat` | 50 | pending | Single row, optional dense side or replace. |
+| 48 | [`concat_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1578) | `concat-prefix` | 51 | pending | Move a prefix from B to the front. |
+| 50 | [`split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1689) | `split` | 47 | pending | Two output seeds. |
+| 51 | [`split_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1725) | `split-prefix` | 48 | pending | Two seeds, prefix to B. |
+| 53 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2568) | `concat-multi` | 56 | pending | Multirow schedule and replace. |
+| 54 | [`concat_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2614) | `concat-prefix-multi` | 57 | pending | Multirow schedule, prefix. |
+| 56 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2747) | `split-multi` | 53 | pending | Multirow schedule, optional skip-left. |
+| 57 | [`split_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2791) | `split-prefix-multi` | 54 | pending | Multirow schedule, prefix and optional skip-left. |
+| 58 | [`_helion_split_2d_jagged_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2839) | `helion-split` | 47 or 53 | pending | Also used for Helion concat backward. |
+| 62 | [`_concat_2D_jagged_jagged_lb_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L111) | `concat-lb` | 64 | pending | Load balanced, optional replace. |
+| 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | pending | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
+| 67 | [`_jagged_reverse_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L106) | `jagged-reverse` | 67 | pending | Self inverse on mapped rows. Padding rows have zero derivative. |
+| 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | pending | Separate jagged_tensors implementation and launcher. |
+| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | pending | Two outputs, optional skip-left. |
+| 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | pending | Separate jagged_tensors single-row implementation. |
+| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | pending | Two outputs, explicit totals. |
+| 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | pending | No affine parameters. |
+| 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | pending | Swish is a specialization. Reductions and saved statistics. |
+| 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | pending | SiLU and per-head striding are configurations. |
+| 84 | [`_add_timestamp_position_embeddings_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L66) | `position` | 85 + identity | pending | Two sorted index streams, two shared tables. |
+| 89 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton_aot/triton_addmm.py#L151) | `aot-addmm` | torch.mm ×2, optional sum | pending | Separate Triton source in triton_aot. |
+
+## Backward-only kernels
+
+| ID | Source | Role or callers |
+|---:|---|---|
+| 8 | [`_colsum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_colsum_finalize.py#L38) | Finalize column sums for preprocessing |
+| 26 | [`_hstu_attn_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L2503) | 22, also used as reference for 23 |
+| 31 | [`_ln_mul_dropout_bwd_dx_du_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L533) | 29 |
+| 32 | [`_ln_mul_dropout_bwd_dx_du`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L769) | 30 or 11 |
+| 33 | [`_ln_mul_dropout_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1024) | 31 and 32 partial reductions |
+| 35 | [`_group_norm_mul_dropout_bwd_dx_du`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L1858) | 34 |
+| 36 | [`_group_norm_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2223) | 35 partial reduction |
+| 38 | [`_helion_ln_mul_dropout_bwd_dx_du`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2799) | 37 |
+| 39 | [`_helion_ln_mul_dropout_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L2960) | 38 partial reduction |
+| 40 | [`_copy_u_grad_and_column_sum_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_preprocess_bwd.py#L27) | Copy dU and reduce projection bias |
+| 42 | [`_jagged_jagged_bmm_reduce_sum`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L493) | 41 dense + bias |
+| 43 | [`_jagged_jagged_bmm_reduce_sum_splitk`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L642) | 41 alternative split-K |
+| 45 | [`jagged_reduce_sum`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L928) | 44 dense gradient |
+| 76 | [`_layer_norm_bwd_dx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L334) | 74 |
+| 77 | [`_weighted_layer_norm_bwd_dx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L377) | 75 or 10 |
+| 78 | [`_weighted_layer_norm_bwd_large_n`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L561) | 75 large row count |
+| 79 | [`_layer_norm_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L657) | 77 and 78 partial reductions |
+| 81 | [`_weighted_rms_norm_bwd_dx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1250) | 80 unused legacy lock-based variant |
+| 82 | [`_weighted_rms_norm_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1316) | 80, optional SiLU |
+| 83 | [`_rms_norm_bwd_dwdb`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1432) | 82 partial reduction |
+| 85 | [`_add_embeddings_bwd_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_position.py#L191) | 84 table reductions |
+
+## Other entry points
+
+| ID | Source | Role or callers |
+|---:|---|---|
+| 9 | [`_quantize_fp8_per_row_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L40) | Quantization only, no training pullback |
+| 28 | [`_generate_random_mask`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L109) | Passive randomness only |
+| 87 | [`_swiglu_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L125) | Inference only, no handwritten VJP |
+| 88 | [`_swiglu_fwd_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L598) | Inference only, no handwritten VJP |
+
+## Inline JIT helpers
+
+| ID | Source | Role or callers |
+|---:|---|---|
+| 2 | [`_compute_pid`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L622) | 4–6 |
+| 3 | [`_addmm_persistent_tile_body`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L632) | 4 |
+| 7 | [`acc_dq`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_attention_utils.py#L28) | 26 |
+| 13 | [`_hstu_attn_fwd_one_block`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L379) | 14 |
+| 14 | [`_hstu_attn_fwd_compute`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L476) | 22, 23 |
+| 15 | [`_hstu_attn_fwd_compute_main_loop_tlx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L728) | 21 |
+| 16 | [`_hstu_attn_fwd_compute_main_loop_tlx_pipelined`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L855) | 21 |
+| 17 | [`_hstu_attn_fwd_load_K_or_V`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1085) | 15, 16, 20 |
+| 18 | [`_hstu_attn_fwd_load_Q`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1120) | 20 |
+| 19 | [`_hstu_attn_fwd_caculate_range`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1167) | 14, 21 |
+| 20 | [`_hstu_attn_fwd_load_Q_K_V`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1209) | 21 |
+| 21 | [`_hstu_attn_fwd_compute_tlx`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1422) | 22 |
+| 24 | [`_hstu_attn_bwd_one_block`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1933) | 25 |
+| 25 | [`_hstu_attn_bwd_one_col_block`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L2059) | 26 |
+| 27 | [`rand3x`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L100) | 29–32 |
+| 46 | [`concat_2D_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1442) | 47, 48 |
+| 49 | [`split_2D_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1612) | 50, 51 |
+| 52 | [`concat_2D_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2447) | 53, 54 |
+| 55 | [`split_2D_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2652) | 56, 57 |
+| 59 | [`_lb_offsets_key`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L39) | 60, 61 |
+| 60 | [`_lb_find_batch_bounds`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L47) | 62, 63 |
+| 61 | [`_lb_narrow_batches`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L83) | 62, 63 |
+| 63 | [`_concat_2D_jagged_jagged_lb_bwd_side`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L222) | 64 |
+| 65 | [`_scalar_upper_bound`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L47) | 67 |
+| 66 | [`_copy_subtile`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L68) | 67 |
+| 68 | [`_concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L310) | 69 |
+| 70 | [`_split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L451) | 71 |
+| 86 | [`_compute_pid_swiglu`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L105) | 87 |
