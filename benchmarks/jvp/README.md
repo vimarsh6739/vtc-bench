@@ -134,6 +134,44 @@ The code hash covers the native text section when `llvm-readobj` is available
 and the complete cubin otherwise. Correctness always reruns. Use `--retime`
 to replace a matching measurement. `--check-only` skips the timing cache.
 
+## Attention and SwiGLU JVP performance
+
+On an RTX 5090, the six changed kernels went from a geometric mean of
+1.036× upstream time with [dev30](https://github.com/EnzymeAD/vtc/commit/a5607c1c7ad1125ef8bd942e54dd88dbe30d8cff)
+to 0.931× with [dev31](https://github.com/EnzymeAD/vtc/commit/560159606d6fec0be09e5c692484bd8e7d665ee9).
+Both use `fast_math=True`, seed 42 and the same fixed launches. Each
+ratio divides VTC time by the handwritten kernel measured in the same
+run. The last column repeats dev31 with the order reversed.
+
+| Kernel | dev30 / upstream | Upstream (µs) | dev31 (µs) | dev31 / upstream | VTC first |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [`wan-sparse`][wan-sparse] | 1.140× | 15.552 | 15.776 | 1.014× | 1.023× |
+| [`wan-self`][wan-self] | 1.119× | 40.961 | 40.769 | 0.995× | 0.996× |
+| [`opd-swiglu`][opd-swiglu] | 1.112× | 51.777 | 45.952 | 0.887× | 0.888× |
+| [`tvm-attn`][tvm-attn] | 1.099× | 24.289 | 25.120 | 1.034× | 1.036× |
+| [`wan-cross`][wan-cross] | 0.787× | 13.025 | 9.248 | 0.710× | 0.705× |
+| [`region-attn`][region-attn] | 1.011× | 11.681 | 11.584 | 0.992× | 0.997× |
+
+* [Online attention](https://github.com/EnzymeAD/Enzyme-JAX/commit/57f99ced404a284ffdb68c12817748ba5f948f58)
+  drops from five reductions to three by omitting a cancelling shift
+  derivative before forward AD. In `wan-sparse` the compiler follows the
+  three normalization values through two nested loops without inspecting
+  the sparsity pattern. Register use falls from 255 to 232 and spills from
+  two to zero. TVM stores the raw mass through a write-only `Const`
+  argument. Requesting that mass's tangent disables the rewrite.
+* [Stable FP64 sigmoid](https://github.com/EnzymeAD/Enzyme-JAX/commit/ea3f5eda2549dcfbcfc5d5b0c7be3a5b54515ccf)
+  shares a reciprocal between the primal and derivative. SwiGLU goes
+  from two exponentials and three divisions to one of each in TTIR.
+* [Scheduling the independent dot first](https://github.com/EnzymeAD/Enzyme-JAX/commit/a1120a6ebc4a4bc48b263ea180985a97a64788f6)
+  shortens the live range of the shared value tile. Without this change,
+  `region-attn` took 12.19 µs after shift detachment in a separate probe.
+  The two tangent products retain their accumulation order.
+
+All 14 fixed cases passed the independent FP64 checks on both sides.
+Only these six changed native code, and all six also passed with seed 47.
+Including the eight unchanged cases with matching cached timings, dev31
+took 0.868× upstream time across all 14 by geometric mean.
+
 ## Sinkhorn JVP performance
 
 On an RTX 5090, both kernels use the fixed 16 × 64 preset, four warps,
