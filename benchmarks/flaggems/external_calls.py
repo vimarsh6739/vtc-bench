@@ -17,6 +17,7 @@ CASES = {
     "atan_kernel": "atan",
     "_atan_dense": "atan",
     "atan2_kernel": "atan2",
+    "angle_func": "angle",
     "atanh_func": "atanh",
     "tan_func": "tan",
     "sinh_kernel": "sinh",
@@ -34,7 +35,7 @@ def probe(name):
     x = torch.linspace(0.1, 0.85, 137, device="cuda")
     y = x.flip((0,)).contiguous() + 0.5
     seed = torch.linspace(-1.0, 1.0, 137, device="cuda")
-    if name in ("atan2_kernel", "pow_func"):
+    if name in ("atan2_kernel", "pow_func", "angle_func"):
         args = (x, y)
     elif name == "pow_func_tensor_scalar":
         args = (x, 1.25)
@@ -47,7 +48,11 @@ def probe(name):
         a.cpu().double().requires_grad_() if i in active else a
         for i, a in enumerate(args)
     )
-    gold = getattr(torch, op)(*ref)
+    gold = (
+        torch.atan2(ref[1], ref[0])
+        if name == "angle_func"
+        else getattr(torch, op)(*ref)
+    )
     expected = torch.autograd.grad(gold, [ref[i] for i in active], seed.cpu().double())
     if name == "_atan_dense":
         out = torch.empty_like(x)

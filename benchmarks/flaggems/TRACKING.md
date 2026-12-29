@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 385 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 308 one-to-one backward comparisons
-are the primary group. 87 comparisons include more than one backward
+The current checkpoint contains 395 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 316 one-to-one backward comparisons
+are the primary group. 89 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 379 distinct differentiated
-definitions. These include 378 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 388 distinct differentiated
+definitions. These include 387 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 379 | Actual differentiated source exercised against FP64 |
-| comparator | 242 | Handwritten side of a validated comparison |
-| blocked | 14 | Reproduced a limitation on the actual primal |
-| candidate | 142 | Review queue of potential additional pairs |
-| separate | 22,487 | Other roles or blockers documented per definition |
+| validated | 388 | Actual differentiated source exercised against FP64 |
+| comparator | 249 | Handwritten side of a validated comparison |
+| blocked | 15 | Reproduced a limitation on the actual primal |
+| candidate | 133 | Review queue of potential additional pairs |
+| separate | 22,479 | Other roles or blockers documented per definition |
 
-The provisional worklist of 535 includes 379 validated definitions and
-14 [reproduced blockers](blockers.csv). Of the
-142 leads, 41 look like direct pairs, 66 need launch accounting, 35
+The provisional worklist of 536 includes 388 validated definitions and
+15 [reproduced blockers](blockers.csv). Of the
+133 leads, 37 look like direct pairs, 61 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1564,4 +1564,53 @@ python benchmarks/flaggems/distance_probe.py guard
 python benchmarks/flaggems/reference_issues.py
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{pdist,cdist}{,_forward,_backward}.py)
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{grid_sampler_2d,grid_sampler_3d,cudnn_grid_sampler}{,_backward}.py tests/test_grid_sampler.py)
+```
+
+## Resizing, signs and scaled magnitudes
+
+* Bicubic sampling uses the original row interpolation and the five forward
+  configurations. A small gather takes one handwritten launch. A wide
+  output takes two, one per axis. Both use a single VTC reverse. Specialize
+  the coordinate precision and represent the cubic polynomial in Horner
+  form. Match the explicit inverse scales when the output size is supplied
+  too, and honor the exact copy case. For deterministic algorithms traverse
+  each plane serially so no programs compete for a source pixel. This is
+  a correctness path and a scheduling opportunity. The bicubic backward
+  file passed 854 checks with four skips.
+* On a single row, a scalar program ID can fold to zero. With fast math,
+  a zero filter coefficient times an infinite cotangent then gives zero
+  instead of NaN. The independent `row` probe below reproduces the loss
+  of the IEEE product. Decoding the same row from flat pixel indices
+  (`pixel`) passes. Only the singleton-height path needs this workaround.
+* Each antialiased filter has separate enlargement and general kernels.
+  Bound the grid-stride and plane loops, specialize the support dimensions
+  and guard stores for the bicubic modulo-addressed tiles. The generated
+  reverses use FP32 accumulators reset between tuning candidates. The
+  original tuning space remains intact. These cases compare to the fused
+  backward. A hand dispatch to matrix multiplication for other sizes is
+  outside these timings. All 112 quick checks passed. Both sides passed
+  the six resizing comparisons in FP32 (two shapes), FP16 and BF16 (tail).
+* Real phase is locally constant. The frozen angle backward needs explicit
+  constexpr tuple bindings on this Triton. Complex angle calls external
+  atan2 and is blocked separately. Both tensor and scalar copysign now
+  express the zero-magnitude case as positive zero before selecting the
+  sign bit. This preserves signed output and the zero subgradient.
+  The quick sign and angle run passed 107 checks.
+* Hypot differentiates both components in one launch against two hand
+  launches. Use complementary selections on equal magnitudes, preserve the
+  scaled finite formula and use the unscaled norm at zero and infinity.
+  The library-free origin probe reports (0, 0) for sqrt of the sum of
+  squares where autograd gives two NaNs. Using reciprocal rsqrt only
+  for the exceptional norm restores those singular derivatives.
+  This is a numerical convention to investigate in the sqrt rule. The
+  final operator passed 21 quick checks including special values. The
+  comparison includes ties and the tests check each active subset.
+
+```bash
+python benchmarks/flaggems/zero_weight_probe.py row
+python benchmarks/flaggems/zero_weight_probe.py pixel
+python benchmarks/flaggems/origin_probe.py
+python benchmarks/flaggems/external_calls.py angle_func
+python run-benchmark.py flaggems --check-only --op bicubic bicubic_wide bilinear_aa bilinear_aa_down bicubic_aa bicubic_aa_down
+python run-benchmark.py flaggems --check-only --op angle_real copysign copysign_scalar hypot
 ```

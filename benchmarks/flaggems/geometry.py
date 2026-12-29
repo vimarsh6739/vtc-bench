@@ -15,7 +15,15 @@ SAMPLE = (
     "grid_3d_reflect",
     "cudnn_grid",
 )
-OPS = (*SAMPLE, *AFFINE, "reflection_pad2d_copy")
+RESIZING = (
+    "bicubic",
+    "bicubic_wide",
+    "bilinear_aa",
+    "bilinear_aa_down",
+    "bicubic_aa",
+    "bicubic_aa_down",
+)
+OPS = (*RESIZING, *SAMPLE, *AFFINE, "reflection_pad2d_copy")
 
 
 def make(op, config, rand, generated):
@@ -23,6 +31,32 @@ def make(op, config, rand, generated):
     import torch.nn.functional as F
 
     tail = config == "tail"
+    if op in RESIZING:
+        cubic = op.startswith("bicubic")
+        aa = "_aa" in op
+        wide = op == "bicubic_wide"
+        if wide:
+            src, dest = ((47, 61), (94, 122)) if tail else ((64, 64), (128, 128))
+        elif op.endswith("_down"):
+            src, dest = ((11, 13), (5, 7)) if tail else ((32, 64), (16, 32))
+        else:
+            src, dest = ((7, 9), (13, 17)) if tail else ((16, 32), (32, 64))
+        mode = "bicubic" if cubic else "bilinear"
+        name = ("_upsample_" + mode + "2d_aa") if aa else "upsample_bicubic2d"
+        align = tail and not wide
+        x = rand(2, 3, *src)
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda x: getattr(fg, name)(x, dest, align),
+            lambda x: F.interpolate(
+                x, size=dest, mode=mode, align_corners=align, antialias=aa
+            ),
+            lambda xs, ys, dy: getattr(fg, name + "_backward")(
+                dy[0], dest, x.shape, align
+            ),
+            handwritten_launches=2 if wide else 1,
+        )
     if op in SAMPLE:
         d = 3 if op.startswith("grid_3d") else 2
         cudnn = op == "cudnn_grid"

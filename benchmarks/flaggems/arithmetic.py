@@ -6,6 +6,10 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "copysign",
+    "copysign_scalar",
+    "angle_real",
+    "hypot",
     "clamp",
     "clamp_min",
     "clamp_max",
@@ -30,6 +34,41 @@ def make(op, config, rand, generated):
     y = rand(*shape)
     args = {"x": x, "y": y}
     active = ("x", "y")
+    if op == "angle_real":
+        bwd = fg.angle_backward
+        if not generated:
+            if __package__:
+                from .compat import explicit_tuples
+            else:
+                from compat import explicit_tuples
+            bwd = explicit_tuples(bwd, "angle_backward_kernel")
+        x[0, 0] = 0.0
+        return Case(
+            {"x": x},
+            ("x",),
+            fg.angle,
+            torch.angle,
+            lambda xs, ys, dy: bwd(dy[0], xs[0]),
+        )
+    if op == "copysign":
+        x[:, 0] = 0.0
+        y[0, 0] = -0.0
+        return autograd_case(args, active, fg.copysign, torch.copysign)
+    if op == "copysign_scalar":
+        x[0, :2] = 0.0
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda a: fg.copysign(a, -0.0),
+            lambda a: torch.copysign(a, -0.0),
+        )
+    if op == "hypot":
+        y[::8, :] = x[::8, :].abs() + 0.25
+        x[::8, :] = -y[::8, :]
+        y[(x == 0) & (y == 0)] = 1.0
+        return autograd_case(
+            args, active, fg.hypot, torch.hypot, handwritten_launches=2
+        )
     if op in ("clamp", "clamp_min", "clamp_max"):
         x[0, :3] = torch.tensor([-0.5, 0.0, 0.5], dtype=x.dtype)
         bounds = {"clamp": (-0.5, 0.5), "clamp_min": (-0.5,), "clamp_max": (0.5,)}[op]
