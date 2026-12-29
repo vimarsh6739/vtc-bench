@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 97 FP32 tail comparisons. Both checkouts
-passed independent FP64 checks. The 87 one-to-one backward comparisons
-are the primary group. 8 comparisons include more than one backward
+The current checkpoint contains 119 FP32 tail comparisons. Both checkouts
+passed independent FP64 checks. The 107 one-to-one backward comparisons
+are the primary group. 10 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 100 distinct differentiated
+Counting shared primals once, the cases exercise 124 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Each of these full chains has one handwritten comparator.
@@ -74,15 +74,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 100 | Actual differentiated source exercised against FP64 |
-| comparator | 98 | Handwritten side of a validated comparison |
+| validated | 124 | Actual differentiated source exercised against FP64 |
+| comparator | 104 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 328 | Review queue of potential additional pairs |
-| separate | 22,726 | Other roles or blockers documented per definition |
+| candidate | 308 | Review queue of potential additional pairs |
+| separate | 22,716 | Other roles or blockers documented per definition |
 
-The provisional worklist of 439 includes 100 validated definitions and
+The provisional worklist of 443 includes 124 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-328 leads, 182 look like direct pairs, 105 need launch accounting, 37
+308 leads, 162 look like direct pairs, 105 need launch accounting, 37
 have index or tie semantics and 4 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -476,4 +476,70 @@ python benchmarks/flaggems/reproduce.py product_static
 python benchmarks/flaggems/reproduce.py rms_runtime
 python benchmarks/flaggems/reproduce.py stream_runtime
 python benchmarks/flaggems/reproduce.py stream_static
+```
+
+### Linear reductions and permutations
+
+* Generic full sum and mean each use two primal kernels. Each pullback
+  evaluates a linear kernel at zero, without saving partials. Dimension
+  overloads use the selected primal and the actual grid and compile-time
+  settings returned by LibEntry. No input tensor is retained. A permutation
+  view inverts multi-axis compression. The mean vectorized path starts at
+  K=1024. Standalone mean_backward and vendor forward hooks are distinct
+  entry points. The comparisons use the generic autograd nodes.
+* All nine comparisons passed. In the complete quick test files 255
+  tests passed and 563 were skipped. Three large mean forward tests ran
+  out of device memory when building the FP64 reference. All four
+  large-inner-dimension cases passed on rerun with the CPU reference.
+* Channel shuffle and the two flipud kernels normally use another
+  invocation of the forward with inverse parameters. The reference picks
+  the dense inverse for a contiguous seed even on a transposed flipud
+  input. Narrow copy differentiates the actual subset selection, leaving
+  every unselected coordinate zero. A non-dense or misaligned seed is
+  packed with FlagGems. These tests first had 433 passes and one forbidden
+  dispatch in narrow copy. After the packing and fresh-allocation fixes
+  all 53 selected dispatch and gradient tests passed.
+* Rot90 reuses the signed stride plan and existing autotuner. 60 tests
+  passed, including the tiled and strided paths. Roll exercises four
+  Triton definitions with the original normalized shifts. The large
+  last-axis path needs at least 2^20 elements. CPU, high-rank and complex
+  roll inputs have a separate host implementation. 38 tests passed with
+  11 skips. The multi-axis profiler counts one generated kernel and two
+  fills for the zero evaluation point and fresh gradient. A future
+  compiler or runtime could remove the unused point and prove complete
+  gradient coverage for permutations. Omitting initialization at the
+  caller today would violate the zeroed-gradient promise.
+
+```bash
+python -m pytest -q --quick tests/test_{sum,sum_backward,mean}.py -k 'not large_innerdim'
+python -m pytest -q --quick tests/test_mean.py --ref cpu -k large_innerdim
+python -m pytest -q --quick tests/test_{flipud,channel_shuffle,channel_shuffle_backward,narrow_copy,narrow_copy_backward,roll}.py
+python -m pytest -q --quick tests/test_rot90.py -k 'backward or invalid or test_rot90['
+```
+
+### BCE with logits
+
+All four score kernels have separate entries. Inputs and labels are active
+in the benchmark and each can be active by itself. Both weights are
+passive and may broadcast. The unreduced VJP is one generated launch.
+The autograd node also supports the two reductions through the original
+sum and mean kernels. Replace libdevice log1p and exp with a compensated
+native logarithm and a consistently signed exponential. When using
+positive weights, keep the label costs separate so the target pullback
+at a negative infinite logit does not subtract two infinities. Retain
+the original indeterminate loss there.
+
+The upstream BF16 tests compare to a sigmoid rounded before subtraction
+and additional roundings for weighted products. In one run there were
+154 passes and 82 failures (18 randomized cases and 64 boundary cases).
+The exact count in randomized tests can vary. No comparison tolerance was
+changed. All 135 independent tests passed, including the same 96 BF16
+boundary configurations against FP64 autograd. Each sweeps all 65,536
+FP16 bit patterns. Extra cases cover FP16, FP32, both single-activity
+choices, simultaneous derivatives and signed infinities. These rounding
+boundaries matter when exact ATen emulation is required.
+
+```bash
+python -m pytest -q --quick tests/test_binary_cross_entropy_with_logits{,_backward}.py
+python -m pytest -q --quick tests/test_binary_cross_entropy_with_logits_backward.py -k test_logits_
 ```

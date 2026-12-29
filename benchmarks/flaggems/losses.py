@@ -1,12 +1,13 @@
 """Individual scores and complete loss reductions have different scopes."""
 
 if __package__:
-    from .contracts import Case
+    from .contracts import Case, autograd_case
 else:
-    from contracts import Case
+    from contracts import Case, autograd_case
 
 BCE = ("bce", "bce_weight", "bce_sum", "bce_weight_sum")
-OPS = (*BCE, "mse", "mse_mean", "smooth_l1", "smooth_l1_mean", "soft_margin")
+LOGITS = ("bce_logits", "bce_logits_weight", "bce_logits_pos", "bce_logits_both")
+OPS = (*LOGITS, *BCE, "mse", "mse_mean", "smooth_l1", "smooth_l1_mean", "soft_margin")
 
 
 def make(op, config, rand, generated):
@@ -16,6 +17,28 @@ def make(op, config, rand, generated):
     shape = (67, 73) if config == "tail" else (512, 1024)
     x = rand(*shape)
     target = rand(*shape)
+    if op in LOGITS:
+        x[0, 0] = 0
+        args = {"x": x, "target": target.sigmoid()}
+        if op.endswith(("weight", "both")):
+            args["weight"] = rand(*shape).sigmoid()
+        if op.endswith(("pos", "both")):
+            args["pos_weight"] = rand(*shape).sigmoid() + 0.5
+
+        def kwargs(tensors):
+            return dict(zip(tuple(args)[2:], tensors))
+
+        return autograd_case(
+            args,
+            ("x", "target"),
+            lambda x, t, *ws: fg.binary_cross_entropy_with_logits(
+                x, t, **kwargs(ws), reduction=0
+            ),
+            lambda x, t, *ws: F.binary_cross_entropy_with_logits(
+                x, t, **kwargs(ws), reduction="none"
+            ),
+        )
+
     if op in BCE:
         from importlib import import_module
 
