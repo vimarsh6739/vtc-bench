@@ -6,6 +6,10 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "zeta",
+    "zeta_double",
+    "zeta_strided",
+    "zeta_strided_double",
     "special_log1p",
     "special_i0",
     "special_logit",
@@ -31,6 +35,37 @@ def scipy_gammaincc(a, x):
 def make(op, config, rand, generated):
     from importlib import import_module
     import torch
+
+    if op.startswith("zeta"):
+        mod = import_module("flag_gems.ops.special_zeta")
+        strided = "strided" in op
+        shape = (
+            (4, 512 if config == "tail" else 4096)
+            if strided
+            else (2063 if config == "tail" else 16384,)
+        )
+        x = rand(*shape).abs() + 1.25
+        q = rand(*shape).abs() + 0.5
+        if strided:
+            x, q = x.t(), q.t()
+        args = dict(x=x, q=q)
+        options = dict(
+            registered_ops=("mul", "mul_scalar", "neg", "add"),
+            handwritten_launches=5,
+            capture_graph=not strided,
+        )
+        if generated:
+            return Case(
+                args,
+                ("q",),
+                mod.special_zeta,
+                torch.special.zeta,
+                lambda xs, ys, dy: mod.positive_zeta_vjp(dy[0], *xs),
+                **options,
+            )
+        return autograd_case(
+            args, ("q",), mod.special_zeta, torch.special.zeta, **options
+        )
 
     if op.startswith("special_"):
         return _aliased(op, config, rand, generated)

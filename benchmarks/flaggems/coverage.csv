@@ -868,7 +868,7 @@ ops/adaptive_max_pool3d.py:352:_merge_outd1_indices_kernel,generic,entry,forward
 ops/adaptive_max_pool3d.py:389:_fill_identity_indices_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,generic,entry,backward,derivative,comparator,none,,adaptive_max_pool3d_cooperative|adaptive_max_pool3d_depth|adaptive_max_pool3d_depth_spatial|adaptive_max_pool3d_direct,
 ops/add.py:35:add_func,generic,pointwise,forward,single,validated,observed,ops/add.py:67:_add_backward_kernel,add,
-ops/add.py:43:add_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
+ops/add.py:43:add_func_tensor_scalar,generic,pointwise,forward,host,comparator,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,xlog1py|xlog1py_st|zeta|zeta_double|zeta_strided|zeta_strided_double,
 ops/add.py:51:add_func_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
 ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,comparator,none,,add|matrix_exp_sum|matrix_exp_sum_double|nvidia_add,
 ops/addbmm.py:31:_addbmm_kernel,generic,entry,forward,single,validated,observed,ops/addbmm.py:144:addbmm_backward_kernel,addbmm,
@@ -2343,7 +2343,7 @@ ops/log.py:93:log_backward_strided,generic,pointwise,backward,derivative,compara
 ops/log10.py:29:log10_func,generic,pointwise,forward,single,validated,observed,ops/log10.py:34:_log10_grad|ops/log10.py:47:_log10_backward_kernel,log10,
 ops/log10.py:34:_log10_grad,generic,helper,device,helper,comparator,none,,log10,
 ops/log10.py:47:_log10_backward_kernel,generic,entry,backward,derivative,comparator,none,,log10,
-ops/log1p.py:29:log1p_func,generic,pointwise,forward,single,validated,observed,ops/log1p.py:71:_log1p_backward_grad|ops/log1p.py:93:_log1p_backward_kernel,log1p,
+ops/log1p.py:29:log1p_func,generic,pointwise,forward,single,validated,observed,ops/log1p.py:71:_log1p_backward_grad|ops/log1p.py:93:_log1p_backward_kernel,log1p|xlog1py|xlog1py_ts,
 ops/log1p.py:71:_log1p_backward_grad,generic,helper,device,helper,comparator,none,,log1p,
 ops/log1p.py:93:_log1p_backward_kernel,generic,entry,backward,derivative,comparator,none,,log1p|special_log1p,
 ops/log1p_.py:28:log1p_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2580,10 +2580,10 @@ ops/msort.py:67:msort_kernel,generic,entry,forward,unpaired,separate,none,,,No p
 ops/mul.py:117:_widen_fp8,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:126:_store_mul_result,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:200:_mul_contiguous_tile,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,lerp_tensor|mul,
-ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,lerp_head|lerp_tail|mul_scalar|sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right|sub|sub_st,
-ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_2d,
-ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_nd,
+ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,lerp_tensor|mul|xlog1py|zeta|zeta_double|zeta_strided|zeta_strided_double,
+ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,lerp_head|lerp_tail|mul_scalar|sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right|sub|sub_st|xlog1py_st,
+ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_2d|zeta_strided|zeta_strided_double,
+ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_nd|xlog1py_ts,
 ops/mul.py:438:mul_generic_nd_runtime_meta_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_runtime,
 ops/mul.py:496:mul_complex_generic_nd_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex|sub_complex|sub_complex_real|sub_real_complex,
 ops/mul.py:563:mul_complex_generic_nd_runtime_meta_kernel,generic,entry,forward,complex,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_complex_runtime,
@@ -2696,7 +2696,7 @@ ops/neg.py:34:_offset,generic,helper,device,helper,separate,none,,,Device subrou
 ops/neg.py:43:_flip_sign_bit,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/neg.py:61:_negative_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/neg.py:87:_negative_kernel,generic,entry,backward,derivative,comparator,none,,neg,
-ops/neg.py:175:neg_func,generic,pointwise,forward,single,validated,observed,ops/neg.py:87:_negative_kernel,neg,
+ops/neg.py:175:neg_func,generic,pointwise,forward,single,validated,observed,ops/neg.py:87:_negative_kernel,neg|zeta|zeta_double|zeta_strided|zeta_strided_double,
 ops/negative.py:27:negative_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/nested_to_padded_tensor.py:30:_nested_to_padded_tensor_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/new_zeros.py:63:_zero_bytes,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3411,13 +3411,13 @@ ops/special_shifted_chebyshev_polynomial_w.py:62:_compute_w,generic,helper,devic
 ops/special_sinc.py:29:special_sinc_func,generic,pointwise,forward,single,validated,observed,ops/sinc.py:236:_pointwise_flat,special_sinc,
 ops/special_spherical_bessel_j0.py:29:spherical_bessel_j0_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_xlog1py.py:29:_xlog1py_compute,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_xlog1py.py:41:xlog1py_func,generic,pointwise,forward,host,separate,host,@ops/special_xlog1py.py:81:backward,,Check for an equivalent handwritten Triton comparator
-ops/special_xlog1py.py:47:xlog1py_tensor_scalar_func,generic,pointwise,forward,host,separate,host,@ops/special_xlog1py.py:81:backward,,Check for an equivalent handwritten Triton comparator
-ops/special_xlog1py.py:53:xlog1py_scalar_tensor_func,generic,pointwise,forward,host,separate,host,@ops/special_xlog1py.py:81:backward,,Check for an equivalent handwritten Triton comparator
+ops/special_xlog1py.py:41:xlog1py_func,generic,pointwise,forward,host,validated,observed,ops/add.py:43:add_func_tensor_scalar|ops/log1p.py:29:log1p_func|ops/mul.py:235:mul_kernel|ops/true_divide.py:47:_div_flat_kernel,xlog1py,
+ops/special_xlog1py.py:47:xlog1py_tensor_scalar_func,generic,pointwise,forward,host,validated,observed,ops/log1p.py:29:log1p_func|ops/mul.py:384:mul_generic_nd_kernel,xlog1py_ts,
+ops/special_xlog1py.py:53:xlog1py_scalar_tensor_func,generic,pointwise,forward,host,validated,observed,ops/add.py:43:add_func_tensor_scalar|ops/mul.py:275:mul_scalar_kernel|ops/true_divide.py:47:_div_flat_kernel,xlog1py_st,
 ops/special_xlogy.py:28:special_xlogy_func,generic,pointwise,forward,multiple,validated,observed,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,special_xlogy,
 ops/special_zeta.py:35:_zeta_compute,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_zeta.py:242:special_zeta_flat_kernel,generic,entry,forward,host,separate,host,@ops/special_zeta.py:534:backward,,The manual input gradient invokes zeta with a shifted order.
-ops/special_zeta.py:275:special_zeta_strided_kernel,generic,entry,forward,host,separate,host,@ops/special_zeta.py:534:backward,,The manual input gradient invokes zeta with a shifted order.
+ops/special_zeta.py:242:special_zeta_flat_kernel,generic,entry,forward,host,validated,observed,ops/add.py:43:add_func_tensor_scalar|ops/mul.py:235:mul_kernel|ops/neg.py:175:neg_func|ops/special_zeta.py:242:special_zeta_flat_kernel,zeta|zeta_double,
+ops/special_zeta.py:275:special_zeta_strided_kernel,generic,entry,forward,host,validated,observed,ops/add.py:43:add_func_tensor_scalar|ops/mul.py:235:mul_kernel|ops/mul.py:338:mul_broadcast_2d_kernel|ops/neg.py:175:neg_func|ops/special_zeta.py:275:special_zeta_strided_kernel,zeta_strided|zeta_strided_double,
 ops/split_copy.py:31:_split_copy_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/split_copy.py:67:_split_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/split_with_sizes_copy.py:28:split_indexed_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3646,7 +3646,7 @@ ops/triu.py:32:triu_kernel,generic,entry,forward,single,validated,observed,ops/t
 ops/triu.py:63:triu_batch_kernel,generic,entry,forward,single,validated,observed,ops/triu_backward.py:128:_triu_bwd_strided_kernel|ops/triu_backward.py:53:_triu_bwd_rows_kernel,triu_batch,
 ops/triu_backward.py:53:_triu_bwd_rows_kernel,generic,entry,backward,derivative,comparator,none,,triu|triu_batch,
 ops/triu_backward.py:128:_triu_bwd_strided_kernel,generic,entry,backward,derivative,comparator,none,,triu|triu_batch,
-ops/true_divide.py:47:_div_flat_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/true_divide.py:47:_div_flat_kernel,generic,entry,forward,unpaired,comparator,none,,xlog1py|xlog1py_st,
 ops/true_divide.py:88:_div_general_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/true_divide_.py:43:_true_div_flat,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/true_divide_.py:65:_true_div_scalar,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

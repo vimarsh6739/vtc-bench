@@ -28,6 +28,8 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "zeta_strided_double",
+    "zeta_double",
     "lu_unpack_double",
     "lu_upper_double",
     "lu_lower_double",
@@ -106,6 +108,8 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "zeta_strided",
+    "zeta",
     "sub_real_complex",
     "sub_complex_real",
     "sub_complex",

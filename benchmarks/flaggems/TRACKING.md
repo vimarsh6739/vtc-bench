@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 747 FP32, 27 FP16, 2 BF16 and 51 FP64 tail comparisons. Both checkouts
+The current checkpoint contains 752 FP32, 27 FP16, 2 BF16 and 53 FP64 tail comparisons. Both checkouts
 passed independent FP64 checks. The 567 one-to-one backward comparisons
-are the primary group. 254 comparisons include more than one backward
+are the primary group. 261 comparisons include more than one backward
 launch on at least one side. 4 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 639 distinct differentiated
-definitions. These include 637 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 644 distinct differentiated
+definitions. These include 642 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,13 +75,13 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 639 | Actual differentiated source exercised against FP64 |
-| comparator | 432 | Handwritten side of a validated comparison |
+| validated | 644 | Actual differentiated source exercised against FP64 |
+| comparator | 434 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,167 | Other roles or blockers documented per definition |
+| separate | 22,160 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 666 includes 639 validated definitions,
+The reviewed comparison set of 671 includes 644 validated definitions,
 27 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -3722,4 +3722,50 @@ the frozen code calls generic primitives such as multiplication.
 python run-benchmark.py flaggems --op lerp_tensor lerp_head lerp_tail sub sub_st sub_ts --check-only
 python run-benchmark.py flaggems --op sub_complex sub_complex_real sub_real_complex --config dense --check-only
 python run-benchmark.py flaggems --op lerp_tensor sub sub_ts sub_complex --replays 7
+```
+
+### Special products and the Hurwitz zeta recurrence
+
+* All three tensor/scalar forms of `special_xlog1py` differentiate
+  the original product of x and the log of 1 + y. The frozen final
+  zero-value selection at x = 0 erases the x slope if differentiated
+  literally. On the regular domain the product already gives the
+  correct value there. Use a constexpr to differentiate the product
+  before that presentation rule, keeping the complete forward selection
+  for zeros, NaNs and singular arguments. Use the saved operands and
+  only the requested activities. The frozen VJP has five, two or three
+  registered primitive launches. The tensor-first scalar case requires
+  eager timing for a scalar copy. All 76 selected tests passed in the
+  three `test_special_xlog1py*` files. Both profiles passed in FP32
+  and the tails passed in FP16 and BF16.
+* The original flat and strided zeta JITs both failed AD at their grid
+  stride loop with `could not compute the adjoint for this operation`
+  on `scf.while`. The two loop forms below reproduce this outside
+  FlagGems. Express the program count as a range. For each grid in
+  reverse use its known maximum visits with the existing masks.
+  On finite x > 1 and finite q > 0, nine increments bring each
+  unfinished q to at least nine, even if floating-point rounding
+  absorbs a tiny positive fraction. One more guarded increment covers
+  equality. The original unbounded recurrence stays in the general
+  path. Use exp of the log times the exponent for positive bases
+  only, to avoid the missing reverse rule for external power.
+  The Bernoulli terms, convergence masks and dtype choices are shared.
+* `positive_zeta_vjp` takes the original matching tensors and seed.
+  It requires the positive domain and dense nonoverlapping q storage
+  in the strided case. The original node for negative arguments
+  remains separate. The order is passive, as in the only supported
+  reference derivative. The reference invokes zeta again at a shifted
+  order. Its complete CUDA VJP has five Triton launches. Strided
+  comparisons include stride metadata copies in eager GPU timing.
+  Flat and strided FP32 and FP64 comparisons passed on both profiles,
+  and 32 quick tests passed in `tests/test_special_zeta.py`.
+  Supporting active while loops or proving their bounds in the
+  compiler would reduce the need for caller specialization.
+
+```bash
+python benchmarks/flaggems/while_probe.py grid
+python benchmarks/flaggems/while_probe.py recurrence
+python benchmarks/flaggems/while_probe.py bounded
+python run-benchmark.py flaggems --op xlog1py xlog1py_ts xlog1py_st --dtype bf16 --check-only
+python run-benchmark.py flaggems --op zeta zeta_strided zeta_double zeta_strided_double --check-only
 ```

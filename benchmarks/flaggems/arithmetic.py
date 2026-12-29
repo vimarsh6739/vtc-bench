@@ -6,6 +6,9 @@ else:
     from contracts import Case, JointVJP, autograd_case
 
 OPS = (
+    "xlog1py",
+    "xlog1py_ts",
+    "xlog1py_st",
     "sub",
     "sub_st",
     "sub_ts",
@@ -61,6 +64,31 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op.startswith("xlog1py"):
+        n = 2063 if config == "tail" else 16384
+        args = {}
+        if op != "xlog1py_st":
+            args["x"] = rand(n)
+            args["x"][::11] = 0.0
+        if op != "xlog1py_ts":
+            args["y"] = rand(n).abs() - 0.5
+
+        def bind(fn):
+            if op == "xlog1py_ts":
+                return lambda x: fn(x, 0.75)
+            if op == "xlog1py_st":
+                return lambda y: fn(0.375, y)
+            return fn
+
+        return autograd_case(
+            args,
+            tuple(args),
+            bind(fg.special_xlog1py),
+            bind(torch.special.xlog1py),
+            handwritten_launches={"xlog1py": 5, "xlog1py_ts": 2, "xlog1py_st": 3}[op],
+            registered_ops=("mul", "mul_scalar", "add", "true_divide", "div"),
+            capture_graph=op != "xlog1py_ts",
+        )
     if op == "sub" or op.startswith("sub_"):
         from importlib import import_module
 
