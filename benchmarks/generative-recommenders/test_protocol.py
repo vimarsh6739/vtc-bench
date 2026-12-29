@@ -51,6 +51,13 @@ class ProtocolTest(unittest.TestCase):
         ref = dict(stack={}, rows=[dict(**fields, median_us={"kernel": 2})])
         vtc = dict(stack={}, rows=[dict(**fields, median_us={"kernel": 3})])
         self.assertEqual(pair(ref, vtc, request)[0]["vtc_over_handwritten"]["kernel"], 1.5)
+        bad = dict(ref, rows=[dict(ref["rows"][0], validation_failures=[{"output": "d_x"}])])
+        self.assertRaises(ValueError, pair, bad, vtc, request)
+        for a, b in ((bad, vtc), (ref, bad)):
+            subset = pair(a, b, dict(request, mode="check"))
+            self.assertFalse(subset[0]["passed"])
+            self.assertEqual(subset[0]["vtc_over_handwritten"], {})
+        self.assertTrue(pair(ref, vtc, dict(request, mode="check"))[0]["passed"])
         vtc["rows"][0]["contract"] = "full-precision-surrogate"
         self.assertRaises(ValueError, pair, ref, vtc, request)
         vtc["rows"][0]["contract"] = "vjp"
@@ -83,6 +90,52 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(pair(ref, vtc, request)[0]["vtc_over_handwritten"], {})
         self.assertRaises(ValueError, pair, ref, ref, request)
         self.assertRaises(ValueError, pair, ref, vtc, dict(request, mode="backward"))
+
+    def test_summary(self):
+        from summarize import summarize
+
+        error = dict(l2=0, linf=0, limits=[0, 0])
+        shape = dict(shape=[1, 4], dtype="torch.float32")
+        op = "jagged-reverse"
+        row = dict(
+            op=op,
+            config="default",
+            contract="vjp",
+            single_backward=True,
+            seed=42,
+            dtype="float32",
+            inputs="input",
+            seeds="seed",
+            active=["values"],
+            layout={"values": shape},
+            outputs=dict(y0=shape, d_values=shape),
+            errors=dict(y0=error, d_values=error),
+            launches=[dict(phase="backward", scratch_per_program=0)],
+        )
+        stack = dict(
+            gpu="GPU",
+            cuda="12.9",
+            python="3",
+            driver="575",
+            packages=dict.fromkeys(("torch", "triton", "vtc", "enzyme-ad"), "build"),
+        )
+        arm = dict(stack=stack, commit="abcdef", dirty=False, rows=[row])
+        request = dict(pairs=[(op, "default")], mode="check", seed=42, dtype="float32")
+        report = dict(
+            schema=1,
+            benchmark_dirty=False,
+            benchmark_commit="abcdef",
+            passed=True,
+            request=request,
+            ref=arm,
+            vtc=arm,
+            comparisons=pair(arm, arm, request),
+        )
+        self.assertIn("`jagged-reverse` | 1 | 0 | 0 | 0 | 0", summarize(report))
+        self.assertRaises(ValueError, summarize, report, require_suite=True)
+        self.assertRaises(ValueError, summarize, dict(report, passed=False))
+        error["linf"] = 0.1
+        self.assertRaises(ValueError, summarize, report)
 
     def test_compatibility(self):
         with tempfile.TemporaryDirectory() as tmp:

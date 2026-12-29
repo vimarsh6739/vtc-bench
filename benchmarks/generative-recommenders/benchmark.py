@@ -141,12 +141,17 @@ def pair(ref, vtc, request):
         if a.get("dispatch") != b.get("dispatch"):
             raise ValueError(f"{key} dispatch mismatch")
         ratios = {}
+        passed = not (a.get("validation_failures") or b.get("validation_failures"))
         if request["mode"] != "check":
+            if not passed:
+                raise ValueError(f"Cannot time {key} after a failed numerical comparison")
             if a.get("timer") != b.get("timer") or a["median_us"].keys() != b["median_us"].keys():
                 raise ValueError(f"{key} timing scopes differ")
             for scope in a["median_us"]:
                 ratios[scope] = b["median_us"][scope] / a["median_us"][scope]
-        rows.append(dict(op=key[0], config=key[1], contract=a["contract"], vtc_over_handwritten=ratios))
+        rows.append(
+            dict(op=key[0], config=key[1], contract=a["contract"], passed=passed, vtc_over_handwritten=ratios)
+        )
     return rows
 
 
@@ -215,6 +220,7 @@ def main():
         ),
         request=request,
         comparisons=rows,
+        passed=all(row["passed"] for row in rows),
         **results,
     )
     path = (
@@ -223,13 +229,27 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     for row, a, b in zip(rows, results["ref"]["rows"], results["vtc"]["rows"], strict=True):
-        print(f"PASS {row['op']}/{row['config']} {args.dtype} {mode} {row['contract']}")
+        status = "PASS" if row["passed"] else "FAIL"
+        print(f"{status} {row['op']}/{row['config']} {args.dtype} {mode} {row['contract']}")
+        if not row["passed"]:
+            for label, arm in (("ref", a), ("vtc", b)):
+                failed = arm["validation_failures"]
+                if not failed:
+                    print(f"  {label} passed")
+                for error in failed:
+                    codes = f" codes={error['code_mismatches']}" if "code_mismatches" in error else ""
+                    print(
+                        f"  {label} {error['stage']} {error['output']} vs FP64 "
+                        f"L2={error['l2']:.5g} Linf={error['linf']:.5g} limits={error['limits']}{codes}"
+                    )
         for scope, ratio in row["vtc_over_handwritten"].items():
             print(
                 f"  {scope} handwritten {a['median_us'][scope]:.3f} us, "
                 f"VTC {b['median_us'][scope]:.3f} us, VTC / handwritten {ratio:.3f}"
             )
     print(path)
+    if not report["passed"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

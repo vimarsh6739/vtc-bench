@@ -9,7 +9,10 @@ From the repository root, use CUDA PyTorch, NumPy and the [pinned VTC
 environment](../../README.md#artifact-evaluation). Leave the two checkouts
 uninstalled. The runner imports one checkout per child process.
 The local [requirements](requirements.txt) extend the VTC pin with
-the exact Triton build and the library's Python dependencies.
+the exact Triton build and the library's Python dependencies. With VTC and
+Triton already installed, the remaining packages are `numpy==2.4.6`,
+`gin-config==0.5.0` and `einops==0.8.2`. The complete suite needs TMA
+and FP8 support. On other GPUs, select individual operators from `--list`.
 
 ```sh
 git submodule update --init -- generative-recommenders-ref generative-recommenders-vtc
@@ -21,7 +24,10 @@ python run-benchmark.py generative-recommenders --list
 python run-benchmark.py generative-recommenders --op jagged-reverse --check-only
 python run-benchmark.py generative-recommenders --op jagged-reverse
 python run-benchmark.py generative-recommenders --op broadcast-add --mode step
-python run-benchmark.py generative-recommenders --op all --config all --check-only
+python run-benchmark.py generative-recommenders --op all --config all --check-only \
+    --output results/generative-recommenders/all-check.json
+python benchmarks/generative-recommenders/summarize.py --require-suite \
+    results/generative-recommenders/all-check.json
 ```
 
 The `single` entries have a single handwritten Triton backward launch.
@@ -37,6 +43,15 @@ Use an idle GPU for performance claims. A cold jagged BMM check can take
 tens of minutes. Upstream enumerates 48 primal tiles and 288 backward
 reduction tiles per new tuning key. The one-time searches are left enabled.
 
+The summary command prints a Markdown table of FP64 errors and generated
+scratch sizes. Omit `--require-suite` for subsets or local changes. To
+check the inventory, checkout compatibility, pairing and reporting logic
+without launching a GPU kernel, run the following.
+
+```sh
+python -m unittest discover -s benchmarks/generative-recommenders
+```
+
 ## Measurement
 
 Every run checks each output and active gradient against CPU FP64 PyTorch
@@ -44,7 +59,26 @@ autograd. The first backward, a zero seed and another nonuniform backward
 exercise tuning, accumulation and seed preservation. Each process fingerprints
 the inputs and cotangents, checks for mutation and records the warmed Triton
 launches. A missing VTC launch or mismatched shape, seed, device or software
-stack fails the comparison.
+stack fails the comparison. The mixed-precision cases use the dtype of
+each result to set its threshold. In particular, FP32 table gradients
+retain FP32 limits even with BF16 sequence inputs.
+
+| Result | Relative L2 limit | Relative infinity norm limit |
+|---|---:|---:|
+| FP32 | 1e-5 | 3e-5 |
+| FP16 | 0.002 | 0.005 |
+| BF16 | 0.008 | 0.016 |
+| Permutations and E4M3FN codes | 0 | 0 |
+
+Both norms divide the error norm by the matching reference norm, floored
+at 1e-30. FP8 codes also have a byte comparison, including signed zeros.
+A zero cotangent must yield exact zeros. In `--check-only` mode, finite
+numerical failures are retained for both workers under `validation_failures`
+and the process exits with status 1. Nonfinite values, shape errors,
+mutations and unexpected launches raise immediately. A timing run aborts
+on a failed check. For example the [position reduction](TRACKING.md#position-embeddings)
+in the frozen implementation fails with `--op position --dtype bfloat16 --check-only`
+while the VTC worker passes.
 
 The default captures the backward only, after the real forward. `--mode step`
 captures forward plus backward. Both use a warmed CUDA graph and measure the
@@ -75,6 +109,13 @@ The primary run used Python 3.13.13, CUDA 12.9, PyTorch
 Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
 JSON includes package versions, GPU UUID, driver, Python, revision IDs,
 dirty flags, input and seed fingerprints, error norms and launch metadata.
+Each warmed Triton launch records the grid, constexpr arguments (including
+selected tiles), warps, CTAs, stages, register count, spills, shared and
+global scratch bytes and cubin hash. See `comparisons[].vtc_over_handwritten`
+for ratios by scope and `ref.rows` or `vtc.rows` for the raw trial medians.
+Each process checks the full API outputs and only the input gradients
+requested by the case. Some upstream APIs always compute all gradients
+internally, including in a weight-only or value-only case.
 
 The default validation dtype is FP32. The FP8 LayerNorm and HSTU
 cases also check the encoded bytes and scales alongside the active
@@ -94,18 +135,50 @@ cuSPARSELt 0.7.1, NVSHMEM 3.4.5 and NCCL 2.32.7. FBGEMM reports a missing
 compatibility-table entry for this pair. The cumsum and jagged round-trip
 checks and upstream numerical tests ran with the registered operators.
 
-Run the following from the fork with `pytest==9.0.3`, `hypothesis==6.152.9`
-and `parameterized==0.9.0` installed. Importing FBGEMM first registers its CUDA ops.
+We used `pytest==9.0.3`, `hypothesis==6.152.9`, `parameterized==0.9.0`
+and `click==8.3.1`. The following commands run from the benchmark root
+in the main VTC environment.
 
 ```sh
-cd generative-recommenders-vtc
-tests=generative_recommenders/ops/tests
-python -m pytest -q --hypothesis-seed=42 "$tests"/vtc_*_test.py
-python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' \
-  -q --hypothesis-seed=42 "$tests/jagged_multirow_test.py" "$tests/jagged_helion_test.py" \
-  "$tests/jagged_tensors_test.py" "$tests/position_test.py" \
-  -k 'not large_tensor and not emit_amd'
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTEST_PLUGINS=_hypothesis_pytestplugin
+export PYTEST_ADDOPTS="-p no:cacheprovider --disable-warnings --hypothesis-seed=42"
+(
+  cd generative-recommenders-vtc
+  tests=generative_recommenders/ops/tests
+  python -m pytest -q "$tests"/vtc_*_test.py
+  python -m pytest -q "$tests/layer_norm_test.py" "$tests/rms_norm_test.py" \
+    "$tests/mm_test.py" "$tests/fp8_test.py" "$tests/fake_signature_test.py" \
+    "$tests/hstu_compute_test.py::HSTUComputeTest::test_layer_norm_mul_dropout_fwd_bias_check" \
+    -k 'not large_tensor and not emit_amd'
+)
 ```
+
+In the FBGEMM environment use the same exports. Import FBGEMM before
+test discovery to register its CUDA operators. The last group samples
+550 upstream attention and composed preprocessing examples. These
+can take hours to compile with the original tuning search.
+
+```sh
+(
+  cd generative-recommenders-vtc
+  tests=generative_recommenders/ops/tests
+  run_upstream_tests() {
+    python -c 'import fbgemm_gpu, pytest, sys; sys.exit(pytest.main(sys.argv[1:]))' -q "$@"
+  }
+  run_upstream_tests "$tests/jagged_multirow_test.py" "$tests/jagged_helion_test.py" \
+    "$tests/jagged_tensors_test.py" "$tests/position_test.py" -k 'not large_tensor and not emit_amd'
+  run_upstream_tests "$tests/triton_fake_trace_test.py" "$tests/hstu_ultra_test.py" \
+    "$tests/hstu_preprocess_bwd_test.py"
+  run_upstream_tests "$tests/hstu_attention_test.py::HSTUAttentionTest::test_attn_triton" \
+    "$tests/hstu_attention_test.py::HSTUAttentionTest::test_delta_attn_triton"
+  run_upstream_tests "$tests/hstu_compute_test.py::HSTUComputeTest::test_preprocess_and_attention"
+)
+```
+
+The storage stress tests were outside the shared device budget. The
+[HSTU projection investigation](TRACKING.md#fused-normalization-gating-and-dropout)
+includes the separately run, failing upstream assertion, all 96 input
+combinations and the independent gradient comparison.
 
 ### Reference compatibility
 
@@ -115,7 +188,8 @@ the worker verifies source and result hashes for each required
 verified modules are imported from the content-addressed directory under
 `results/generative-recommenders/reference-ports/`. All other imports come
 from the pinned submodule. This keeps the source paths in Triton's cache
-keys stable when the selection of operators changes. The patches spell out pointer arithmetic, boundary masks
+keys stable when the selection of operators changes. The patches spell
+out pointer arithmetic, boundary masks
 and zero padding. The explicit TMA addmm case also spells out the identity
 when its unavailable epilogue helper would produce just one subtile.
 The ports leave the handwritten derivative arithmetic and

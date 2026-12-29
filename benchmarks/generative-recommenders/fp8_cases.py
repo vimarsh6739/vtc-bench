@@ -116,7 +116,9 @@ def fp8_hstu(config, seed, generated, rand, case):
             parts.insert(0, x)
         if concat_u:
             parts.insert(0, F.silu(u) if silu else u)
-        return torch.cat(parts, 1) * keep / (1 - prob)
+        values = torch.cat(parts, 1)
+        # The masked branch stores +0, including for negative inputs.
+        return torch.where(keep, values / (1 - prob), 0.0) if training else values
 
     return case(tensors, HSTU.apply, reference, auxiliary=auxiliary)
 

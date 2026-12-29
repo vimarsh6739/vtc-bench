@@ -1,6 +1,7 @@
 """Numerical checks and launch inspection in a single checkout's worker."""
 
 import hashlib
+import math
 from pathlib import Path
 from statistics import median
 from unittest.mock import patch
@@ -32,7 +33,7 @@ def outputs(ys):
     return ys if isinstance(ys, tuple) else (ys,)
 
 
-def compare(actual, expected, exact):
+def compare(actual, expected, exact, *, failures=None, stage=None):
     if not actual or actual.keys() != expected.keys():
         raise AssertionError("Missing output or input gradient")
     errors = {}
@@ -40,18 +41,39 @@ def compare(actual, expected, exact):
         ref = expected[name].detach()
         if y.shape != ref.shape or ref.dtype != torch.float64:
             raise AssertionError(f"{name} shape {y.shape}, expected {ref.shape} in FP64")
-        diff = y.detach().cpu().double() - ref
+        host = y.detach().cpu()
+        diff = host.double() - ref
         peak = float(diff.abs().max()) if y.numel() else 0
         l2 = float(diff.norm() / ref.norm().clamp_min(1e-30))
         linf = peak / max(float(ref.abs().max()), 1e-30) if y.numel() else 0
         limits = (0, 0) if exact else LIMITS[y.dtype]
-        if not (l2 <= limits[0] and linf <= limits[1]):
-            raise AssertionError(
-                f"{name} failed FP64 comparison, relative L2={l2:.5g}, Linf={linf:.5g}, "
-                f"limits={limits}, worst absolute error={peak:.5g}"
-            )
         errors[name] = dict(l2=l2, linf=linf, max_abs=peak, limits=limits)
+        if y.dtype == torch.float8_e4m3fn:
+            # The two zeros have equal numeric values but different codes.
+            codes = ref.to(y.dtype).view(torch.uint8)
+            errors[name]["code_mismatches"] = int((host.view(torch.uint8) != codes).sum())
+        if not (l2 <= limits[0] and linf <= limits[1]) or errors[name].get("code_mismatches"):
+            # Preserve numerical failures in check-only JSON so a reference
+            # mismatch cannot hide the other arm. Never time a failing pair.
+            if failures is None or not all(math.isfinite(x) for x in (l2, linf, peak)):
+                raise AssertionError(
+                    f"{name} failed FP64 comparison, relative L2={l2:.5g}, Linf={linf:.5g}, "
+                    f"limits={limits}, worst absolute error={peak:.5g}, "
+                    f"code mismatches={errors[name].get('code_mismatches', 0)}"
+                )
+            failures.append(dict(output=name, stage=stage, **errors[name]))
     return errors
+
+
+def specialization(source):
+    # Triton 3.9 represents a constexpr by its path through the parameter
+    # list. Record the actual tile, flags and constants used after tuning.
+    result = {}
+    for index, value in source.constants.items():
+        first, *rest = index
+        name = source.fn.arg_names[first] + "".join(f"[{i}]" for i in rest)
+        result[name] = value if isinstance(value, (int, float, bool, str)) or value is None else str(value)
+    return result
 
 
 def describe(kernel, grid, phase):
@@ -62,6 +84,8 @@ def describe(kernel, grid, phase):
         name=kernel.name,
         phase=phase,
         grid=list(grid),
+        constants=specialization(kernel.src),
+        ctas=kernel.metadata.num_ctas,
         warps=kernel.metadata.num_warps,
         stages=kernel.metadata.num_stages,
         registers=kernel.n_regs,
@@ -232,13 +256,15 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
             return tensors(out, ())
         return tensors(out, torch.autograd.grad(out, leaves, upstream, retain_graph=True))
 
-    def check(actual):
-        return compare(actual, expected, case.exact)
+    failures = [] if mode == "check" else None
+
+    def check(actual, stage="timing"):
+        return compare(actual, expected, case.exact, failures=failures, stage=stage)
 
     # Check the very first call as well as the hot path. A tuning trial can
     # leave a nonzero shadow even when a cached call would have been correct.
     saved = fingerprint(ys)
-    check(backward(ys))
+    check(backward(ys), "first")
     if fingerprint(ys) != saved or fingerprint(seeds) != seed_hash or fingerprint(inputs.values()) != before:
         raise AssertionError("The first launch modified an input, output or seed")
     if differentiated:
@@ -246,7 +272,7 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         for key, value in backward(ys, zero).items():
             if key.startswith("d_"):
                 torch.testing.assert_close(value, torch.zeros_like(value), atol=0, rtol=0)
-        check(backward(ys))
+        check(backward(ys), "after-zero")
         if fingerprint(ys) != saved or any(torch.count_nonzero(d) for d in zero):
             raise AssertionError("Backward modified a primal output or a zero seed")
 
@@ -262,7 +288,7 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         ys = forward()
         phase = "backward"
         actual = backward(ys)
-    errors = check(actual)
+    errors = check(actual, "warmed")
     forward_names = [k["name"] for k in launches if k["phase"] == "forward"]
     backward_names = [k["name"] for k in launches if k["phase"] == "backward"]
     matches = [k for k in launches if k["phase"] == "forward" and k["name"] == spec.primal]
@@ -300,6 +326,7 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         },
         outputs={k: dict(shape=list(t.shape), dtype=str(t.dtype)) for k, t in actual.items()},
         errors=errors,
+        validation_failures=failures or [],
         launches=launches,
     )
     if mode != "check":
