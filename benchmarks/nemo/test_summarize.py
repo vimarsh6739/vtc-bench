@@ -1,5 +1,6 @@
 """Check aggregation of the JSON output without a compiler or GPU."""
 
+import csv
 import json
 import unittest
 from copy import deepcopy
@@ -7,6 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from summarize import summarize
+from summarize_counters import METRICS
+from summarize_counters import summarize as summarize_counts
 
 
 def comparison(a, b):
@@ -92,6 +95,56 @@ class TestSummary(unittest.TestCase):
             list(summarize([["test", self.runfile(row)]], events=True))
         with self.assertRaisesRegex(ValueError, "Missing event durations"):
             list(summarize([["test", self.runfile(comparison(1, 2))]], events=True))
+
+    def test_profile_matches_the_timed_launch(self):
+        pair = comparison(1, 2)
+        pair["vtc"]["signature"].update(capability=[12, 0], limits=[1e-6, 1e-5])
+        pair["vtc"]["launches"]["backward"][0].update(name="dot", grid=[9], spills=3)
+        pair["vtc"]["errors"]["grad"].update(linf=0)
+        timings = self.runfile(pair)
+        case = deepcopy(pair["vtc"])
+        case.update(checkout="vtc", profiled=["dot"])
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        prefix = Path(tmp.name) / "profile"
+        series = [["matched", str(prefix), timings]]
+
+        def report():
+            profile = {"benchmark_commit": "runner", "cases": [case]}
+            prefix.with_suffix(".json").write_text(json.dumps(profile))
+            return list(summarize_counts(series))
+
+        def capture(grid="(9, 1, 1)", extra=False):
+            with prefix.with_suffix(".csv").open("w") as f:
+                f.write("==PROF== Connected\n")
+                writer = csv.writer(f, quoting=csv.QUOTE_ALL)
+                writer.writerow(
+                    ["ID", "Kernel Name", "Grid Size", "Block Size", "CC", *[m for m, _ in METRICS.values()]]
+                )
+                writer.writerow([""] * 5 + [unit for _, unit in METRICS.values()])
+                writer.writerow([0, "void at::_scatter_gather_elementwise_kernel<float>"])
+                writer.writerow([1, "dot", grid, "(128, 1, 1)", "12.0", "1,234", 0, 10.5, 30, 1, 2, 3, 4, 5, 6])
+                if extra:
+                    writer.writerow([2, "dot"])
+
+        capture()
+        [data] = report()
+        self.assertEqual((data["kernel"], data["warp_instructions"], data["static_spills"]), ("dot", 1234, 3))
+        self.assertEqual((data["local_sectors"], data["atomic_sectors"]), (3, 11))
+        capture(extra=True)
+        with self.assertRaisesRegex(ValueError, "Unexpected launches"):
+            report()
+        capture(grid="(1, 9, 1)")
+        with self.assertRaisesRegex(ValueError, "dispatch differs"):
+            report()
+        capture()
+        case["errors"]["grad"]["l2"] = 1e-5
+        with self.assertRaisesRegex(ValueError, "failed FP64"):
+            report()
+        case["errors"]["grad"]["l2"] = 0
+        case["launches"]["backward"][0]["cubin_sha256"] = "different"
+        with self.assertRaisesRegex(ValueError, "does not match timed"):
+            report()
 
     def test_mismatched_controls(self):
         row = comparison(1, 2)

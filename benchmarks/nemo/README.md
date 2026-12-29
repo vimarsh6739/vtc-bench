@@ -128,11 +128,24 @@ done
 Pass `--suite /path/to/vtc-bench` to the Python probe to profile a
 different pinned checkout. The JSON includes the kernel sequence,
 grid, launch settings, CUBIN hashes, environment and input digest.
-Keep CSV rows matching the exact names in `profiled`, in order.
-The function filter can also capture PyTorch scatter kernels. Exclude
-those from the Triton counts. A local-memory sector count measures
-requests reaching L1TEX. It does not give DRAM traffic or elapsed
-time. Use the ordinary runner for phase and kernel timings.
+Match the two profiles against independent unprofiled timings from
+the same checkout and environment. Pass the common file prefix of
+the Nsight CSV and probe JSON and a directory of paired timings.
+
+```sh
+python run-benchmark.py nemo --op ctc --config large-bf16 --phase backward --output-dir results/counters
+python run-benchmark.py nemo --op rnnt-joint --config chunked --phase backward --output-dir results/counters
+python benchmarks/nemo/summarize_counters.py --series reference ref results/counters \
+    --series generated vtc results/counters > counters.csv
+```
+
+The [counter report](summarize_counters.py) checks the input signature,
+compiler, launch sequence and CUBIN hashes against the timed reports.
+It uses the order, kernel names, grid and block sizes in the Nsight CSV
+to attach the counts. The function filter can also capture PyTorch's
+scatter kernel. The report excludes that kernel and rejects other
+unexpected launches. A local-memory sector count measures requests
+reaching L1TEX. Use the ordinary runner for elapsed times.
 
 ### Larger RNN-T grids
 
