@@ -24,8 +24,8 @@ are additional work and must be accounted for separately.
 
 | Case | Primal kernel | Handwritten backward | Status and comparison scope |
 | --- | --- | --- | --- |
-| rnnt-kl | `turbo_transducer/rnnt_consistency_triton.py:24` · `_kl_div_fwd_kernel` | `_kl_div_bwd_kernel` | In progress. One. Symmetric KL detaches the target in each direction. The shared logits buffer already contains a gradient in the composite path. |
-| rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | Pending. One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
+| rnnt-kl | `turbo_transducer/rnnt_consistency_triton.py:24` · `_kl_div_fwd_kernel` | `_kl_div_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/c256b447896c3b8c6c9c1129e8f48104b22eb9e3). One. Symmetric KL detaches the target in each direction. The shared logits buffer already contains a gradient in the composite path. |
+| rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | In progress. One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
 | rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | Pending. One diagonal recurrence. Reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | Pending. One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
@@ -67,3 +67,21 @@ in the parent kernel when active.
 | rnnt_joint_fused_vocab_triton | `_load_lattice_rows`, `_load_lattice_row_grads`, `_rnnt_grad_logits`, `_get_lattice_offsets` |
 | rnnt_joint_fused_vocab_consistency_triton | `_online_exp_sums_update`, `_target_blank_logits`, `_target_blank_logits_matmul`, `_limit_logprobs`, `_paired_grad_logits`, `_has_excluded_rows`, `_load_targets_unmasked` |
 | utils_triton | `log_add_exp`, `matmul`, `block_offsets_int64`, `load_rows_block` |
+
+## Integration notes
+
+### RNN-T consistency
+
+The symmetric primal still computes half the product of the difference in
+probabilities and the difference in log probabilities, summed over classes.
+NeMo's PyTorch contract detaches each KL target. The VTC specialization
+takes passive aliases of both logits for the probability weights. This
+keeps a single reverse launch and the original forward rounding. The two
+passive paths can repeat normalizations, a candidate for post-AD common
+subexpression elimination after proving the alias relation. Asymmetric
+KL needs only a constant teacher. The shared log-probability path omits
+the fresh-zero promise and accumulates into both halves of one buffer.
+
+The consistency tests and `TestRnntLogProbsWithConsistency` passed 51
+tests on two RTX 5090s, including FP64 gradcheck, a new nonuniform and
+zero-seed check, the memory bound and non-current-device execution.

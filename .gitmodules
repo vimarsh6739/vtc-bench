@@ -46,3 +46,9 @@
 [submodule "DrainSinkhorn-vtc"]
 	path = DrainSinkhorn-vtc
 	url = ../DrainSinkhorn.git
+[submodule "nemo-ref"]
+	path = nemo-ref
+	url = ../Speech.git
+[submodule "nemo-vtc"]
+	path = nemo-vtc
+	url = ../Speech.git
