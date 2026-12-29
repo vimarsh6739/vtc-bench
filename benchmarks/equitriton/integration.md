@@ -22,9 +22,9 @@ separate output pointer for every nonconstant component through that order.
 
 | Case | File | Primal | Handwritten derivative | Status |
 | --- | --- | --- | --- | --- |
-| direct-0 | `direct/y_0.py` | `zeroth_order_fwd` | `zeroth_order_bwd` | Pending |
-| direct-1 | `direct/y_1.py` | `first_order_fwd` | `first_order_bwd` | Pending |
-| direct-2 | `direct/y_2.py` | `second_order_fwd` | `second_order_bwd` | Pending |
+| direct-0 | `direct/y_0.py` | `zeroth_order_fwd` | `zeroth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/8c65032) |
+| direct-1 | `direct/y_1.py` | `first_order_fwd` | `first_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/8f8418c) |
+| direct-2 | `direct/y_2.py` | `second_order_fwd` | `second_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/a0c348f) |
 | direct-3 | `direct/y_3.py` | `third_order_fwd` | `third_order_bwd` | Pending |
 | direct-4 | `direct/y_4.py` | `fourth_order_fwd` | `fourth_order_bwd` | Pending |
 | direct-5 | `direct/y_5.py` | `fifth_order_fwd` | `fifth_order_bwd` | Pending |
@@ -51,9 +51,33 @@ separate output pointer for every nonconstant component through that order.
 - `TritonSphericalHarmonic.apply` on a list launches a direct kernel per
   order in each direction. Backward must preserve the incoming seed and
   sum into the same coordinate buffer. Test this composition separately.
-- Investigate upstream wrapper argument counts, disconnected autograd
-  outputs, class-level metadata shared between calls, noncontiguous seeds
-  and padded nodes. Check apparent swapped second-order seed channels
-  in cumulative 2–4 with nonuniform and one-hot cotangents.
 - The direct grid helper returns the number of rows, ignoring block size.
   Keep the original grid on both sides. Examine its scheduling cost later.
+
+## Upstream discrepancies and controls
+
+The unmodified spherical harmonic suite on CUDA with e3nn 0.5.8, Torch
+2.12.0a0+git0d62256 and Triton 3.9.0+git5155a9a3 gave 161 passes, 82
+failures, 156 expected failures and 396 XPU skips. Keep the original
+assertions and low-precision marks. Run from either checkout with
+`PYTHONPATH=src python -m pytest -q src/equitriton/sph_harm`.
+
+- The direct convenience function discards every `apply` result and
+  returns a detached leaf, leaving zero coordinate gradients in 54 tests.
+  Its mismatched first-order signature causes another 24 failures. The
+  fork returns the composed autograd call, carries offsets on each context
+  instead of the class, and handles strided seeds and optional arguments.
+  The remaining failures were one direct-10 forward and three cumulative
+  FP32 backwards. Unit seeds conceal the channel error below.
+- In `_triton_{second,third,fourth}_order_bwd`, the `g_2_2` pointer feeds
+  the yz term while the primal stores that term in `sh_2_3`. The pointer
+  for `g_2_3` feeds the diagonal term. For 131 points and nonuniform seeds
+  the three raw FP64 VJPs had relative L2 errors of 0.76, 0.40 and 0.22
+  against e3nn. Routing the two pointers in the opposite order reduced
+  all three to about 2.5e-8. The public wrapper also passes noncontiguous
+  column views as flat buffers and fails to undo the forward mask.
+- In `direct/y_8.py`, both the PyTorch and Triton forward set `VAR11`
+  to y⁷, duplicating `VAR12`. The notebook fragment
+  `notebooks/fwd_implementations/fwd_8.py` specifies y⁸. This changes
+  projection 8, including its sign at (0, −1, 0). The handwritten VJP
+  agrees with the degree-eight polynomial. Treat this as a source error.
