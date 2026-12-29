@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "chunk-state": ("default", "tail"),
     "chunk-cumsum": ("default", "no-bias"),
     "state-passing": ("default", "no-init"),
     "bmm": ("default", "both"),
@@ -190,5 +191,28 @@ def make_case(op, config, dtype, generated):
             return grads[: len(inputs)]
 
         return Case(data, oracle, forward, ("_chunk_cumsum_bwd_kernel",), backward)
+
+    if op == "chunk-state":
+        from mamba_ssm.ops.triton.ssd_chunk_state import chunk_state
+
+        length = 128 if config == "default" else 103
+        steps = torch.rand(2, 4, 2, 64)
+        data = {
+            "B": rand(2, length, 2, 32) * 0.2,
+            "x": rand(2, length, 4, 48),
+            "dt": steps,
+            "dA_cumsum": -(0.01 + steps * 0.1).cumsum(-1),
+        }
+
+        def oracle(B, x, dt, dA_cumsum):
+            padded = 2 * 64 - length
+            b = F.pad(B.repeat_interleave(2, dim=2), (0, 0, 0, 0, 0, padded))
+            u = F.pad(x, (0, 0, 0, 0, 0, padded))
+            factor = dt * (dA_cumsum[..., -1:] - dA_cumsum).exp()
+            return torch.einsum(
+                "bhct,bcthp,bcthn->bchpn", factor, u.reshape(2, 2, 64, 4, 48), b.reshape(2, 2, 64, 4, 32)
+            )
+
+        return Case(data, oracle, chunk_state, ("_chunk_state_bwd_dx_kernel", "_chunk_state_bwd_db_kernel"))
 
     raise ValueError(op)

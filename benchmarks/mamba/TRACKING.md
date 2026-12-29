@@ -25,7 +25,7 @@ are included below.
 | bmm | ssd_bmm.py | `_bmm_chunk_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/60dec38df) | One invocation per active factor with optional accumulated residual |
 | state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/5a42a0aa9) | Recurrent scan, two outputs, block reduction and optional state conversion |
 | chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/2c1e86653) | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
-| chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | Pending | Separate x and B kernels and an alternative stable decay reduction |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/081cf2f5f) | Separate x and B kernels and an alternative stable decay reduction |
 | chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | Pending | Multiple kernels for one scan. CB is a separate BMM primal |
 | angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | Pending | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
 | segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | Pending | Three log outputs. Two backward launches include exponentiation from the consumer |
@@ -137,6 +137,13 @@ are counted once. These are mappings, not additional training targets.
   `strong_zero=True` prevents a masked `0 * exp(100)` from producing
   NaN in softplus reverse. Tests cover exact clamp endpoints, the linear
   branch, both seed conventions and destination padding.
+- **Chunk state** differentiates the original forward together for B, x,
+  time steps and prefix decay. The same grid and autotune candidates
+  are used. The chunk size is now constexpr and the K loop goes to that
+  bound. Existing masks zero all padding, including extra iterations
+  in the tail. The public wrapper has no sequence IDs. A separate raw
+  VJP test covers packed resets. Full and short final chunks passed
+  against the FP64 contraction with nonuniform cotangents.
 
 ## Compiler observations
 
@@ -180,4 +187,17 @@ states in the recurrence would avoid this restriction. No caller tape.
 ```sh
 python benchmarks/mamba/recurrence.py          # expected compilation error
 python benchmarks/mamba/recurrence.py --fixed  # passes
+```
+
+**Active scaling in a masked contraction.** The unmodified chunk-state
+loop fails at compile time with `'memref.alloc' op Triton tape exceeds
+the scratch offset range`. A 32×32 contraction over 39 positions with
+an active exponential weight, advancing pointers and three active
+inputs reproduces this without Mamba or aliasing. A compile-time upper
+bound of 64 with the same tail masks passes. This suggests an opportunity
+to bound or rematerialize intermediates for dynamic dot loops.
+
+```sh
+python benchmarks/mamba/scaled_dot.py          # expected compilation error
+python benchmarks/mamba/scaled_dot.py --fixed  # passes
 ```
