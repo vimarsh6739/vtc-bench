@@ -807,3 +807,56 @@ trees. See
 The [test harness](upstream.py) also checks the four Boolean return
 values from the original segment-sum tests. All four passed on both
 trees without TileLang.
+
+### FP64 check of the public MIMO caller
+
+The [caller diagnostic](mimo_composed.py) uses the same dimensions
+as the Mamba-3 module tests for the projection widths, rank and
+chunk size. Both projections have width 64. The MIMO rank is 2 and
+the chunk size is 16. The same 48 tokens are tested as one sequence
+and as three packed sequences of lengths 13, 18 and 17. Both
+checkouts passed for the output and **all 14 input gradients** at
+the paired suite's BF16 thresholds. The test also checks a zero
+cotangent and a repeated pullback and fingerprints the original
+inputs, cotangents, outputs and saved tensors.
+
+The two CPU references in the frozen TileLang tests use different
+rotary conventions. The token recurrence rotates adjacent channels.
+The chunk formula and MIMO kernel pair the first quarter of Q/K
+with the third quarter. For the token recurrence we interleave the
+halves of Q, K and their two biases. This permutation keeps each dot
+product unchanged and puts the matching channels next to each other.
+[A CPU test](test_mimo_oracle.py) compares the resulting FP64 outputs
+and all input gradients with the original chunk reference in its
+native layout. Both dense and packed checks pass at `atol=rtol=1e-10`.
+
+| MIMO layout | Worst upstream L2 | Worst VTC L2 | Tensor |
+| --- | ---: | ---: | --- |
+| Dense | 0.01164 | 0.01164 | Angle input gradient |
+| Packed | 0.009943 | 0.009943 | Angle input gradient |
+
+We also checked the entire Triton launch sequence in the warmed
+backward. Both implementations recompute the segment sums and run
+the two grouped reductions and the trapezoid pullback. The fork then
+runs the generated dense or packed segment VJP followed by the
+generated angle VJP. The main forward and backward remain TileLang.
+These two additional checks are outside the single-kernel counts
+and timings.
+
+There is a second TileLang scheduling constraint. The upstream
+N16, P64, rank-4, eight-token backward tests explicitly pass
+`bb_threads=128`. The public caller defaults to 256 threads. At
+that width and rank, the default fails in the TileLang backward
+compiler on both trees with `m_warp * n_warp must equal num_warps,
+m_warp: 1, n_warp: 1, num_warps: 8`. It occurs before either
+generated pullback. We left the schedule unchanged.
+
+Use the [optional TileLang environment](README.md#optional-mimo-caller-checks).
+The second command reproduces the default N16 failure.
+
+```sh
+for arm in ref vtc; do
+  python benchmarks/mamba/mimo_composed.py "$arm"
+  python benchmarks/mamba/mimo_composed.py "$arm" --n16
+done
+```

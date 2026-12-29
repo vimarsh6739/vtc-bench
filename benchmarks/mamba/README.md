@@ -239,7 +239,11 @@ the paired suite. With the same PyTorch and CUDA installation we used
 the following packages for these additional tests. Use a separate
 environment if TileLang is already installed. The two large smoke
 cases require more shared memory per block than the RTX 5090 offers.
-Both N16 backward comparisons use the original numerical checks. In our environment,
+Both N16 backward comparisons use the original numerical checks.
+The separate [public MIMO check](TRACKING.md#fp64-check-of-the-public-mimo-caller)
+tests the full output and all 14 gradients against a CPU FP64 token
+recurrence. It uses the rank-2 configuration from the module tests.
+In our environment,
 `apache-tvm-ffi==0.1.12` failed on import when registering
 `ir.DictAttrs`. Version 0.1.7 loaded successfully.
 
@@ -248,6 +252,7 @@ python -m pip install tilelang==0.1.8 apache-tvm-ffi==0.1.7 \
   torch-c-dlpack-ext==0.1.5 cloudpickle==3.1.3 z3-solver==4.15.4.0
 export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0 CUDA_HOME=/usr/local/cuda-12.9
 for arm in ref vtc; do
+  python benchmarks/mamba/mimo_composed.py "$arm"
   (cd "mamba-$arm" && python -m pytest -q --tb=short tests/modules/test_mamba3_varlen.py \
     tests/ops/tilelang/test_mamba3_mimo.py -k 'True or smoke')
   (cd "mamba-$arm" && python -m pytest -q --tb=short tests/ops/tilelang/test_mamba3_mimo.py \

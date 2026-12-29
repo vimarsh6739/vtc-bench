@@ -37,8 +37,15 @@ two columns is the worst relative L2 error across VTC tensors.
 | FP32 | 25 | 6.412e−7 | 5.884e−7 |
 | FP16 | 21 | 0.0003738 | 0.0003664 |
 
-The BF16 checks, fork tests and final smoke timings are still in
-progress. In the first 46 training pairs, the independently tuned
+All 74 fork regression tests passed. All 25 wrapper cases reran
+with the expected forward and generated reverse launches. The
+[public MIMO caller](TRACKING.md#fp64-check-of-the-public-mimo-caller)
+also passed for its output and all 14 gradients in dense and
+packed mode. A separate default run of all 12 operators matched
+the input and cotangent fingerprints used in the precision matrix.
+
+The final BF16 checks and smoke timings are still in progress.
+In the first 46 training pairs, the independently tuned
 forward settings matched on 17 pairs. Thirteen of those pairs also
 had matching CUDA instruction bytes. See the
 [comparison notes](TRACKING.md#compiler-observations) for the
