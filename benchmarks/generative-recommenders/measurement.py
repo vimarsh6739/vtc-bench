@@ -211,10 +211,11 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     source = torch.Generator().manual_seed(seed + 1)
     seeds = tuple(torch.randn(y.shape, generator=source).to(y.dtype).cuda() for y in ys)
     seed_hash = fingerprint(seeds)
+    pullback = outputs(case.gradient_oracle(*oracle_inputs.values())) if case.gradient_oracle else oracle_out
     expected = tensors(
         oracle_out,
         torch.autograd.grad(
-            oracle_out, tuple(oracle_inputs[k] for k in active), tuple(d.cpu().double() for d in seeds)
+            pullback, tuple(oracle_inputs[k] for k in active), tuple(d.cpu().double() for d in seeds)
         ),
         oracle=True,
     )
@@ -275,6 +276,7 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         dtype=dtype,
         seed=seed,
         active=active,
+        contract=spec.contract,
         inputs=before,
         seeds=seed_hash,
         layout={

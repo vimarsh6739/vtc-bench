@@ -18,6 +18,8 @@ class Case:
     # Passive forward results and reconstructed primal values have no
     # incoming seeds. The CPU side receives the FP64 oracle output tuple.
     auxiliary: Callable | None = None
+    # The FP8 GEMM has a full-precision training surrogate.
+    gradient_oracle: Callable | None = None
 
 
 def make_case(op, config, dtype, seed, *, generated):
@@ -214,6 +216,11 @@ def make_case(op, config, dtype, seed, *, generated):
         from dropout import gated_dropout
 
         return gated_dropout(op, config, seed, rand, Case)
+
+    if op == "fp8-addmm-surrogate":
+        from fp8_cases import fp8_addmm
+
+        return fp8_addmm(config, dtype, rand, Case)
 
     if op == "fp8-layer-norm":
         from fp8_cases import fp8_norm

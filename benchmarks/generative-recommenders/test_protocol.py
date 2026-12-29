@@ -21,6 +21,7 @@ class ProtocolTest(unittest.TestCase):
         fields = dict(
             op="example",
             config="a",
+            contract="vjp",
             seed=42,
             dtype="float32",
             inputs="a",
@@ -33,6 +34,9 @@ class ProtocolTest(unittest.TestCase):
         ref = dict(stack={}, rows=[dict(**fields, median_us={"kernel": 2})])
         vtc = dict(stack={}, rows=[dict(**fields, median_us={"kernel": 3})])
         self.assertEqual(pair(ref, vtc, request)[0]["vtc_over_handwritten"]["kernel"], 1.5)
+        vtc["rows"][0]["contract"] = "full-precision-surrogate"
+        self.assertRaises(ValueError, pair, ref, vtc, request)
+        vtc["rows"][0]["contract"] = "vjp"
         vtc["rows"][0]["inputs"] = "different"
         self.assertRaises(ValueError, pair, ref, vtc, request)
 

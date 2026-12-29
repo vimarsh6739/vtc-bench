@@ -16,7 +16,7 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested (a797daf) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested (f57cfb9) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
-| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm` | torch.mm ×2, sum_to_size | training surrogate under investigation | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
+| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested (5ac42ee) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
 | 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 7 paired cases passed, upstream tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
 | 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | paired direct launch passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested (22d8a82) | 28 generates a packed mask before the primal. Backward reuses that mask. |
@@ -77,7 +77,7 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 
 | ID | Source | Role or callers |
 |---:|---|---|
-| 9 | [`_quantize_fp8_per_row_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L40) | Quantization only, no training pullback |
+| 9 | [`_quantize_fp8_per_row_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L40) | Quantization only, no training pullback. Output pitch fixed in 921aaf9. |
 | 28 | [`_generate_random_mask`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L109) | Passive randomness only |
 | 87 | [`_swiglu_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L125) | Inference only, no handwritten VJP |
 | 88 | [`_swiglu_fwd_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L598) | Inference only, no handwritten VJP |
@@ -640,3 +640,42 @@ for arm in ref vtc; do
   python "$p/dropout_counters.py" "$arm"
 done
 ```
+
+### FP8 matrix multiplication
+
+**12** is counted separately as a training surrogate. The public
+operator's forward computes a quantized matrix product with row and
+column scales and a bias. Its handwritten backward uses two *unquantized*
+matrices that the Triton launch never sees. AD of that quantized launch
+alone cannot reproduce this contract. The fork specializes the same
+persistent definition with absent scales for replay. It uses the original
+training matrices, IEEE dot products, FP32 shadows and one final cast.
+The launcher retains the input bias alongside the original matrices.
+There are no extra intermediate tensors saved by the user. The original
+FP8 path and all five forward tuning choices are preserved. Static
+tile and reduction loop bounds in replay permit allocation of compiler
+scratch. A 897 × 833 × 65 check spanning more than one grid wave used
+98,336 scratch bytes per program and matched FP64 autograd to better
+than 1.7e-7 relative L2. Replaying loop invariants is a possible memory
+optimization.
+
+The benchmark passes prepacked inputs to both arms. Its CPU FP64
+forward oracle uses the actual packed values and scales. Its independent
+backward oracle differentiates the unquantized expression. The CLI
+and JSON carry the `full-precision-surrogate` contract. Compare the
+whole backward, including the reference sum and both matrix products.
+
+```sh
+python run-benchmark.py generative-recommenders --op fp8-addmm-surrogate --config all --check-only
+```
+
+**9 and 12, upstream strides.** The standalone FP8 quantizer has
+the same padded-row bug as 10. On the guarded example it also left
+seven entries unwritten and touched seven beyond the logical result.
+The fork gives the kernel a separate output stride. There is no
+standalone derivative for quantization. With a vector bias sliced
+from consecutive even and odd values, 12 ignored its stride and
+changed the output by up to 47. The fork passes the last bias stride
+for both bias ranks and uses it for the vector load. The paired cases
+use contiguous vectors. The `fp8_stride.py` reproducer above covers
+all three wrappers.

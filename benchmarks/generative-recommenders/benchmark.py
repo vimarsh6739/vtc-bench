@@ -113,7 +113,18 @@ def pair(ref, vtc, request):
     for a, b, key in zip(ref["rows"], vtc["rows"], request["pairs"], strict=True):
         if (a["op"], a["config"]) != tuple(key):
             raise ValueError("Unexpected row order")
-        for field in ("op", "config", "inputs", "seeds", "active", "layout", "outputs", "seed", "dtype"):
+        for field in (
+            "op",
+            "config",
+            "inputs",
+            "seeds",
+            "active",
+            "layout",
+            "outputs",
+            "seed",
+            "dtype",
+            "contract",
+        ):
             if a[field] != b[field]:
                 raise ValueError(f"{key} mismatch in {field}")
         ratios = {}
@@ -122,7 +133,7 @@ def pair(ref, vtc, request):
                 raise ValueError(f"{key} timing scopes differ")
             for scope in a["median_us"]:
                 ratios[scope] = b["median_us"][scope] / a["median_us"][scope]
-        rows.append(dict(op=key[0], config=key[1], vtc_over_handwritten=ratios))
+        rows.append(dict(op=key[0], config=key[1], contract=a["contract"], vtc_over_handwritten=ratios))
     return rows
 
 
@@ -144,7 +155,9 @@ def main():
     if args.list:
         for op, spec in OPS.items():
             kind = "single" if spec.single else "multi"
-            print(f"{op:26} {kind:6} {spec.source}:{spec.primal}  [{', '.join(spec.configs)}]")
+            print(
+                f"{op:26} {kind:6} {spec.contract} {spec.source}:{spec.primal}  [{', '.join(spec.configs)}]"
+            )
         return
     if args.repetitions < 1:
         parser.error("--repetitions must be positive")
@@ -189,7 +202,7 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     for row, a, b in zip(rows, results["ref"]["rows"], results["vtc"]["rows"], strict=True):
-        print(f"PASS {row['op']}/{row['config']} {args.dtype} {mode}")
+        print(f"PASS {row['op']}/{row['config']} {args.dtype} {mode} {row['contract']}")
         for scope, ratio in row["vtc_over_handwritten"].items():
             print(
                 f"  {scope} handwritten {a['median_us'][scope]:.3f} us, "

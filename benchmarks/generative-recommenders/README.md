@@ -68,6 +68,12 @@ Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
 JSON includes package versions, GPU UUID, driver, Python, revision IDs,
 dirty flags, input and seed fingerprints, error norms and launch metadata.
 
+The default validation dtype is FP32. The FP8 LayerNorm and HSTU
+cases also check the encoded bytes and scales alongside the active
+training result. For `fp8-addmm-surrogate`, forward uses packed inputs
+and backward differentiates the full-precision product as specified by
+the upstream training wrapper. Results carry a separate contract label.
+
 ### Upstream tests
 
 The runner needs no FBGEMM installation. Some upstream PyTorch oracles

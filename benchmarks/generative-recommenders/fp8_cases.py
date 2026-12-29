@@ -119,3 +119,35 @@ def fp8_hstu(config, seed, generated, rand, case):
         return torch.cat(parts, 1) * keep / (1 - prob)
 
     return case(tensors, HSTU.apply, reference, auxiliary=auxiliary)
+
+
+def fp8_addmm(config, dtype, rand, case):
+    """Supply the prepacked matrices so only the actual GEMM is launched."""
+    rows, cols, k = (129, 95, 73) if config == "tail" else (37, 48, 64)
+    bias = rand(rows, cols) if config == "matrix" else rand(cols)
+    x = rand(rows, k)
+    w = rand(k, cols)
+    lhs, rhs = quantize(x.double()), quantize(w.T.contiguous().double())
+    tensors = dict(
+        bias=bias,
+        x=x,
+        w=w,
+        a=lhs["codes"].to(torch.float8_e4m3fn),
+        b=rhs["codes"].to(torch.float8_e4m3fn),
+        sa=lhs["scale"].float(),
+        sb=rhs["scale"].float(),
+    )
+
+    def forward(*args):
+        return fp8.triton_fp8_rowwise_addmm(*args, out_dtype=dtype, use_fast_accum=config != "no-fast-accum")
+
+    def reference(bias, x, w, a, b, sa, sb):
+        return (a @ b.T) * sa[:, None] * sb[None, :] + bias
+
+    return case(
+        tensors,
+        forward,
+        reference,
+        active=("bias", "x", "w"),
+        gradient_oracle=lambda bias, x, w, *_: x @ w + bias,
+    )

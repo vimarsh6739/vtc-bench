@@ -15,6 +15,7 @@ class Op:
     alternatives: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     setup: tuple[str, ...] = ()
+    contract: str = "vjp"
 
     def reference(self, config):
         return dict(self.alternatives).get(config, self.backward)
@@ -208,6 +209,14 @@ OPS = {
         ("_weighted_layer_norm_bwd_dx", "_layer_norm_bwd_dwdb"),
         ("default", "tail", "weight-only"),
         single=False,
+    ),
+    "fp8-addmm-surrogate": Op(
+        "triton/triton_fp8.py",
+        "_fp8_rowwise_addmm_kernel",
+        (),
+        ("default", "matrix", "no-fast-accum", "tail"),
+        single=False,
+        contract="full-precision-surrogate",
     ),
     "fp8-hstu-output": Op(
         "triton/triton_fp8.py",
