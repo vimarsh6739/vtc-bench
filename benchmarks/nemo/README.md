@@ -67,3 +67,11 @@ the comparison process selects a fixed candidate by default. The JSON
 records the selected configurations, and tuned output filenames have a
 `-tuned` suffix. For depthwise convolution the handwritten reverse is
 two kernels and VTC launches one. Only the whole phase has a ratio.
+
+The fused subsampling `fp32` and `causal` configurations use dyadic
+inputs and cotangents with exactly representable TF32 products and
+include preactivations of zero. Both use strict FP32 limits. Its
+`tf32` configuration uses Gaussian FP32 tensors and NeMo's default
+TF32 dot product. It uses the FP16 error limits because both formats
+carry ten explicit mantissa bits. The CPU reference computes in FP64
+on the actual inputs for every configuration.

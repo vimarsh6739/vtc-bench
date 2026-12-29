@@ -10,6 +10,7 @@ CONFIGS = {
     "rnnt-loss": ("fp32", "time-short", "bf16", "fp16", "fp64"),
     "ctc": ("fp32", "bf16", "fp16"),
     "depthwise": ("fp32", "asymmetric", "bf16", "fp16"),
+    "subsampling": ("fp32", "causal", "tf32", "bf16", "fp16"),
 }
 
 
@@ -30,6 +31,7 @@ class Case:
     # Precision of the work, including computations that return wider tensors.
     precision: str = "fp32"
     tuners: dict = field(default_factory=dict)
+    dyadic_seeds: bool = False
 
 
 def configure_tuning(module, autotune):
@@ -270,6 +272,61 @@ def make_case(op, config, autotune=False):
             ("_input_grad_kernel", "_weight_grad_kernel"),
             precision,
             tuners,
+        )
+
+    if op == "subsampling":
+        from nemo.collections.asr.parts.triton import subsampling
+
+        tuners = configure_tuning(subsampling, autotune)
+        batch, time, freq, channels = 3, 23, 17, 67
+        pad = 2 if config == "causal" else 1
+        exact = config in ("fp32", "causal")
+
+        def values(*shape):
+            if exact:
+                # Exactly representable TF32 products, including ReLU ties.
+                return torch.randint(-4, 5, shape).float() / 8
+            return torch.randn(shape).to(dtype)
+
+        tensors = {
+            "mel": values(batch, 1, time, freq),
+            "conv_weight": values(channels, 1, 3, 3),
+            "conv_bias": values(channels),
+            "depth_weight": values(channels, 1, 3, 3),
+            "depth_bias": values(channels),
+            "lengths": torch.tensor([time, 12, 1]),
+        }
+
+        def forward(mel, conv_weight, conv_bias, depth_weight, depth_bias, lengths):
+            out, _ = subsampling.fused_conv_relu_dw(
+                mel, conv_weight, conv_bias, depth_weight, depth_bias, pad, 1, lengths
+            )
+            return out
+
+        def mask(x, lengths):
+            return x * (torch.arange(x.shape[2])[None, None, :, None] < lengths[:, None, None, None])
+
+        def reference(mel, conv_weight, conv_bias, depth_weight, depth_bias, lengths):
+            padding = (pad, 1, pad, 1)
+            x = torch.nn.functional.pad(mask(mel, lengths), padding)
+            mid = torch.nn.functional.conv2d(x, conv_weight, conv_bias, stride=2).relu()
+            lengths = (lengths + pad) // 2
+            x = torch.nn.functional.pad(mask(mid, lengths), padding)
+            out = torch.nn.functional.conv2d(x, depth_weight, depth_bias, stride=2, groups=channels)
+            return mask(out, (lengths + pad) // 2).permute(0, 2, 3, 1)
+
+        return Case(
+            tensors,
+            ("conv_weight", "conv_bias", "depth_weight", "depth_bias"),
+            ("out",),
+            forward,
+            reference,
+            {"pad_start": pad, "pad_end": 1, "dyadic": exact},
+            "_forward_kernel",
+            ("_backward_kernel",),
+            "tf32" if config == "tf32" else precision,
+            tuners,
+            dyadic_seeds=exact,
         )
 
     raise ValueError(op)

@@ -9,6 +9,7 @@ import torch
 LIMITS = {
     "fp64": (1e-11, 1e-10),
     "fp32": (3e-6, 1e-5),
+    "tf32": (0.002, 0.005),  # same number of mantissa bits as FP16
     "fp16": (0.002, 0.005),
     "bf16": (0.008, 0.016),
 }
@@ -86,7 +87,10 @@ def evaluate(case, generated, seed, phases):
     # Discover the actual output layout and dtypes, independently of the oracle.
     initial = forward()
     rng = torch.Generator().manual_seed(seed + 1)
-    seeds = tuple(torch.randn(y.shape, generator=rng).to(y.dtype).cuda() for y in initial)
+    if case.dyadic_seeds:
+        seeds = tuple((torch.randint(-5, 6, y.shape, generator=rng) / 8).to(y.dtype).cuda() for y in initial)
+    else:
+        seeds = tuple(torch.randn(y.shape, generator=rng).to(y.dtype).cuda() for y in initial)
     observed = (*inputs.values(), *seeds)
     before = fingerprint(observed)
     if before != fingerprint((*case.tensors.values(), *seeds)):

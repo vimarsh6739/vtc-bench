@@ -28,7 +28,7 @@ are additional work and must be accounted for separately.
 | rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/4f0503167eece52a4bc606f6755d9f0874fc5999). One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
 | rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/1e648355116ad30db7aba0071527ef124c8370fc). One diagonal recurrence. The original reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8dc180793b237020c5a9f98283e4f64ecdc7f0da). One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
-| subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
+| subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/0e6b572e320dae08ee89725d0ea89e02b75bee9a). One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/66663d580a8e16a28d583b103444029c7987e35e). Two launches. Overlapping windows and shared parameter reductions. |
 | packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Pending. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
 | rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Pending. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
@@ -212,3 +212,21 @@ asymmetric-padding test with edited lengths. A separate two-candidate
 trial verified initialization, reuse and zero cotangents. The runner
 passed FP32 symmetric and asymmetric, FP16 and BF16 in both checkouts.
 The largest VTC relative L2 error in FP32 was 2.29e-7.
+
+### Fused subsampling
+
+The generated derivative takes the mel features as passive and all five
+parameter pointers as active. The original caller maps the two packed
+tap gradients back to one depthwise filter. It also retains the cast
+depthwise bias. The primal explicitly selects zero for nonpositive
+preactivations, matching PyTorch's ReLU convention at zero. It casts
+the left dot operand to the mel dtype, an identity in forward. This lets
+the reverse use FP32 accumulation buffers for the widened parameters
+without changing the tensor-core arithmetic. The tuning adapter and
+cotangent rules are the same as in depthwise convolution.
+
+All 37 fast subsampling tests passed, including exact FP64 checks of
+both padding modes and all four parameters. Both arms passed all five
+runner configurations. In the Gaussian TF32 case both had maximum
+relative L2 error 8.21e-4. The FP32 dyadic controls were exact. Separate
+gradient atomics per tile and merging tap layouts are worth profiling.
