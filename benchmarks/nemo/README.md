@@ -51,7 +51,10 @@ The default phase measures backward alone on a retained graph.
 records both separately. Compilation and autotuning precede CUDA Graph
 capture. After verifying one replay, the runner uses the PyTorch CUDA
 profiler (requires CUPTI) to time three groups of 59 replays with five
-warmups each. Each run reports the median of the middle 17 samples.
+warmups each. Like Liger, each profile starts with 32 short CUDA spin
+kernels. Kineto can omit leading events when switching graphs. At least
+one marker must be visible before the graph, and all marker events are
+excluded from timings. Each run reports the median of the middle 17 samples.
 The displayed ratio divides the median VTC time by the median original
 time. A phase spans its first to last GPU event, including fills,
 conversions and reductions. A kernel ratio is emitted only when both

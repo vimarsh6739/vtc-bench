@@ -191,19 +191,36 @@ def evaluate(case, generated, seed, phases):
     }
 
 
+PROFILER_START_MARKERS = 32
+
+
 def profile(graph, repeats):
     from torch.profiler import ProfilerActivity
     from torch.profiler import profile as capture
 
     torch.cuda.synchronize()
     with capture(activities=[ProfilerActivity.CUDA]) as trace:
+        # As in Liger, Kineto may omit the first launches after profiling
+        # a different graph. Require a visible boundary before the graph.
+        for _ in range(PROFILER_START_MARKERS):
+            torch.cuda._sleep(1)
         for _ in range(repeats):
             graph.replay()
         torch.cuda.synchronize()
-    return sorted(
+    events = sorted(
         (e for e in trace.events() if e.device_type == torch.autograd.DeviceType.CUDA),
         key=lambda e: e.time_range.start,
     )
+    return after_marker(events)
+
+
+def after_marker(events):
+    if not events or "spin_kernel" not in events[0].name:
+        raise RuntimeError("Missing CUDA profiler start marker")
+    for index, event in enumerate(events):
+        if "spin_kernel" not in event.name:
+            return events[index:]
+    raise RuntimeError("No CUDA activity after profiler start marker")
 
 
 def measure(run, triton_names, expected, precision, compare_kernel):
@@ -242,6 +259,7 @@ def measure(run, triton_names, expected, precision, compare_kernel):
     return {
         "events": pattern,
         "runs_us": runs,
+        "profiler_start_markers": PROFILER_START_MARKERS,
         "groups": groups,
         "warmups_per_group": warmups,
         "replays_per_group": replays,

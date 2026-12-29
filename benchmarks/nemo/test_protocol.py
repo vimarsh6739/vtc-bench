@@ -8,10 +8,20 @@ from types import SimpleNamespace
 import torch
 
 from benchmark import compare
-from measurement import check, fingerprint, validate_launches
+from measurement import after_marker, check, fingerprint, validate_launches
 
 
 class TestProtocol(unittest.TestCase):
+    def test_profiler_boundary(self):
+        spin = SimpleNamespace(name="at::cuda::spin_kernel(long)")
+        fill = SimpleNamespace(name="fill")
+        kernel = SimpleNamespace(name="revdiffe")
+        for count in (1, 32):
+            self.assertEqual(after_marker([spin] * count + [fill, kernel]), [fill, kernel])
+        for bad in ([], [spin], [fill, kernel], [kernel, spin, kernel]):
+            with self.assertRaises(RuntimeError):
+                after_marker(bad)
+
     def test_check_all_outputs(self):
         ref = torch.ones(16, dtype=torch.float64)
         expected = {"y": ref, "dx": ref}
