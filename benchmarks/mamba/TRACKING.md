@@ -194,6 +194,11 @@ are counted once. These are mappings, not additional training targets.
   quadratic FP64 oracle. Large upstream shapes are under test before
   moving the pin. The largest configuration exercises 128-wide query
   and key inputs, 64-wide values and 64-token chunks.
+- **State-passing determinism** now has a [separate regression](https://github.com/vimarsh6739/mamba/commit/da25adac0).
+  Repeated VJPs at width 1024 showed a 5.96e−8 change in the log
+  decay gradient. Deterministic mode gives feature blocks independent
+  copies of the decay and sums their FP32 gradients. The width-4099
+  test checks exact repeats plus both seeds against FP64.
 
 ## Compiler observations
 
