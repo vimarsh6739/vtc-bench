@@ -46,3 +46,9 @@
 [submodule "DrainSinkhorn-vtc"]
 	path = DrainSinkhorn-vtc
 	url = ../DrainSinkhorn.git
+[submodule "flaggems-ref"]
+	path = flaggems-ref
+	url = ../FlagGems.git
+[submodule "flaggems-vtc"]
+	path = flaggems-vtc
+	url = ../FlagGems.git
