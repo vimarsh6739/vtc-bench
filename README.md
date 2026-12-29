@@ -6,15 +6,26 @@ Benchmarks for [VTC](https://github.com/EnzymeAD/vtc), which differentiates Trit
 
 ## Flash Linear Attention
 
-Clone with `git clone --recurse-submodules git@github.com:vimarsh6739/vtc-bench.git`
-to get both [FLA implementations](benchmarks/fla/).
-For an existing checkout, run `git submodule update --init --recursive`.
+Initialize both [FLA implementations](benchmarks/fla/) with
+`git submodule update --init --recursive -- fla-ref fla-vtc`.
 
 After [setting up FLA](benchmarks/fla/#setup), run from the repository root.
 
 ```sh
 python run-benchmark.py --list
 python run-benchmark.py fla --op l2norm
+```
+
+## Single-kernel JVPs
+
+The [forward-mode suite](benchmarks/jvp/) compares handwritten and
+VTC-generated JVPs with independent FP64 checks. Start with one pair.
+
+```sh
+git submodule update --init -- reward-hacking-propensity-ref reward-hacking-propensity-vtc
+python run-benchmark.py jvp --list
+python run-benchmark.py jvp --op qgdn-pre --check-only
+python run-benchmark.py jvp --op qgdn-pre
 ```
 
 ## Artifact evaluation

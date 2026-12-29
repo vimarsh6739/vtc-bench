@@ -4,3 +4,45 @@
 [submodule "fla-vtc"]
 	path = fla-vtc
 	url = ../flash-linear-attention.git
+[submodule "reward-hacking-propensity-ref"]
+	path = reward-hacking-propensity-ref
+	url = ../reward-hacking-propensity.git
+[submodule "reward-hacking-propensity-vtc"]
+	path = reward-hacking-propensity-vtc
+	url = ../reward-hacking-propensity.git
+[submodule "rcm-ref"]
+	path = rcm-ref
+	url = ../rcm.git
+[submodule "rcm-vtc"]
+	path = rcm-vtc
+	url = ../rcm.git
+[submodule "GRKV-ref"]
+	path = GRKV-ref
+	url = ../GRKV.git
+[submodule "GRKV-vtc"]
+	path = GRKV-vtc
+	url = ../GRKV.git
+[submodule "latent-bounded-interfaces-ref"]
+	path = latent-bounded-interfaces-ref
+	url = ../latent-bounded-interfaces.git
+[submodule "latent-bounded-interfaces-vtc"]
+	path = latent-bounded-interfaces-vtc
+	url = ../latent-bounded-interfaces.git
+[submodule "tvm-ref"]
+	path = tvm-ref
+	url = ../tvm.git
+[submodule "tvm-vtc"]
+	path = tvm-vtc
+	url = ../tvm.git
+[submodule "MirrorOPD-verl-ref"]
+	path = MirrorOPD-verl-ref
+	url = ../MirrorOPD-verl.git
+[submodule "MirrorOPD-verl-vtc"]
+	path = MirrorOPD-verl-vtc
+	url = ../MirrorOPD-verl.git
+[submodule "DrainSinkhorn-ref"]
+	path = DrainSinkhorn-ref
+	url = ../DrainSinkhorn.git
+[submodule "DrainSinkhorn-vtc"]
+	path = DrainSinkhorn-vtc
+	url = ../DrainSinkhorn.git
