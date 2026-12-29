@@ -206,7 +206,20 @@ exercise training, cached inference and packed TMA on a smaller set.
 )
 ```
 
-The storage stress tests were outside the shared device budget. The
+The two upstream normalization storage tests passed when run separately
+on a free GPU in the primary environment. Peak allocated memory was 21 GiB.
+
+```sh
+(
+  cd generative-recommenders-vtc
+  tests=generative_recommenders/ops/tests
+  python -m pytest -q "$tests/rms_norm_test.py::LayerNormTest::test_large_tensors"
+  python -m pytest -q "$tests/layer_norm_test.py::LayerNormTest::test_large_tensors"
+)
+```
+
+The [tracker](TRACKING.md#upstream-checks) lists the remaining large-input
+and hardware coverage gaps. The
 [HSTU projection investigation](TRACKING.md#fused-normalization-gating-and-dropout)
 includes the separately run, failing upstream assertion, all 96 input
 combinations and the independent gradient comparison.

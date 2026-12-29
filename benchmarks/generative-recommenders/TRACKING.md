@@ -83,7 +83,7 @@ Counts below are test methods unless a row names individual examples.
 | Group | Outcome on dev33 |
 |---|---|
 | Fork AD regressions | 64 passed |
-| LayerNorm, RMS, mm, FP8, signatures and HSTU bias | 29 passed. Three need internal Hammer tools, one needs SM100 and one needs A100 with TLX. Two storage stress methods excluded. |
+| LayerNorm, RMS, mm, FP8, signatures and HSTU bias | 29 passed. Three need internal Hammer tools, one needs SM100 and one needs A100 with TLX. Two further large-tensor methods passed in separate processes. |
 | Jagged, Helion, multirow and position | 21 passed. Three storage stress methods excluded. |
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
@@ -612,8 +612,12 @@ python "$p" native-exp
 * Across the normalization tests there were 19 passes and 28 passing
   subtests. Four tests required the internal Hammer tools or SM100.
   Only the Hammer-specific tests are newly guarded against unavailable
-  imports. Two oversized storage stress tests were deselected on the
-  shared 32 GB GPU.
+  imports. Two additional storage tests passed in separate processes.
+  The 4,200,000 × 512 BF16 LayerNorm case crosses the signed 32-bit
+  element boundary and reached a peak PyTorch allocation of 16.05 GiB.
+  The 2,000,000 × 512 BF16 RMSNorm case peaked at 21.00 GiB. These
+  upstream stress methods exercise backward with comparison disabled.
+  The smaller paired runs check the numerical results independently.
 
 ```sh
 cd generative-recommenders-vtc
