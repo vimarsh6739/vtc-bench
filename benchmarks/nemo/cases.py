@@ -7,6 +7,7 @@ from dataclasses import dataclass
 CONFIGS = {
     "rnnt-logprobs": ("fp32", "bf16", "fp16", "fp64"),
     "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64"),
+    "rnnt-loss": ("fp32", "time-short", "bf16", "fp16", "fp64"),
 }
 
 
@@ -106,6 +107,64 @@ def make_case(op, config):
             {"blank": blank},
             "_rnnt_logprobs_fwd_kernel",
             ("_rnnt_logprobs_bwd_kernel",),
+            precision,
+        )
+
+    if op == "rnnt-loss":
+        from nemo.collections.asr.parts.turbo_transducer.rnnt_loss_triton import (
+            rnnt_loss_from_logprobs_triton,
+        )
+
+        time, steps = (65, 66) if config == "fp64" else (13, 8)
+        if config == "time-short":
+            time, steps = steps, time
+        # Generate two log probabilities at each state. The third transition
+        # gives the labels less than unit total mass.
+        scores = torch.randn(3, time, steps, 3).log_softmax(-1).to(dtype)
+        tensors = {
+            "target": scores[..., 0].contiguous(),
+            "blank": scores[..., 1].contiguous(),
+            "src": torch.tensor([time, time - 2, 1]),
+            "tgt": torch.tensor([steps - 1, 3, 0]),
+        }
+
+        def forward(target, blank, src, tgt):
+            return rnnt_loss_from_logprobs_triton(target, blank, src, tgt)
+
+        def reference(target, blank, src, tgt):
+            # Enumerate predecessor arcs in row-major order on CPU. Autograd
+            # differentiates this independent scalar recurrence.
+            losses = []
+            for i, (nt, nu) in enumerate(zip(src.tolist(), tgt.tolist(), strict=True)):
+                prev = []
+                for t in range(nt):
+                    row = []
+                    for u in range(nu + 1):
+                        if t:
+                            skip = prev[u] + blank[i, t - 1, u]
+                        if u:
+                            emit = row[-1] + target[i, t, u - 1]
+                        if t and u:
+                            row.append(torch.logaddexp(skip, emit))
+                        elif t:
+                            row.append(skip)
+                        elif u:
+                            row.append(emit)
+                        else:
+                            row.append(target.new_zeros(()))
+                    prev = row
+                losses.append(-prev[-1] - blank[i, nt - 1, nu])
+            return torch.stack(losses)
+
+        return Case(
+            tensors,
+            ("target", "blank"),
+            ("loss",),
+            forward,
+            reference,
+            {"fastemit_lambda": 0.0},
+            "_rnnt_fwd_kernel",
+            ("_rnnt_bwd_kernel",),
             precision,
         )
 

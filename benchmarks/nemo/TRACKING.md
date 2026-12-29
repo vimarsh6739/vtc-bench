@@ -26,7 +26,7 @@ are additional work and must be accounted for separately.
 | --- | --- | --- | --- |
 | rnnt-kl | `turbo_transducer/rnnt_consistency_triton.py:24` · `_kl_div_fwd_kernel` | `_kl_div_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/c256b447896c3b8c6c9c1129e8f48104b22eb9e3). One. Symmetric KL detaches the target in each direction. The shared logits buffer already contains a gradient in the composite path. |
 | rnnt-logprobs | `turbo_transducer/rnnt_logprobs_triton.py:27` · `_rnnt_logprobs_fwd_kernel` | `_rnnt_logprobs_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/4f0503167eece52a4bc606f6755d9f0874fc5999). One. Target and blank scores have independent seeds. Shifted log-sum-exp is saved. The clamp is an optional training policy. |
-| rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | Testing. One diagonal recurrence. The original reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
+| rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/1e648355116ad30db7aba0071527ef124c8370fc). One diagonal recurrence. The original reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | Pending. One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | Pending. Two launches. Overlapping windows and shared parameter reductions. |
@@ -107,7 +107,7 @@ the runner use nonblank labels. To reproduce, run the fork regression
 against each checkout. It compares to PyTorch and fails on the frozen
 code. This is a caller-visible reference discrepancy.
 
-### RNN-T lattice investigation
+### RNN-T lattice
 
 The original alpha recurrence uses a global store, `tl.debug_barrier`
 and a cross-warp read of the preceding diagonal. Its generated reverse
@@ -117,5 +117,33 @@ The one-warp control gives an exact inverse rotation. With four warps
 one run missed 44 of 128 entries. Counts can vary. The generated IR
 lacks an inter-iteration barrier between reverse scatter additions and
 the next reads. This appears to be a synchronization issue in reverse
-generation. The integration under test carries the previous diagonal
+generation. The integrated primal carries the previous diagonal
 directly through the loop and uses a masked register gather.
+
+Both original empty and invalid exits now share a branch, preserving
+the distinction between infinity and NaN. An unreachable terminal state
+has infinite loss and zero gradient. The alpha table is still written
+and returned. It is a passive saved output. The diagonal loop runs to
+the same data-dependent length, explicitly capped at a power of two
+covering the padded shape. The cast to 32 bits precedes the cap so the
+compiler can bound scratch. The caller retains the target-only FastEmit
+scaling. FP16 and BF16 scores are widened to the recurrence precision
+before differentiation to keep FP32 gradient accumulation.
+
+All 93 loss and pruning tests passed, including repeated multi-warp
+checks in both directions, FastEmit, clamping and invalid lengths.
+Against FP64 CPU autograd, the largest relative L2 error of the VTC
+arm was 3.17e-7 across the two FP32 cases and 8.83e-16 on a 65 by 66
+FP64 lattice. Both arms also passed FP16 and BF16.
+
+To isolate two separate tape-lowering issues, run
+`python benchmarks/nemo/repro/loop.py bounded` for the passing control.
+With `unbounded` the compiler reports
+`cannot prove a constant upper bound for Triton tape length`. This is a
+documented limitation for GPU lengths. With `exits`, the same bounded
+loop with two early returns fails to parse the generated MLIR with an
+unregistered dialect. The lattice had residual Enzyme tape operations.
+A nested conditional also produced `memref.cast ... unsupported use of a
+Triton tape`. The explicit bound and single exit are caller workarounds.
+Compiler opportunities include path-sensitive lowering of loop tapes
+and a tighter scratch bound for ragged lengths.
