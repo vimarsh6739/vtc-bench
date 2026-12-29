@@ -6,6 +6,12 @@ contains 16 separate kernel integrations through
 [`15ac3ba`](https://github.com/vimarsh6739/EquiTriton/commit/15ac3ba10249c7711d54d892171236352de92115).
 The two gitlinks in this benchmark select exact revisions.
 
+**16 of 16 primals integrated and validated at FP32 and FP64 on CUDA.**
+There are 14 nontrivial single-kernel comparisons and two controls. Zero
+kernel definitions are blocked on AD. Low-precision configurations and
+upstream allclose failures remain visible below. See the [runner guide](README.md)
+for commands, measurement boundaries and thresholds.
+
 ## Definition inventory
 
 31 launchable `@triton.jit` definitions comprise 16 primals and 15 backwards.
@@ -40,86 +46,229 @@ separate output pointer for every nonconstant component through that order.
 | cumulative-3 | `triton_kernels.py` | `_triton_third_order_fwd` | `_triton_third_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/2fcc5af) |
 | cumulative-4 | `triton_kernels.py` | `_triton_fourth_order_fwd` | `_triton_fourth_order_bwd` | [Validated](https://github.com/vimarsh6739/EquiTriton/commit/15ac3ba) |
 
-## Comparison boundaries and initial findings
+## Scope and integration decisions
 
-- `fused-2` fuses orders 0, 1 and 2 in the **forward**. A separate kernel
-  computes its VJP. It differs from `cumulative-2` in storage layout and
-  the handling of the constant component.
-- `direct-0` writes ones without reading coordinates. Its no-op backward
-  makes it useful for checking zero and accumulation semantics only.
-  `cumulative-1` uses three PyTorch multiplications in backward. Neither
-  should enter aggregate handwritten Triton comparisons.
-- `TritonSphericalHarmonic.apply` on a list launches a direct kernel per
-  order in each direction. Backward must preserve the incoming seed and
-  sum into the same coordinate buffer. The fork tests cover mixed, repeated and unsorted orders.
-- The direct grid helper returns the number of rows, ignoring block size.
-  Keep the original grid on both sides. Examine its scheduling cost later.
+- `fused-2` fuses orders 0, 1 and 2 in the forward and has a separate VJP.
+  `cumulative-2` uses separate pointers and supplies the constant in Python.
+- `direct-0` writes ones without reading coordinates. Its handwritten
+  backward is a no-op. `cumulative-1` uses three PyTorch multiplications
+  in backward. The latter uses full backward GPU time on both sides.
+  Exclude both controls from aggregate kernel comparisons.
+- A list of direct orders launches one kernel per order in each direction.
+  The fork tests cover unsorted and repeated orders, two simultaneously
+  live graphs, nonzero column offsets, guard columns and shared gradients.
+  This composite wrapper adds no definitions or independent timing points.
+- Every VJP uses `vtc.autodiff`, default combined reverse and
+  `fast_math=True`. Packed coordinates are active. Split coordinates use
+  `Duplicated` for requested gradients and `Const` for passive inputs.
+  All seven nonempty subsets are tested for every cumulative order.
+  Projection pointers are write-only and use `DuplicatedNoNeed.from_seed`.
+  No computation consumes the primal outputs in backward. There are no
+  `saved_output_args`, additional activations or user-managed tape.
+- `zeroed_grad_args` applies only to buffers already cleared by the caller.
+  Later kernels in a list must add to existing gradients. Fused and split
+  raw backward APIs overwrite even a prefilled destination. Tests also
+  verify signed, strided and zero cotangents, mask expansion and input
+  preservation. Cumulative order two now retains the existing padding mask
+  on its context like the other orders.
+- The coverage audit checks the syntax trees of all 16 forward definitions.
+  Fifteen are unchanged. The one expression corrected below is the only
+  permitted primal difference. All 15 handwritten backwards are absent in
+  the fork. The runner observes each generated launch independently.
 
-## Upstream discrepancies and controls
+## Frozen source discrepancies
 
-The unmodified spherical harmonic suite on CUDA with e3nn 0.5.8, Torch
-2.12.0a0+git0d62256 and Triton 3.9.0+git5155a9a3 gave 161 passes, 82
-failures, 156 expected failures and 396 XPU skips. Keep the original
-assertions and low-precision marks. Run from either checkout with
-`PYTHONPATH=src python -m pytest -q src/equitriton/sph_harm`.
+### Direct order eight
 
-- The direct convenience function discards every `apply` result and
-  returns a detached leaf, leaving zero coordinate gradients in 54 tests.
-  Its mismatched first-order signature causes another 24 failures. The
-  fork returns the composed autograd call, carries offsets on each context
-  instead of the class, and handles strided seeds and optional arguments.
-  The remaining failures were one direct-10 forward and three cumulative
-  FP32 backwards. Unit seeds conceal the channel error below.
-- In `_triton_{second,third,fourth}_order_bwd`, the `g_2_2` pointer feeds
-  the yz term while the primal stores that term in `sh_2_3`. The pointer
-  for `g_2_3` feeds the diagonal term. For 131 points and nonuniform seeds
-  the three raw FP64 VJPs had relative L2 errors of 0.76, 0.40 and 0.22
-  against e3nn. Routing the two pointers in the opposite order reduced
-  all three to about 2.5e-8. The public wrapper also passes noncontiguous
-  column views as flat buffers and fails to undo the forward mask.
-- In `direct/y_8.py`, both the PyTorch and Triton forward set `VAR11`
-  to y⁷, duplicating `VAR12`. The notebook fragment
-  `notebooks/fwd_implementations/fwd_8.py` specifies y⁸. This changes
-  projection 8, including its sign at (0, −1, 0). The handwritten VJP
-  agrees with the degree-eight polynomial. Treat this as a source error.
+`direct/y_8.py` sets `VAR11` to y⁷ in both the Triton forward and its
+PyTorch mirror, duplicating `VAR12`. The symbolic source in
+[`fwd_8.py`](https://github.com/IntelLabs/EquiTriton/blob/c94411fe522b03c08f3490aaad8651e912bd86b0/notebooks/fwd_implementations/fwd_8.py)
+specifies y⁸. At (0, −1, 0), column 8 is −4.123105526 in the frozen
+forward and +4.123105626 in e3nn. Its exact polynomial error is
+√17 (y⁷ − y⁸). The fork forms `VAR15 * VAR15` in place of
+`VAR15 * VAR16` in the primal and mirror. The frozen checkout stays intact.
 
-## Correctness checks
+A separate one-hot experiment differentiates the **untouched** primal with
+VTC. Relative L2 error against FP64 autograd of the frozen polynomial is
+9.20e−8 for VTC and 0.353 for the handwritten backward. That same handwritten
+backward agrees with the intended degree-eight derivative to 9.01e−8.
+The comparison therefore times the unchanged handwritten VJP against AD
+of the corrected primal. The runner records `frozen_y_vs_e3nn`, checks
+the frozen primal including its specific defect and checks both VJPs
+against e3nn. It permits no other primal hash discrepancy.
 
-Direct orders 0–10 passed the independent FP32 and FP64 cases, including
-masked tails, a second backward with zero seed and guard columns for the
-bindings that accept preallocated storage. The corrected order-eight
-primal and PyTorch mirror use `VAR15 * VAR15`. A parity regression test
-also selects projection 8 with a one-hot seed on the positive and negative
-y axis. Neither the handwritten backward nor its checkout was changed.
+### Cumulative orders two through four
 
-One isolated upstream order-seven FP64 comparison with all-one seeds
-missed `atol=1e-5, rtol=1e-3` in one of 49,152 coordinates. At
-(0.8492205703397526, 0.9096645698568051, 0.7745420326321437), VTC
-returned −0.00016684204678085734 for dx and the unrounded PyTorch mirror
-returned −0.0001788924479342313. Quantizing just the coefficients of the
-mirror to the FP32 literals materialized by Triton gave a relative L2
-gradient error of 3.2e-16, versus 5.2e-8 for the unrounded polynomial.
-The original kernel and upstream assertions are unchanged.
+The frozen backwards use the `g_2_2` pointer for yz, stored in
+`sh_2_3` by the forward, and `g_2_3` for the diagonal term. All-one
+seeds hide this exchange. With 131 rows, seed 42 and FP64, the raw VJP
+relative L2 errors are 0.821, 0.395 and 0.208 for orders 2, 3 and 4.
+Selecting the two channels separately gives 1.388 and 1.404 for every
+order. Swapping the two pointer arguments in the **reference caller** gives
+1.47e−8 and 2.83e−8. This uses the same handwritten kernel with no device
+copy or extra launch. The raw errors remain in `unpermuted_dx_vs_e3nn`.
+VTC uses the natural primal output order.
 
-All 16 cases passed the paired CUDA tests with FP32 and FP64 inputs
-at 131 rows, seed 42. Each VJP came from the respective Triton primal
-with `fast_math=True` and the default combined reverse pipeline.
-The direct and fused kernels bind one active coordinate pointer.
-Cumulative kernels handle all seven nonempty x/y/z activity subsets
-and use `Const` for passive coordinates. The upstream first-order
-PyTorch backward is a separate full-backward control.
+### Bindings and shapes
 
-Only gradients already cleared by the caller are named in
-`zeroed_grad_args`. The first VJP in a list can make that promise,
-later orders must accumulate. The caller gives write-only projection
-pointers to `DuplicatedNoNeed.from_seed`. There are no saved outputs to
-reuse. The cumulative order-two wrapper now keeps the existing padding
-mask like the other three bindings. No additional forward activations
-or user-managed tape are needed.
+The frozen direct helper discards the results of `Function.apply`, returning
+a detached buffer, which causes 54 upstream backward failures. It also
+passes five arguments to a different order-one signature, causing another
+24 failures. The fork returns the existing composed autograd operation,
+stores offsets and launch parameters per call, supplies the missing
+order-one stride and materializes dense coordinates and cotangents.
 
-Combined test collection currently gives 297 passes (including 73 new
-CUDA tests), 7 failures, 396 XPU skips, 156 expected failures and 12
-unexpected passes. Remaining allclose misses affect direct-10 FP64
-forward, direct-8 through direct-10 FP32 backward, and cumulative-4
-FP32 backward. The inputs depend on test collection order because
-the upstream tests use a global generator. Separate diagnostics follow.
+Frozen cumulative wrappers pass strided columns as flat pointers and fail
+to undo padding masks. VTC expands the mask before making dense columns.
+The first-order PyTorch control additionally squeezes singleton dimensions.
+The runner calls each control's actual backward on its own saved context
+and restores singleton dimensions as a view. The raw kernel comparisons
+use the dense inputs expected by each kernel.
+
+Reproduce the frozen one-hot probes without timing.
+
+```sh
+python benchmarks/equitriton/diagnostics.py reference
+```
+
+## CUDA validation
+
+The test host used an RTX 5090, driver 575.57.08, CUDA 12.9, Python 3.13.13,
+PyTorch 2.12.0a0+git0d62256, Triton 3.9.0+git5155a9a3, e3nn 0.5.8,
+NumPy 2.4.6, VTC 0.1.0.dev35 and enzyme-ad 0.0.10+vtc.315893296.716ea82b7.
+The [setup](README.md#setup) records the assembler override. Results are
+correctness evidence. The shared host was used for timing smoke tests only.
+
+| Dtype | Rows, seed 42 | Pairs passing | Largest VTC relative L2 with dense seeds |
+| --- | --- | ---: | ---: |
+| FP32 | 131 | 16/16 | 1.16e−6 |
+| FP64 | 131 | 16/16 | 2.37e−7 |
+| FP32 | 4,099 | 16/16 | 6.68e−7 |
+| FP64 | 4,099 | 16/16 | 1.95e−7 |
+| FP16 | 131 | 15/16 | 0.00316 |
+| BF16 | 131 | 14/16 | 0.0345 |
+
+At 131 rows, both arms passed all 180 one-hot column checks in each of
+FP32 and FP64. The largest relative L2 errors across these individual
+VTC gradients were 6.71e−7 and 3.10e−7, respectively. The separate
+single-row FP32 check also passed all 16 pairs.
+
+```sh
+for dtype in fp32 fp64; do
+    python run-benchmark.py equitriton --op all --dtype "$dtype" --rows 131 --seed 42 \
+        --check-columns --check-only --report "results/equitriton-$dtype-131.json"
+    python run-benchmark.py equitriton --op all --dtype "$dtype" --rows 4099 --seed 42 \
+        --check-only --report "results/equitriton-$dtype-4099.json"
+done
+python run-benchmark.py equitriton --op all --rows 1 --check-only
+```
+
+### Existing tests and local rounding
+
+The upstream tests and expected-failure marks are unchanged. Run each
+checkout in its own process, with the original e3nn implementation.
+
+```sh
+unset PATCH_E3NN
+(cd equitriton-vtc && PYTHONPATH=src python -m pytest -q \
+    src/equitriton/sph_harm/direct/tests/test_vtc.py \
+    src/equitriton/sph_harm/tests/test_vtc_projections.py)
+(cd equitriton-ref && PYTHONPATH=src python -m pytest -q --disable-warnings --tb=short src/equitriton/sph_harm)
+(cd equitriton-vtc && PYTHONPATH=src python -m pytest -q --disable-warnings --tb=short src/equitriton/sph_harm)
+python benchmarks/equitriton/diagnostics.py rounding
+python benchmarks/equitriton/diagnostics.py rounding --order 7
+```
+
+| Checkout | Pass | Fail | XPU skipped | Expected failures | Unexpected passes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Frozen | 161 | 82 | 396 | 156 | 0 |
+| Fork, including all 73 new tests passing | 297 | 7 | 396 | 156 | 12 |
+
+The frozen failures include the 78 binding failures above, one FP64
+direct-10 primal and three cumulative FP32 backwards. The seven fork
+failures below reproduce with the upstream collection order and generator
+seed 3125161. The diagnostic prints each offending element beside the
+independent FP64 value. A smaller overall error does not imply closer
+agreement at every individual coordinate.
+
+| Case and phase | Shape before XYZ | Outside upstream allclose | Relative L2 vs e3nn FP64, kernel / upstream comparator |
+| --- | --- | ---: | ---: |
+| direct-10 FP64 forward | 256 × 8 × 8 | 2 / 344,064 | 1.52e−7 / 1.29e−14 |
+| direct-10 FP32 backward | 128 × 16 | 1 / 6,144 | 7.85e−7 / 8.85e−7 |
+| direct-8 FP32 backward | 256 × 8 × 8 | 1 / 49,152 | 3.30e−7 / 3.43e−7 |
+| direct-9 FP32 backward | 256 × 8 × 8 | 1 / 49,152 | 4.78e−7 / 5.15e−7 |
+| direct-10 FP32 backward | 256 × 8 × 8 | 1 / 49,152 | 7.63e−7 / 8.76e−7 |
+| cumulative-4 FP32 backward | 128 × 16 | 1 / 6,144 | 7.33e−8 / 8.10e−8 |
+| cumulative-4 FP32 backward | 256 × 8 × 8 | 5 / 49,152 | 7.27e−8 / 8.00e−8 |
+
+The unchanged direct-10 forward matches the FP64 PyTorch mirror exactly
+after rounding only its scalar coefficients to Triton's FP32 literals.
+The FP32 discrepancies occur under cancellation. For all six affected
+tensors the generated result has lower relative L2 error against FP64
+than the upstream comparator. Keep these as numerical issues for review.
+
+Isolating order seven changes the upstream generator seed to 316165.
+One of 49,152 FP64 coordinates then misses `atol=1e-5, rtol=1e-3`.
+At (0.8492205703397526, 0.9096645698568051, 0.7745420326321437), VTC
+gives −0.00016684204678085734 for dx and the unrounded mirror gives
+−0.0001788924479342313. Quantizing only the coefficients reduces the
+relative L2 gradient error from 5.2e−8 to 3.2e−16.
+
+## Remaining gaps and optimization opportunities
+
+### Narrow polynomial arithmetic
+
+At the stated 131-row configuration, FP16 `direct-10` exceeds the
+0.003 relative L2 bound on dy (0.003159). BF16 `direct-8` exceeds
+0.015 on dz (0.01900). BF16 `direct-10` misses on the forward in
+**both** arms and on all three VTC gradient axes, with a maximum dx
+error of 0.03445. The handwritten dx and dz also fail. The runner
+returns nonzero for these commands and withholds failed ratios.
+
+```sh
+python run-benchmark.py equitriton --op all --dtype fp16 --rows 131 --check-only --report results/equitriton-fp16-131.json
+python run-benchmark.py equitriton --op all --dtype bf16 --rows 131 --check-only --report results/equitriton-bf16-131.json
+python benchmarks/equitriton/diagnostics.py narrow
+```
+
+An FP32 gradient destination alone gives the same errors after casting
+back. A diagnostic using FP32 arithmetic on exactly the same quantized
+inputs and seeds before the final cast lowers every affected axis below
+0.00172. Investigate intermediate precision and cancellation. Timed
+kernels retain the requested arithmetic. No tolerances were relaxed.
+XPU and other GPU architectures remain unvalidated.
+
+### Seed copies and atomic updates
+
+A single program owns each row. Ideally a fresh gradient uses ordinary
+stores and the cotangent can remain read-only. The TTIR observations at
+131 rows are reproducible from the JSON and this standalone example.
+
+```sh
+python benchmarks/equitriton/seed_clear.py
+python run-benchmark.py equitriton --op fused-2 --rows 131 --report results/equitriton-fused.json
+```
+
+| Probe | Read-only output seed | Seed-clear stores | Atomic adds |
+| --- | --- | ---: | ---: |
+| Three active packed fields, FP32 | yes | 0 | 0 |
+| First field constant, FP32 | no | 3 | 0 |
+| Either variant, FP64 | no | 3 | 1 |
+
+- In FP32, `fused-2` retains nine seed clears. The extra private copy
+  made by `from_seed` is visible in the graph trace. Fully active direct
+  orders avoid the clears. The three-field probe isolates a constant
+  first projection as sufficient to lose the packed read-only proof.
+  This is a possible compiler rewrite, separate from the raw kernel time.
+- In FP64, all 15 nonconstant kernels retain three atomic updates despite
+  disjoint rows. Direct orders 1–10 also retain 2ℓ+1 clears and `fused-2`
+  retains nine. Split outputs retain none. Extending single-writer and
+  seed analysis beyond their current coverage is a compiler opportunity.
+  The standalone probe checks gradients and seed preservation.
+- For every packed case, the upstream `calculate_lastdim_num_blocks`
+  returns the number of rows, ignoring block size. Both arms launch 4,099
+  programs for 4,099 rows at block size 64 where 65 would cover the data.
+  This is caller-side scheduling overhead. Preserve both grids for the
+  current comparison and evaluate a paired change separately.
+
+No compiler modifications, tuning sweeps or new autotune settings were used.

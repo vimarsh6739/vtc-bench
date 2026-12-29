@@ -41,6 +41,20 @@ python run-benchmark.py jvp --op qgdn-pre --check-only
 python run-benchmark.py jvp --op qgdn-pre
 ```
 
+## EquiTriton
+
+The [EquiTriton suite](benchmarks/equitriton/) compares 14 single-kernel
+spherical harmonic VJPs and two controls. See the [kernel inventory and
+numerical findings](benchmarks/equitriton/integration.md).
+
+```sh
+git submodule update --init -- equitriton-ref equitriton-vtc
+python -m pip install -r benchmarks/equitriton/requirements.txt
+python run-benchmark.py equitriton --list
+python run-benchmark.py equitriton --op direct-2 --check-only
+python run-benchmark.py equitriton --op direct-2
+```
+
 ## Artifact evaluation
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev35`](https://github.com/EnzymeAD/vtc/commit/9f3c7a7a42b4f1248d115b84fbab195eb7f0dc9f), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
