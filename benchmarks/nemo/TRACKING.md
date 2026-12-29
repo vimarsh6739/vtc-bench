@@ -25,8 +25,8 @@ packed depthwise and packed attention have multi-kernel handwritten
 backwards. Both chunked projection schedules include GEMMs as well.
 The [runner](README.md) reports phase ratios for these larger comparisons.
 
-The [upstream test selection](UPSTREAM.md) passed **766 tests** across
-the pinned fork. This includes 732 existing cases and 34 new regressions.
+The [upstream test selection](UPSTREAM.md) passed **766 tests** on the
+[original integration](https://github.com/vimarsh6739/Speech/commit/57ec2135bcf594927696050ad2f0bc85b17d480f). This includes 732 existing cases and 34 new regressions.
 One existing CTC case uses the FP64 gradient oracle explained below.
 The counts below are disjoint. Earlier counts in the per-operator notes refer to
 overlapping test runs during integration.
@@ -53,6 +53,26 @@ The dev35 follow-up adds four [larger vocabulary cases](README.md#larger-rnn-t-g
 a 128-lane CTC case and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both arms passed
 all 58 standard comparisons. The three reference diagnostics stay
 outside the timing set.
+
+## Optimization progress
+
+Before changing the compiler, two warmed dev35 runs at
+[the merge](https://github.com/vimarsh6739/vtc-bench/commit/6600cecf243f8f0c46b377796da15d21f9121a57)
+passed all 53 original paired checks on an RTX 5090. The geometric mean
+of the per-case median VTC / NeMo kernel ratios was **1.628×** over
+30 single-kernel backward cases. Eight were below 1. The other 23 cases
+measure phases. The [expanded control](https://github.com/vimarsh6739/vtc-bench/commit/b6c03130609304fa4e8e1b12b14a9189efdc15fe)
+keeps that caller revision and adds five larger configurations and a
+profiler boundary check.
+
+The next two caller changes use dev35's existing `vtc.stop_gradient`.
+[Standalone KL](https://github.com/vimarsh6739/Speech/commit/7b79b5b139180f9bdaa43661815f6403c65f19c3)
+now normalizes each row once. [Paired projection](https://github.com/vimarsh6739/Speech/commit/decfc152f0c58c33db817fb6030367cf365ed99c)
+uses the already projected logits for each detached target. All 16
+affected comparisons passed on the unchanged dev35 wheel. The three
+upstream files covering KL, log probabilities and paired projection
+passed 124 tests with the development compiler. Keep these caller effects
+separate when attributing compiler speedups.
 
 ## Compiler follow-up
 
@@ -128,11 +148,10 @@ in the parent kernel when active.
 
 The symmetric primal still computes half the product of the difference in
 probabilities and the difference in log probabilities, summed over classes.
-NeMo's PyTorch contract detaches each KL target. The VTC specialization
-takes passive aliases of both logits for the probability weights. This
-keeps a single reverse launch and the original forward rounding. The two
-passive paths can repeat normalizations, a candidate for post-AD common
-subexpression elimination after proving the alias relation. Asymmetric
+NeMo's PyTorch contract detaches each KL target. The symmetric path
+stops the derivative of the probability difference, retaining both
+active log probabilities. This replaces the passive pointer aliases
+that repeated both normalizations in the initial pullback. Asymmetric
 KL needs only a constant teacher. The shared log-probability path omits
 the fresh-zero promise and accumulates into both halves of one buffer.
 
@@ -444,9 +463,9 @@ pruning and mixed-precision projection stay aligned. It keeps NeMo's
 nonpositive log probability limit. The caller scatters packed KL seeds
 onto the lattice and makes the two halves of a chunk contiguous.
 
-Both KL targets must be detached. Passive aliases of the original
-projection inputs and the existing saved log normalizers define each
-target distribution. The replay evaluates the expected difference of
+Each KL direction treats its own target as constant. Use
+`vtc.stop_gradient` on that target's projected logits together with the
+saved log normalizer. The replay evaluates the expected difference of
 the logits against each detached target. It retains the normalization
 terms in each direction because cancellation of their sum in the
 symmetric **value** assumes that both distributions vary. This makes
@@ -461,12 +480,11 @@ only a KL cotangent. Another 57 model-level tests passed, including
 comparisons of training steps, validation, and two-pass pruning.
 
 Run `python run-benchmark.py nemo --op rnnt-joint-kl --config production --check-only`.
-The BF16 generated reverse reserved 596,736 bytes of global scratch per
+The initial BF16 generated reverse reserved 596,736 bytes of global scratch per
 program and the phase used 15,508,992 additional bytes versus 6,008,832
 for the original. The small FP32 chunked variant reported 4,686 spills
-versus 376. Possible compiler work includes eliminating redundant
-projections through passive aliases and scheduling the loop to reduce
-live tiles. A caller-side improvement would let the two halves of a chunk
+versus 376. The new caller eliminates redundant target projections.
+Scheduling the loop to keep fewer tiles live remains useful. A caller-side improvement would let the two halves of a chunk
 keep their original leading offsets, avoiding a temporary concatenation.
 
 All six paired fixed-tile production tests passed as well. Like the
