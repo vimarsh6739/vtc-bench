@@ -1,0 +1,172 @@
+"""Compare NeMo reverse kernels in isolated CUDA processes."""
+
+import argparse
+import json
+import multiprocessing
+import os
+import platform
+import subprocess
+import sys
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+from importlib.metadata import version
+from pathlib import Path
+from statistics import median
+from types import ModuleType
+
+from cases import CONFIGS, make_case
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def select_checkout(checkout):
+    """Load the checked-out modules without importing NeMo models and training dependencies."""
+    if not (checkout / ".git").exists():
+        raise RuntimeError("Run git submodule update --init -- nemo-ref nemo-vtc")
+    for name in (
+        "nemo",
+        "nemo.utils",
+        "nemo.collections",
+        "nemo.collections.asr",
+        "nemo.collections.asr.parts",
+        "nemo.collections.asr.parts.turbo_transducer",
+    ):
+        path = checkout.joinpath(*name.split("."))
+        if name in sys.modules:
+            if sys.modules[name].__path__ != [str(path)]:
+                raise RuntimeError(f"Unexpected {name} import before checkout selection")
+            continue
+        package = ModuleType(name)
+        package.__path__ = [str(path)]
+        sys.modules[name] = package
+        if "." in name:
+            parent, child = name.rsplit(".", 1)
+            setattr(sys.modules[parent], child, package)
+
+
+def revision(path):
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
+
+
+def run(arm, op, config, seed, phases):
+    checkout = ROOT / f"nemo-{arm}"
+    select_checkout(checkout)
+    import torch
+
+    from measurement import evaluate
+
+    torch.set_num_threads(min(torch.get_num_threads(), 4))
+    torch.manual_seed(seed)
+    device = torch.cuda.get_device_properties(torch.cuda.current_device())
+    with torch.cuda.stream(torch.cuda.Stream()):
+        case = make_case(op, config)
+        result = evaluate(case, arm == "vtc", seed, phases)
+
+    sources = {}
+    for name, module in sys.modules.items():
+        if name.startswith("nemo.") and getattr(module, "__file__", None):
+            sources[name] = str(Path(module.__file__).resolve().relative_to(checkout))
+    if not sources:
+        raise RuntimeError("No NeMo sources loaded")
+    result.update(
+        checkout=arm,
+        commit=revision(checkout),
+        sources=sources,
+        dirty=bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=checkout)),
+    )
+    result["signature"].update(
+        op=op,
+        config=config,
+        seed=seed,
+        torch=str(torch.__version__),
+        triton=version("triton"),
+        vtc=version("vtc"),
+        enzyme_ad=version("enzyme-ad"),
+        cuda=torch.version.cuda,
+        python=platform.python_version(),
+        gpu=device.name,
+        device=str(device.uuid),
+        capability=[device.major, device.minor],
+        ptxas=os.getenv("TRITON_PTXAS_PATH", "Triton default"),
+        protocol=1,
+    )
+    return result
+
+
+def compare(ref, vtc):
+    if ref["signature"] != vtc["signature"]:
+        different = [k for k, v in ref["signature"].items() if vtc["signature"].get(k) != v]
+        raise ValueError(f"Checkouts differ in {different}")
+    if ref["timings"].keys() != vtc["timings"].keys():
+        raise ValueError("Timing phases differ")
+    ratios = {}
+    for phase, reference in ref["timings"].items():
+        a, b = reference["runs_us"], vtc["timings"][phase]["runs_us"]
+        ratios[phase] = {}
+        for scope in ("kernel", "phase"):
+            if scope in a and scope in b:
+                x, y = median(a[scope]), median(b[scope])
+                ratios[phase][scope] = y / x
+                print(f"{phase} {scope}  NeMo {x:.3f} us  VTC {y:.3f} us  VTC / NeMo {y / x:.3f}x")
+    return ratios
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
+    tmp.replace(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--op", choices=["all", *CONFIGS], default="rnnt-kl")
+    parser.add_argument("--config", help="one named configuration, or all (default is first listed)")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--phase", choices=["backward", "forward-backward", "both"], default="backward")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "results/nemo")
+    args = parser.parse_args()
+    if args.list:
+        for name, configs in CONFIGS.items():
+            print(f"{name:20} {', '.join(configs)}")
+        return
+
+    selected = {}
+    for name in CONFIGS if args.op == "all" else [args.op]:
+        configs = CONFIGS[name]
+        if args.config not in (None, "all", *configs):
+            parser.error(f"{name} accepts {', '.join(configs)}")
+        for config in configs if args.config == "all" else [args.config or configs[0]]:
+            selected[name, config] = {"benchmark_commit": revision(ROOT)}
+    phases = ("backward", "forward-backward") if args.phase == "both" else (args.phase,)
+    failed = []
+    for arm in ("ref", "vtc"):
+        with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as worker:
+            for (name, config), row in selected.items():
+                label = f"{name}/{config}"
+                try:
+                    result = worker.submit(
+                        run, arm, name, config, args.seed, () if args.check_only else phases
+                    ).result()
+                    row[arm] = result
+                    error = max(e["l2"] for e in result["errors"].values())
+                    print(f"{label:30} {arm:4} FP64 max relative L2 {error:.3g}", flush=True)
+                    if arm == "vtc" and "errors" in row["ref"]:
+                        row["vtc_over_ref"] = compare(row["ref"], result)
+                except Exception as exc:  # noqa: BLE001 - keep an independent failure record per checkout
+                    traceback.print_exc()
+                    failed.append(f"{label}/{arm}")
+                    row.setdefault(arm, {})["error"] = f"{type(exc).__name__}: {exc}"
+                if arm == "vtc":
+                    mode = "check" if args.check_only else args.phase
+                    path = args.output_dir / f"{name}-{config}-{args.seed}-{mode}.json"
+                    write(path, row)
+                    print(path, flush=True)
+    if failed:
+        raise SystemExit(f"Failed comparisons: {', '.join(failed)}")
+
+
+if __name__ == "__main__":
+    main()

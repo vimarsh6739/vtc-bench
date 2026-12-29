@@ -1,0 +1,57 @@
+"""Exercise measurement safeguards on CPU without a compiler or GPU."""
+
+import contextlib
+import io
+import unittest
+from types import SimpleNamespace
+
+import torch
+
+from benchmark import compare
+from measurement import check, fingerprint, validate_launches
+
+
+class TestProtocol(unittest.TestCase):
+    def test_check_all_outputs(self):
+        ref = torch.ones(16, dtype=torch.float64)
+        expected = {"y": ref, "dx": ref}
+        self.assertEqual(check(expected, expected, "fp32")["dx"]["l2"], 0)
+        for bad in (
+            {"y": ref},
+            {"y": ref, "dx": ref[:-1]},
+            {"y": ref, "dx": ref * float("nan")},
+            {"y": ref, "dx": ref + 1e-4},
+        ):
+            with self.assertRaises(AssertionError):
+                check(bad, expected, "fp32")
+
+    def test_fingerprint(self):
+        x = torch.ones(2, 2)
+        self.assertEqual(fingerprint([x]), fingerprint([x.clone()]))
+        self.assertNotEqual(fingerprint([x]), fingerprint([x.t()]))
+        self.assertNotEqual(fingerprint([x, x]), fingerprint([x, x + 1]))
+
+    def test_detect_fallback(self):
+        case = SimpleNamespace(primal="primal", backward=("manual",))
+        launches = {"forward": [{"name": "primal"}], "backward": [{"name": "manual"}]}
+        validate_launches(case, launches, False)
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, True)
+        launches["backward"] = [{"name": "revdiffeprimal"}]
+        validate_launches(case, launches, True)
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, False)
+
+    def test_same_inputs_and_ratio_direction(self):
+        def arm(times, seed=0):
+            return {"signature": {"seed": seed}, "timings": {"backward": {"runs_us": {"phase": times}}}}
+
+        with self.assertRaises(ValueError):
+            compare(arm([1]), arm([1], seed=1))
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = compare(arm([9, 2, 1]), arm([3, 10, 4]))
+        self.assertEqual(result, {"backward": {"phase": 2}})
+
+
+if __name__ == "__main__":
+    unittest.main()

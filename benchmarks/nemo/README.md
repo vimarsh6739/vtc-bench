@@ -1,0 +1,49 @@
+# NeMo Speech
+
+Use the [vtc-bench CUDA and VTC setup](../../README.md#artifact-evaluation)
+in an isolated environment with the two pinned submodules. The runner
+imports source files directly, without initializing NeMo models or
+installing either tree. See [the inventory](TRACKING.md) for the mapping
+from operator to kernel and the exact scope of each comparison.
+
+```sh
+git submodule update --init -- nemo-ref nemo-vtc
+python -m pip install -r benchmarks/nemo/requirements.txt
+python run-benchmark.py nemo --list
+python run-benchmark.py nemo --op rnnt-kl --check-only
+python run-benchmark.py nemo --op rnnt-kl --phase both
+python run-benchmark.py nemo --op all --config all --check-only
+python -m unittest discover -s benchmarks/nemo
+```
+
+The default is the first configuration listed for each operator. Use
+`--config NAME` to select one configuration, `--seed N` to change the
+CPU inputs and cotangents and `--output-dir PATH` to keep runs separate.
+Each arm starts in its own spawned process. The two must agree on the
+input and cotangent digest, tensor layouts, options, device, package
+versions and output shape/dtype signatures. Each process verifies its
+actual Triton launches and its NeMo source paths. The VTC arm requires
+a generated reverse of the listed primal.
+
+Both arms check the initial dispatch, warmed calls, zero cotangents and
+reuse against independent FP64 PyTorch autograd computed on CPU. The
+runner fails on input or seed mutation, nonfinite errors or a violation
+of **either** relative L2 or relative maximum absolute error. Each error
+is divided by the corresponding norm of that output or gradient with a
+floor of 1e-30. [measurement.py](measurement.py) defines the precision
+limits. JSON files under `results/nemo` record the errors, tolerances,
+commits, signatures, launches, kernel hashes, register and spill counts
+and timings. A failed run exits nonzero and records the exception.
+
+The default phase measures backward alone on a retained graph.
+`--phase forward-backward` includes a fresh forward, and `--phase both`
+records both separately. Compilation and autotuning precede CUDA Graph
+capture. After verifying one replay, the runner uses the PyTorch CUDA
+profiler (requires CUPTI) to time three groups of 59 replays with five
+warmups each. Each run reports the median of the middle 17 samples.
+The displayed ratio divides the median VTC time by the median original
+time. A phase spans its first to last GPU event, including fills,
+conversions and reductions. A kernel ratio is emitted only when both
+arms have one Triton kernel in that phase. Timings exclude Python and
+other host overhead. The runner checks the event order and the final
+replayed values.
