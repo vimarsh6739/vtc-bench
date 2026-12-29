@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 550 FP32, 12 FP16, 2 BF16 and 14 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 426 one-to-one backward comparisons
-are the primary group. 150 comparisons include more than one backward
+The current checkpoint contains 554 FP32, 12 FP16, 2 BF16 and 18 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 430 one-to-one backward comparisons
+are the primary group. 154 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 534 distinct differentiated
-definitions. These include 532 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 540 distinct differentiated
+definitions. These include 538 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 534 | Actual differentiated source exercised against FP64 |
-| comparator | 336 | Handwritten side of a validated comparison |
+| validated | 540 | Actual differentiated source exercised against FP64 |
+| comparator | 338 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 39 | Review queue of potential additional pairs |
-| separate | 22,332 | Other roles or blockers documented per definition |
+| candidate | 37 | Review queue of potential additional pairs |
+| separate | 22,326 | Other roles or blockers documented per definition |
 
-The provisional worklist of 597 includes 534 validated definitions and
+The provisional worklist of 601 includes 540 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-39 leads, 2 look like direct pairs, 37 need launch accounting, 0
+37 leads, 2 look like direct pairs, 35 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2604,4 +2604,42 @@ python benchmarks/flaggems/exp_probe.py intrinsic --double
 python benchmarks/flaggems/exp_probe.py external
 python benchmarks/flaggems/exp_probe.py external --double
 python benchmarks/flaggems/reduction_probes.py split
+```
+
+## Sparse sums
+
+* The two direct comparisons reduce stored entries and sum a middle
+  payload axis. Both differentiate real value storage with fixed sparse
+  coordinates. One writes disjoint rows. The other accumulates with
+  atomic adds into zero-initialized storage and needs a private shadow.
+  An unbounded payload loop produces the same scratch offset failure as
+  the COO gather above. Specializing the exact width in reverse resolves it.
+* The scalar sum differentiates the final and partial reductions in
+  reverse order. Both maps are linear so no partials are saved or
+  recomputed. The [first stage](https://github.com/vimarsh6739/FlagGems/commit/8e6bf2e42)
+  is also tested with independent per-tile cotangents.
+* Projection differentiates accumulation into the kept sparse coordinate
+  and [emission](https://github.com/vimarsh6739/FlagGems/commit/45dff0afc)
+  into the compacted output. The same coordinate-to-row map is supplied
+  to the frozen gather and to the value store in reverse. The second
+  reverse grid dimension covers payload columns without unrolling a
+  large static payload. The two count and prefix-scan kernels operate on
+  passive presence flags. The comparison fixes the support, including
+  gaps in the tail case, and checks the exact emitted coordinates.
+  Each measured projection fits a single key block with base zero.
+  The separate emission test covers two blocks. The accumulator still
+  scales with the kept coordinate domain times payload width.
+* The real floating-point derivative uses the VTC path for reductions.
+  Identity copies and the separate non-real and FP8 backward-data
+  contracts remain outside these comparisons. Test reports include
+  hybrid, uncoalesced, strided and mixed-axis inputs. All 1,564 tests
+  passed across both sparse sum files. Both profiles passed eight
+  comparisons, four in each of FP32 and FP64. The single-launch cases
+  exclude shape-table construction. The two-stage cases include both
+  generated launches against one manual launch.
+
+```sh
+python run-benchmark.py flaggems --op sparse_sum_rows sparse_sum_dense sparse_sum_full sparse_sum_project --check-only
+python run-benchmark.py flaggems --op sparse_sum_rows_double sparse_sum_dense_double sparse_sum_full_double sparse_sum_project_double --config dense --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test__sparse_sum_backward.py tests/test_sparse_sum.py)
 ```

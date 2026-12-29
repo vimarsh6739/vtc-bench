@@ -3,6 +3,7 @@
 if __package__:
     from .contracts import Case, JointJVP, autograd_case
     from . import (
+        sparse_reductions,
         sparse,
         order_statistics,
         distances,
@@ -24,7 +25,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import sparse_reductions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -64,6 +65,7 @@ WEIGHT_NORM = (
     "wn_split",
 )
 OPS = (
+    *sparse_reductions.OPS,
     *sparse.OPS,
     *order_statistics.OPS,
     *distances.OPS,
@@ -123,6 +125,7 @@ def make_case(op, config, dtype, generated):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
 
     for family in (
+        sparse_reductions,
         sparse,
         order_statistics,
         distances,

@@ -27,6 +27,10 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "sparse_sum_project_double",
+    "sparse_sum_full_double",
+    "sparse_sum_dense_double",
+    "sparse_sum_rows_double",
     "sparse_log_pool_double",
     "sparse_log_dense_double",
     "sparse_log_wide_double",
@@ -53,6 +57,10 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "sparse_sum_project",
+    "sparse_sum_full",
+    "sparse_sum_dense",
+    "sparse_sum_rows",
     "sparse_log_pool_rank9",
     "sparse_log_pool",
     "sparse_log_ordered",
