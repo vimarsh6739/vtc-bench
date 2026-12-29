@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 536 FP32, 12 FP16, 2 BF16 and 9 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 417 one-to-one backward comparisons
-are the primary group. 140 comparisons include more than one backward
+The current checkpoint contains 544 FP32, 12 FP16, 2 BF16 and 11 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 420 one-to-one backward comparisons
+are the primary group. 147 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 522 distinct differentiated
-definitions. These include 520 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 531 distinct differentiated
+definitions. These include 529 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 522 | Actual differentiated source exercised against FP64 |
-| comparator | 324 | Handwritten side of a validated comparison |
+| validated | 531 | Actual differentiated source exercised against FP64 |
+| comparator | 329 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 45 | Review queue of potential additional pairs |
-| separate | 22,350 | Other roles or blockers documented per definition |
+| candidate | 41 | Review queue of potential additional pairs |
+| separate | 22,340 | Other roles or blockers documented per definition |
 
-The provisional worklist of 591 includes 522 validated definitions and
+The provisional worklist of 596 includes 531 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-45 leads, 4 look like direct pairs, 41 need launch accounting, 0
+41 leads, 2 look like direct pairs, 39 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2489,4 +2489,73 @@ python run-benchmark.py flaggems --op remainder remainder_ts remainder_st fmod -
 python run-benchmark.py flaggems --op xlogy xlogy_ts xlogy_st special_xlogy rrelu_plain rrelu_draws --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{xlogy,xlogy_,xlogy_backward,special_xlogy,rrelu}.py)
 python run-benchmark.py flaggems --op poly_digamma poly_zeta psi_strided_double ndtri_strided digamma special_erfinv --replays 7
+```
+
+## COO masks and sparse softmax
+
+* The two value gathers differentiate the original payload loads. Repeated
+  destinations accumulate in a fresh shadow. Sparse lookup uses the existing
+  hit vector (including misses) so its binary search is unnecessary in
+  reverse. The runner supplies fixed coalesced keys and checks exact hit
+  positions. Scalar, vector and lookup comparisons passed FP32 tail and
+  dense and both low-precision tail profiles. The full mask files passed
+  559 tests.
+* The frozen dense gather decodes the first dense axis fastest. On a
+  two-by-three payload the first row is `[6,9,7]` instead of `[6,7,8]`
+  and a ramp cotangent gives a peak gradient error of 2. The fork decodes
+  the last axis first and packs noncontiguous indices. The probe agrees
+  exactly with indexed PyTorch autograd. Restrict comparisons with the
+  frozen gather to zero or one dense axis.
+* `spmask_probe.py dynamic` reproduces a loop tape allocation error
+  (`Triton tape exceeds the scratch offset range`). Specializing the
+  known width in reverse succeeds. This is a loop bound issue. The
+  input is linear so reverse needs no saved values.
+* Dense softmax differentiates a single primal with its saved result.
+  The reference calls the same backward twice with distinct write modes.
+  A sentinel-filled check shows that the upstream launch for a
+  `(3,5,131)` value buffer on axis one omits columns 128 through 130.
+  The fork adds a grid dimension for the remaining tiles, specializes
+  the chunk count and tests wide and long axes in FP32 and FP64. The
+  compared configurations fit the original grid.
+* For contiguous runs the coarse length profile is only a lower bound.
+  Bound the reverse loop with the coalesced extent, give non-heads zero
+  iterations and reconstruct the intermediate exponentials overwritten
+  by normalization. The fork uses the existing saved output. Tests cover
+  mixed lengths up to 137 and singletons. The separate all-singleton
+  kernel is a degenerate case with an exactly zero VJP for finite data.
+* `early_return_probe.py saved` isolates alternative stores and a nested
+  return before a loop. VTC reports `saved-output-args requires known
+  pointer accesses`. With `combined` the MLIR reader rejects an
+  unregistered dialect. The one-exit version (`mask`) passes. Investigate
+  control flow lowering and saved-output access analysis before tuning.
+* In the two scatter paths the maximum is a passive shift. Neither max
+  kernel is credited as differentiated. Reverse replays the maximum and
+  exponential reduction, differentiates the in-place normalization with
+  a private shadow, then passes **both** cotangents to the scatter VJP.
+  No extra forward buffers survive. The normalization stages were tested
+  separately in [b03b5f84e](https://github.com/vimarsh6739/FlagGems/commit/b03b5f84e)
+  and [d1ae3dbc8](https://github.com/vimarsh6739/FlagGems/commit/d1ae3dbc8).
+  These are multi-launch comparisons. Account for the full replay cost.
+  The scalar paths explicitly cast exponentials through FP32 upstream,
+  so FP64 comparisons cover the dense and vector payload paths.
+* The separate negative sparse-axis rule uses an entry-local surrogate
+  in upstream. This contract is retained separately and excluded from
+  group softmax comparisons. Both shape profiles passed for all seven
+  softmax cases. The full softmax files reported 1,302 passed and one
+  skipped. A seven-replay smoke covered all ten new cases.
+
+```sh
+python run-benchmark.py flaggems --op sparse_mask sparse_mask_payload sparse_lookup --check-only
+python run-benchmark.py flaggems --op sparse_softmax_dense sparse_softmax_dense_double sparse_softmax_runs sparse_softmax_singletons sparse_softmax_scatter sparse_softmax_payload sparse_softmax_payload_double --check-only
+python run-benchmark.py flaggems --op sparse_lookup sparse_softmax_runs sparse_softmax_payload --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{sparse_mask,sparse_mask_backward,_sparse_softmax,_sparse_softmax_backward_data}.py)
+for arm in ref vtc; do
+  python benchmarks/flaggems/smask_layout.py "$arm"
+  python benchmarks/flaggems/sparse_axis_probe.py "$arm"
+done
+python benchmarks/flaggems/spmask_probe.py static
+python benchmarks/flaggems/spmask_probe.py dynamic
+python benchmarks/flaggems/early_return_probe.py mask
+python benchmarks/flaggems/early_return_probe.py saved
+python benchmarks/flaggems/early_return_probe.py combined
 ```

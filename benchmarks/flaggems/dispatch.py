@@ -37,6 +37,25 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if row["op"].startswith("sparse_softmax_"):
+        if row["op"].startswith("sparse_softmax_dense"):
+            expected = ["_bw_dense_kernel"] * 2
+        else:
+            expected = ["_bw_group_kernel", "_bw_write_kernel"]
+        if not generated and derivatives != expected:
+            raise RuntimeError(f"Wrong sparse softmax backward sequence {derivatives}")
+        if len(primals) == 2:
+            maximum = primals[0].replace("_sum", "_max")
+            if forward != [maximum] + primals:
+                raise RuntimeError(f"Wrong sparse scatter launches {forward}")
+            if generated and (
+                [definition(k) for k in row["recomputation"]] != forward[:2]
+                or derivatives != [prefix + p for p in reversed(primals)]
+            ):
+                raise RuntimeError(
+                    "Missing maximum replay or wrong sparse softmax VJP order"
+                )
+            return
     if row["op"].startswith("ldexp_complex"):
         sequence = [
             "_copy_kernel",
