@@ -87,7 +87,7 @@ Counts below are test methods unless a row names individual examples.
 | Jagged, Helion, multirow and position | 21 passed. Three storage stress methods excluded. |
 | Fake tracing, HSTU Ultra and preprocessing helpers | 13 passed |
 | STU | Three passed, covering 121 examples with precision flags restored between tests |
-| Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. |
+| Attention | 1,200 examples passed. Training, delta inference and cache consistency each had 200 cases with and 200 without TMA. The two 64-sequence stress tests exceed device memory. Both [single-sequence FP64 checks](#hstu-attention) at 32,800 tokens passed. |
 | Composed preprocessing and attention | 150 examples passed, including all four combinations of recomputing UVQK and the normalized input |
 | HSTU output projection | [One failing method](#fused-normalization-gating-and-dropout). Eight of 96 flag combinations missed the BF16 forward assertion. All six gradients per failing case passed separate FP64 checks. |
 
@@ -751,6 +751,26 @@ its original 128-byte descriptor allocations. Seven fork tests passed.
 These include two backward calls with a seed sharing Q/K/V storage,
 an empty batch, strided inputs, packed gradient destinations, TMA cache updates,
 and the wide key tile.
+
+**Long sequences.** The two upstream long-sequence tests request 64
+sequences and four heads, with comparison disabled. At that size the
+BF16 Q, K, V, output and seed alone need more than 10 GiB. Widening
+Q/K/V and their three shadows in the current caller needs more than
+24 GiB in addition. We used one sequence and one head with the same
+32,768 history tokens, 32 targets, width 128 and BF16 inputs. An
+independent FP64 oracle processes 256 queries at a time against all
+32,800 keys and values, accumulating gradients with PyTorch autograd.
+Every output and gradient element was included. The largest relative L2
+error was 0.00236 for full causal history and 0.00235 with TMA and a
+window of 127. Relative infinity norm errors were below 0.004. Both
+runs checked the inputs and seed for mutation. Each used under 0.67 GiB
+of peak allocated PyTorch memory. A way to request wider shadows with
+narrow inputs would help the full-batch caller.
+
+```sh
+python benchmarks/generative-recommenders/repros/long_attention.py
+python benchmarks/generative-recommenders/repros/long_attention.py --tma --window 127
+```
 
 **Training after cache inference.** At seed 42 the upstream STU file
 failed in `test_triton` only when run after `test_cached_forward`.
