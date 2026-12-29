@@ -113,6 +113,19 @@ def as_tuple(value):
     return value if isinstance(value, tuple) else (value,)
 
 
+def saved_tensors(outputs):
+    """Observe tensors saved by custom autograd functions, including views of their outputs."""
+    stack = [y.grad_fn for y in outputs]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if node is None or node in seen:
+            continue
+        seen.add(node)
+        yield from (t for t in getattr(node, "saved_tensors", ()) if t is not None)
+        stack.extend(parent for parent, _ in node.next_functions)
+
+
 def time_step(step, expected, dtype, targets, replay):
     """Profile fully warmed backward or training work, including initialization."""
     import torch
@@ -186,6 +199,8 @@ def evaluate(case, flags, dtype, generated, check_only):
     rng = torch.Generator().manual_seed(flags["seed"] + 1)
     seeds = tuple(torch.randn(y.shape, generator=rng).to(y.dtype).cuda() for y in ys)
     original = [*work.values(), *seeds, *ys, *(x for x in saved if x is not None)]
+    if case.backward is None:
+        original.extend(saved_tensors(ys))
     frozen = fingerprint(original)
     refs = as_tuple(case.oracle(**host))
     target = refs if case.consumer is None else case.consumer(*refs)
@@ -208,6 +223,8 @@ def evaluate(case, flags, dtype, generated, check_only):
     # Include a cold call, an exact zero seed and the original seed again.
     # No restore between calls. Backward must leave incoming tensors intact.
     check(backward(ys, saved, seeds), expected, dtype)
+    if fingerprint(original) != frozen:
+        raise AssertionError("Cold backward changed inputs, seeds or saved outputs")
     zero = backward(ys, saved, tuple(torch.zeros_like(g) for g in seeds))
     for k in active:
         if zero["d" + k].count_nonzero():

@@ -27,8 +27,14 @@ and 24.4%. Upstream has disabled the corresponding assertions.
 On head zero of the first 2,345-token sequence, the frozen composed
 angle-gradient error was 3.85% relative L2 against FP64. At their
 actual interface, the isolated SISO and angle pullbacks had at most
-0.434% and 0.165% error, respectively. The same decomposition for
-VTC, full packed execution and a clean checkout rerun are pending.
+0.434% and 0.165% error, respectively. The first packed sequence
+gave 4.53% composed error with 0.410% and 0.170% isolated errors on
+the original. On the fork the full 18,788-token packed test
+completed with a 23.9% angle-gradient 95th percentile. For that
+same sequence and head VTC had 0.463% and 0.164% isolated errors
+and 3.01% composed angle-gradient error. Both composite results
+exceed the BF16 limit. The final batched run and clean checkout
+matrix are pending.
 
 All 25 FP32 pairs passed with normal autotuning. The initial 24 BF16
 and 21 FP16 pairs passed with deterministic configuration selection.
@@ -41,6 +47,7 @@ On the gated path the worst relative L2 was 0.000223 for FP16 and
 0.00175 for BF16. The six wrapper tests also exercise the BMM VJP,
 packed sequences and deterministic reduction.
 
+The six composed SSD tests also passed with normal autotuning.
 Both arms passed the 35 upstream determinism tests and the three
 generation tests. The SISO and MIMO module tests passed on both
 trees, including packed sequences and finite gradients. See the

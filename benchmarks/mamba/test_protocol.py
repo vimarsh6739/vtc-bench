@@ -7,6 +7,7 @@ import unittest
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -45,6 +46,20 @@ class ProtocolTest(unittest.TestCase):
         self.assertTrue(
             all(configs and len(configs) == len(set(configs)) for _, configs in OPERATORS.values())
         )
+
+    @unittest.skipUnless(find_spec("torch"), "needs PyTorch autograd")
+    def test_saved_statistics_are_observed_once(self):
+        import torch
+
+        class DualOutput(torch.autograd.Function):
+            @staticmethod
+            def forward(ctx, x):
+                ctx.save_for_backward(x.mean(), None)
+                return x + 1, x + 2
+
+        a, b = DualOutput.apply(torch.arange(6.0, requires_grad=True))
+        (stat,) = benchmark.saved_tensors((a.view(2, 3), b))
+        self.assertEqual(stat.item(), 2.5)
 
     def test_no_fallback(self):
         hand = [{"name": "manual", "phase": "backward"}]
