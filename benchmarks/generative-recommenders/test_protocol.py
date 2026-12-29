@@ -51,4 +51,7 @@ class ProtocolTest(unittest.TestCase):
             r"\[`(\w+)`\]\(https://github.com/[^)]+/generative_recommenders/(ops/[^)]+)\)", doc
         )
         self.assertCountEqual(listed, found)
-        self.assertTrue({s.primal for s in OPS.values()} <= {n for n, _ in found})
+        sources = {(n, url.split("#")[0]) for n, url in found}
+        cases = {(s.primal, f"ops/{s.source}") for s in OPS.values()}
+        self.assertEqual(len(cases), len(OPS))
+        self.assertTrue(cases <= sources)

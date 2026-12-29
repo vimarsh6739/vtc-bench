@@ -43,3 +43,10 @@ initialization, reductions, copies and any extra launches. For a single
 backward pair the runner also reports the isolated kernel event, excluding
 setup. A returned identity gradient may be a view on the handwritten side.
 The ratio is VTC time divided by handwritten time. Lower is faster.
+
+The Helion split API reads two GPU offsets on the host during its forward.
+Its step measurement uses warmed eager CUDA events, includes those waits
+and is labeled `eager-cuda-events`. Its backward remains graph-captured.
+The jagged tensor single-row cases select that route on all architectures.
+Multirow cases use the explicit multirow API. Launch checks include the
+source file because these names recur in two different modules.

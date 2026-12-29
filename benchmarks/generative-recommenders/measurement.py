@@ -1,6 +1,7 @@
 """Numerical checks and launch inspection in a single checkout's worker."""
 
 import hashlib
+from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
@@ -53,7 +54,10 @@ def compare(actual, expected, exact):
 
 
 def describe(kernel, grid, phase):
+    fn = kernel.src.fn
     return dict(
+        source="/".join(Path(fn.file_name).parts[-2:]),
+        line=fn.def_file_line_number,
         name=kernel.name,
         phase=phase,
         grid=list(grid),
@@ -109,10 +113,53 @@ def measure(call, target, check, repetitions):
         for label in samples:
             samples[label].append(median(trial[label]))
     check(captured)
-    return dict(events=pattern, runs_us=samples, median_us={k: median(v) for k, v in samples.items()})
+    return dict(
+        timer="cuda-graph-profiler",
+        events=pattern,
+        runs_us=samples,
+        median_us={k: median(v) for k, v in samples.items()},
+    )
+
+
+def measure_host_step(call, check, repetitions):
+    """Include the host synchronization in forward for APIs that require one."""
+    start = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+    samples = []
+    for _ in range(3):
+        for _ in range(5):
+            call()
+        torch.cuda.synchronize()
+        trial = []
+        for _ in range(repetitions):
+            start.record()
+            captured = call()
+            end.record()
+            end.synchronize()
+            trial.append(start.elapsed_time(end) * 1000)
+        check(captured)
+        samples.append(median(trial))
+    return dict(
+        timer="eager-cuda-events",
+        runs_us={"step": samples},
+        median_us={"step": median(samples)},
+    )
 
 
 def evaluate(op, config, dtype, seed, generated, mode, repetitions):
+    if op in ("tensor-concat", "tensor-split"):
+        # These wrappers have no explicit single-row entry point. The predicate
+        # also controls the inverse kernel in the handwritten backward.
+        from generative_recommenders.ops.triton import triton_jagged_tensors
+
+        with patch.object(triton_jagged_tensors, "is_sm100_plus", return_value=False):
+            result = _evaluate(op, config, dtype, seed, generated, mode, repetitions)
+            result["dispatch"] = "single-row"
+            return result
+    return _evaluate(op, config, dtype, seed, generated, mode, repetitions)
+
+
+def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
     spec = OPS[op]
     torch.manual_seed(seed)
     case = make_case(op, config, getattr(torch, dtype), seed)
@@ -154,8 +201,10 @@ def evaluate(op, config, dtype, seed, generated, mode, repetitions):
 
     # Check the very first call as well as the hot path. A tuning trial can
     # leave a nonzero shadow even when a cached call would have been correct.
-    check(backward(ys))
     saved = fingerprint(ys)
+    check(backward(ys))
+    if fingerprint(ys) != saved or fingerprint(seeds) != seed_hash or fingerprint(inputs.values()) != before:
+        raise AssertionError("The first launch modified an input, output or seed")
     zero = tuple(torch.zeros_like(y) for y in ys)
     for key, value in backward(ys, zero).items():
         if key.startswith("d_"):
@@ -179,13 +228,15 @@ def evaluate(op, config, dtype, seed, generated, mode, repetitions):
     errors = check(actual)
     forward_names = [k["name"] for k in launches if k["phase"] == "forward"]
     backward_names = [k["name"] for k in launches if k["phase"] == "backward"]
-    if forward_names.count(spec.primal) != 1:
-        raise AssertionError(f"Expected {spec.primal} in {forward_names}")
+    matches = [k for k in launches if k["phase"] == "forward" and k["name"] == spec.primal]
+    if len(matches) != 1 or matches[0]["source"] != spec.source:
+        raise AssertionError(f"Expected {spec.source}:{spec.primal} in {forward_names}, got {matches}")
     if generated:
         if (
             len(backward_names) != 1
             or not backward_names[0].startswith("revdiffe")
             or spec.primal not in backward_names[0]
+            or launches[-1]["source"] != spec.source
         ):
             raise AssertionError(f"Unexpected generated reverse for {spec.primal}: {backward_names}")
     elif tuple(backward_names) != spec.backward:
@@ -209,7 +260,10 @@ def evaluate(op, config, dtype, seed, generated, mode, repetitions):
     if mode != "check":
         call = (lambda: backward(ys)) if mode == "backward" else (lambda: backward(forward()))
         target = backward_names[0] if mode == "backward" and spec.single else None
-        row.update(measure(call, target, check, repetitions))
+        if op == "helion-split" and mode == "step":
+            row.update(measure_host_step(call, check, repetitions))
+        else:
+            row.update(measure(call, target, check, repetitions))
     if before != fingerprint(inputs.values()) or seed_hash != fingerprint(seeds):
         raise AssertionError("Input or cotangent mutated")
     return row

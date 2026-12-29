@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Op:
+    source: str
     primal: str
     backward: tuple[str, ...]
     configs: tuple[str, ...] = ("default",)
@@ -13,41 +14,97 @@ class Op:
 
 
 OPS = {
-    "jagged-reverse": Op("_jagged_reverse_kernel", ("_jagged_reverse_kernel",), ("default", "padded")),
-    "broadcast-add": Op("jagged_dense_broadcast_add_kernel", ("jagged_reduce_sum",)),
-    "concat": Op("concat_2D_jagged", ("split_2D_jagged",), ("default", "replace", "dense")),
+    "jagged-reverse": Op(
+        "triton/triton_jagged_reverse.py",
+        "_jagged_reverse_kernel",
+        ("_jagged_reverse_kernel",),
+        ("default", "padded"),
+    ),
+    "broadcast-add": Op(
+        "triton/triton_jagged.py", "jagged_dense_broadcast_add_kernel", ("jagged_reduce_sum",)
+    ),
+    "concat": Op(
+        "triton/triton_jagged.py", "concat_2D_jagged", ("split_2D_jagged",), ("default", "replace", "dense")
+    ),
     "concat-prefix": Op(
-        "concat_2D_jagged_jagged_w_prefix", ("split_2D_jagged_jagged_w_prefix",), ("default",)
+        "triton/triton_jagged.py",
+        "concat_2D_jagged_jagged_w_prefix",
+        ("split_2D_jagged_jagged_w_prefix",),
+        ("default",),
     ),
     "concat-multi": Op(
-        "concat_2D_jagged_multirow", ("split_2D_jagged_multirow",), ("default", "replace", "dense")
+        "triton/triton_jagged.py",
+        "concat_2D_jagged_multirow",
+        ("split_2D_jagged_multirow",),
+        ("default", "replace", "dense"),
     ),
     "concat-prefix-multi": Op(
+        "triton/triton_jagged.py",
         "concat_2D_jagged_jagged_w_prefix_multirow",
         ("split_2D_jagged_jagged_w_prefix_multirow",),
         ("default",),
     ),
     "concat-lb": Op(
+        "triton/triton_jagged_lb.py",
         "_concat_2D_jagged_jagged_lb_fwd",
         ("_concat_2D_jagged_jagged_lb_bwd",),
         ("default", "replace", "tile-search"),
     ),
-    "split": Op("split_2D_jagged", ("concat_2D_jagged",), ("default", "dense", "skip-left")),
+    "split": Op(
+        "triton/triton_jagged.py", "split_2D_jagged", ("concat_2D_jagged",), ("default", "dense", "skip-left")
+    ),
     "split-prefix": Op(
-        "split_2D_jagged_jagged_w_prefix", ("concat_2D_jagged_jagged_w_prefix",), ("default", "skip-left")
+        "triton/triton_jagged.py",
+        "split_2D_jagged_jagged_w_prefix",
+        ("concat_2D_jagged_jagged_w_prefix",),
+        ("default", "skip-left"),
     ),
     "split-multi": Op(
-        "split_2D_jagged_multirow", ("concat_2D_jagged_multirow",), ("default", "dense", "skip-left")
+        "triton/triton_jagged.py",
+        "split_2D_jagged_multirow",
+        ("concat_2D_jagged_multirow",),
+        ("default", "dense", "skip-left"),
     ),
     "split-prefix-multi": Op(
+        "triton/triton_jagged.py",
         "split_2D_jagged_jagged_w_prefix_multirow",
         ("concat_2D_jagged_jagged_w_prefix_multirow",),
         ("default", "skip-left"),
     ),
     "split-lb": Op(
+        "triton/triton_jagged_lb.py",
         "_concat_2D_jagged_jagged_lb_bwd",
         ("_concat_2D_jagged_jagged_lb_fwd",),
         ("default", "skip-left", "tile-search"),
     ),
-    "helion-split": Op("_helion_split_2d_jagged_kernel", ("concat_2D_jagged",), ("default", "skip-left")),
+    "helion-split": Op(
+        "triton/triton_jagged.py",
+        "_helion_split_2d_jagged_kernel",
+        ("concat_2D_jagged",),
+        ("default", "skip-left"),
+    ),
+    "tensor-concat-multi": Op(
+        "triton/triton_jagged_tensors.py",
+        "concat_2D_jagged_multirow",
+        ("split_2D_jagged_multirow",),
+        ("default", "dense"),
+    ),
+    "tensor-concat": Op(
+        "triton/triton_jagged_tensors.py",
+        "_concat_2D_jagged",
+        ("_split_2D_jagged",),
+        ("default", "dense", "prefix"),
+    ),
+    "tensor-split-multi": Op(
+        "triton/triton_jagged_tensors.py",
+        "split_2D_jagged_multirow",
+        ("concat_2D_jagged_multirow",),
+        ("default", "dense", "skip-left"),
+    ),
+    "tensor-split": Op(
+        "triton/triton_jagged_tensors.py",
+        "_split_2D_jagged",
+        ("_concat_2D_jagged",),
+        ("default", "dense", "prefix"),
+    ),
 }

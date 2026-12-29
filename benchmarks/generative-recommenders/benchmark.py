@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,12 @@ def worker(arm, request, result):
     stack = dict(
         packages={name: version(name) for name in ("torch", "triton", "vtc", "enzyme-ad")},
         python=platform.python_version(),
+        torch_commit=torch.version.git_version,
+        driver=subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"], text=True
+        ).splitlines()[0]
+        if shutil.which("nvidia-smi")
+        else None,
         cuda=torch.version.cuda,
         gpu=device.name,
         device=str(device.uuid),
@@ -95,6 +102,8 @@ def pair(ref, vtc, request):
                 raise ValueError(f"{key} mismatch in {field}")
         ratios = {}
         if request["mode"] != "check":
+            if a.get("timer") != b.get("timer") or a["median_us"].keys() != b["median_us"].keys():
+                raise ValueError(f"{key} timing scopes differ")
             for scope in a["median_us"]:
                 ratios[scope] = b["median_us"][scope] / a["median_us"][scope]
         rows.append(dict(op=key[0], config=key[1], vtc_over_handwritten=ratios))
@@ -119,7 +128,7 @@ def main():
     if args.list:
         for op, spec in OPS.items():
             kind = "single" if spec.single else "multi"
-            print(f"{op:26} {kind:6} {spec.primal}  [{', '.join(spec.configs)}]")
+            print(f"{op:26} {kind:6} {spec.source}:{spec.primal}  [{', '.join(spec.configs)}]")
         return
     if args.repetitions < 1:
         parser.error("--repetitions must be positive")
@@ -151,6 +160,9 @@ def main():
         schema=1,
         timestamp=datetime.now(timezone.utc).isoformat(),
         benchmark_commit=git(ROOT, "rev-parse", "HEAD"),
+        benchmark_dirty=bool(
+            git(ROOT, "status", "--porcelain", "--", f"benchmarks/{NAME}", "run-benchmark.py")
+        ),
         request=request,
         comparisons=rows,
         **results,

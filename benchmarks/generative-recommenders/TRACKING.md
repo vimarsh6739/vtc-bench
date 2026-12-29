@@ -37,10 +37,10 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | 62 | [`_concat_2D_jagged_jagged_lb_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L111) | `concat-lb` | 64 | tested (4af606f) | Load balanced, optional replace. |
 | 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | tested (c940473) | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
 | 67 | [`_jagged_reverse_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L106) | `jagged-reverse` | 67 | tested (2c6170b) | Self inverse on mapped rows. Padding rows have zero derivative. |
-| 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | pending | Separate jagged_tensors implementation and launcher. |
-| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | pending | Two outputs, optional skip-left. |
-| 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | pending | Separate jagged_tensors single-row implementation. |
-| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | pending | Two outputs, explicit totals. |
+| 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | tested (62f62b4) | Separate jagged_tensors implementation and launcher. |
+| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | tested (d55c1df) | Two outputs, optional skip-left. |
+| 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | tested (0d2b2a5) | Separate jagged_tensors single-row implementation. |
+| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested (93bc51f) | Two outputs, explicit totals. |
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | pending | No affine parameters. |
 | 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | pending | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | pending | SiLU and per-head striding are configurations. |
@@ -216,3 +216,27 @@ tests both forward choices. This wrapper is not a new Triton definition.
   extra fork test passed. The paired runner forces single-row concat for
   the reference backward. The public forward synchronizes on the last two
   offsets. This is outside backward timing.
+
+### Jagged tensor API
+
+* **69, 71, 72, 73** use the unmodified primal definitions. Both explicit
+  multirow APIs and architecture-selected launches use the generated
+  reverse. The fork captures the selected configuration on the call,
+  avoiding changes if another forward tunes a different shape before
+  backward. All four upstream 20-example randomized methods and 11
+  paired FP64 comparisons passed. The runner pins single-row dispatch
+  for 72 and 73 and checks both source and name. 69 and 71 have the same
+  names as 53 and 56 in a different file.
+* **73, output elimination**. One instruction stores through a runtime
+  selection of two destinations. The generated derivative retains a
+  use of the destination pointers and VTC rejects no-need activity.
+  The fork keeps both private primal outputs and clones both seeds for
+  this call using ordinary `Duplicated`. No forward intermediates are
+  added. The optimization opportunity is to propagate no-need output
+  information through a merge of disjoint pointers to avoid the extra
+  storage. The standalone test checks both branches.
+
+```sh
+python benchmarks/generative-recommenders/repros/selected_store.py --omit  # expected RequiredPrimal
+python benchmarks/generative-recommenders/repros/selected_store.py         # passes
+```
