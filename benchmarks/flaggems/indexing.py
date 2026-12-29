@@ -6,6 +6,15 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "scatter_add",
+    "scatter_set",
+    "scatter_set_source",
+    "topk_single",
+    "topk_single_runtime",
+    "topk_chunk",
+    "topk_chunk_runtime",
+    "topk_merge",
+    "topk_merge_runtime",
     "sort_bitonic",
     "index_add",
     "index_add_dense",
@@ -38,6 +47,127 @@ def make(op, config, rand, generated):
     import torch
 
     tail = config == "tail"
+    if op == "scatter_add":
+        mod = import_module("flag_gems.ops.scatter_add")
+        rows, n, k = (7, 129, 193) if tail else (64, 256, 512)
+        x = rand(rows, n)
+        index = rand(rows, n).argsort(-1).repeat(1, 2)[:, :k].contiguous()
+        src = rand(rows, k)
+        return autograd_case(
+            dict(x=x, index=index, src=src),
+            ("x", "src"),
+            lambda x, i, y: mod.scatter_add(x, 1, i, y),
+            lambda x, i, y: x.scatter_add(1, i, y),
+            preprocess=("_copy_kernel",),
+            postprocess=(
+                ("_copy_kernel",) if x.dtype in (torch.float16, torch.bfloat16) else ()
+            ),
+        )
+    if op in ("scatter_set", "scatter_set_source"):
+        mod = import_module("flag_gems.ops.scatter")
+        source_only = op.endswith("_source")
+        rows = 9 if tail else 128
+        n, k = (173, 67) if tail else (256, 128)
+        if not source_only:
+            n, k = (523, 313) if tail else (2048, 1024)
+        x = rand(rows, n)
+        index = rand(rows, n).argsort(-1)[:, :k].contiguous()
+        src = rand(rows, k)
+        return autograd_case(
+            dict(x=x, index=index, src=src),
+            ("src",) if source_only else ("x", "src"),
+            lambda x, i, y: mod.scatter(x, 1, i, y),
+            lambda x, i, y: x.scatter(1, i, y),
+            handwritten_launches=1 if source_only else 3,
+            generated_launches=1 if source_only else 2,
+            preprocess=() if source_only else ("_copy_kernel",),
+        )
+    if op.startswith("topk_"):
+        import triton
+
+        mod = import_module("flag_gems.ops.topk")
+        backward = import_module("flag_gems.ops.topk_backward")
+        runtime = op.endswith("_runtime")
+
+        def kernel(kind):
+            name = "topk_" + kind + "_kernel"
+            return getattr(mod, ("_" + name + "_runtime") if runtime else name)
+
+        route = op.split("_")[1]
+        chunk = route == "chunk"
+        merge = route == "merge"
+        rows = 7 if tail else 128
+        k = 7 if tail else 16
+        if chunk:
+            parts = 4
+            width = 64 if tail else 256
+            n = parts * width
+            x = rand(rows, parts, width)
+            x = x.argsort(-1).to(x.dtype).reshape(rows, n)
+            entry = kernel("stage1")
+        elif merge:
+            n = 4097 if tail else 8192
+            width = 1024
+            parts = triton.cdiv(n, width)
+            x = rand(rows, n)
+            # Supply unique, exactly representable winners, including the
+            # single-element tail chunk. The two implementations need not
+            # agree on the ordering of ties outside the top k.
+            for r in range(rows):
+                for i in range(k):
+                    x[r, -1 if i == 0 else (37 * r + 487 * i) % (n - 1)] = 32 + i
+            entry = kernel("stage2")
+        else:
+            n = 73 if tail else 256
+            x = rand(rows, n)
+            x = x.argsort(-1).to(x.dtype)
+            entry = kernel("single_stage")
+
+        def forward(a):
+            if not runtime and not chunk:
+                return mod.topk(a, k, dim=1)
+            count = k * parts if chunk else k
+            y = a.new_empty((rows, count))
+            indices = y.new_empty(y.shape, dtype=torch.int64)
+            if chunk:
+                entry[(rows, parts)](y, indices, a, k, n, width, True)
+            elif merge:
+                p = a.new_empty((rows, parts * k))
+                idx = p.new_empty(p.shape, dtype=torch.int64)
+                kernel("stage1")[(rows, parts)](p, idx, a, k, n, width, True)
+                extra = (a, n) if generated else ()
+                entry[(rows,)](
+                    y,
+                    indices,
+                    p,
+                    idx,
+                    1,
+                    k,
+                    parts * k,
+                    triton.next_power_of_2(parts * k),
+                    True,
+                    *extra,
+                )
+            else:
+                entry[(rows,)](y, indices, a, k, n, triton.next_power_of_2(n), True)
+            return y, indices
+
+        def oracle(a):
+            if not chunk:
+                return a.topk(k)
+            vals, idx = a.view(rows, parts, width).topk(k)
+            ix = idx + torch.arange(parts).view(1, parts, 1) * width
+            return vals.reshape(rows, -1), ix.reshape(rows, -1)
+
+        def reverse(xs, ys, dy):
+            if generated and (runtime or chunk):
+                opts = dict(chunks=parts, width=width) if chunk else {}
+                return backward._reverse_selection(
+                    dy[0], ys[1], xs[0].shape, 1, True, entry=entry, **opts
+                )
+            return backward.topk_backward(dy[0], ys[1], xs[0].shape, 1)
+
+        return Case({"x": x}, ("x",), forward, oracle, reverse, handwritten_launches=3)
     if op == "sort_bitonic":
         import triton
         from flag_gems.ops.sort import sort_kernel, sort_backward

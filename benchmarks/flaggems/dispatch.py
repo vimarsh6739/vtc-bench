@@ -37,6 +37,19 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if row["op"] == "scatter_set" and not generated:
+        if derivatives != ["_copy_kernel", "gather_kernel", "gather_kernel"]:
+            raise RuntimeError(f"Wrong scatter overwrite sequence {derivatives}")
+    if row["op"].startswith("topk_"):
+        extra = [] if "merge" not in row["op"] else [primal.replace("stage2", "stage1")]
+        if forward != extra + [primal]:
+            raise RuntimeError(f"Wrong topk order selection {forward}")
+        if not generated and derivatives != [
+            "zeros_kernel",
+            "_copy_value",
+            "_scatter_jit_function",
+        ]:
+            raise RuntimeError(f"Wrong topk manual launches {derivatives}")
     if not generated and row["op"] in (
         "prod_inner",
         "prod_non_inner",

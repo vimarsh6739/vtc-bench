@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 453 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 354 one-to-one backward comparisons
-are the primary group. 110 comparisons include more than one backward
+The current checkpoint contains 462 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 356 one-to-one backward comparisons
+are the primary group. 117 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 440 distinct differentiated
-definitions. These include 439 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 448 distinct differentiated
+definitions. These include 446 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 440 | Actual differentiated source exercised against FP64 |
-| comparator | 289 | Handwritten side of a validated comparison |
+| validated | 448 | Actual differentiated source exercised against FP64 |
+| comparator | 293 | Handwritten side of a validated comparison |
 | blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 105 | Review queue of potential additional pairs |
-| separate | 22,415 | Other roles or blockers documented per definition |
+| candidate | 102 | Review queue of potential additional pairs |
+| separate | 22,407 | Other roles or blockers documented per definition |
 
-The provisional worklist of 560 includes 440 validated definitions and
+The provisional worklist of 565 includes 448 validated definitions and
 15 [reproduced blockers](blockers.csv). Of the
-105 leads, 32 look like direct pairs, 58 need launch accounting, 15
+102 leads, 32 look like direct pairs, 57 need launch accounting, 13
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -976,7 +976,7 @@ was checked separately for all NaNs on both sides.
 
 | dtype | frozen | generated |
 | --- | ---: | ---: |
-| FP32 | 1.29e-6 | 2.63e-8 |
+| FP32 | 1.29e-6 | 5.09e-8 |
 | FP16 | 7.04e-3 | 1.74e-4 |
 | BF16 | 2.80e-2 | 1.48e-3 |
 
@@ -1870,4 +1870,83 @@ python run-benchmark.py flaggems --op fractional_max_pool2d fractional_max_pool3
 python run-benchmark.py flaggems --op adaptive_max_pool3d_depth adaptive_max_pool3d_depth_spatial --check-only
 python run-benchmark.py flaggems --op max_dim_rows sort_bitonic --replays 7
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sort_backward.py)
+```
+
+## Top-k and indexed writes
+
+* Six top-k entry definitions cover single-stage, independent chunk
+  selection and the final merge. Each has a separate runtime-size entry
+  primarily used on T-Head. Those three entries are invoked directly on
+  CUDA. This checks the code paths without claiming hardware coverage.
+  The bitonic order and iterative searches are unchanged. The selected
+  value is now read at the selected position. The merge uses a global
+  input read, leaving chunk candidates passive. The original saved
+  indices suffice to specialize the same load in reverse. No candidate
+  buffer is retained. The chunk test defines its own output as the
+  concatenated local winners. The merge test also checks a short final
+  chunk. All six check values and exact indices. The manual VJP is
+  zero fill, copy and a rank-generated scatter in each case. The full
+  upstream top-k files gave 139 passes and 77 skips.
+* For source-only scatter the upstream short-row plan also writes an
+  unused base gradient. Both implementations launch once. For two active
+  inputs the longer case compares copy, clear and gather against a private
+  seed copy and two applications of reverse mode to the same primal.
+  This separation matters even for equal updates. When a destination
+  repeats across programs, differentiating with a single read-write
+  shadow may consume a source seed too early. A three-row experiment
+  with 8,193 repeated updates per row produced only 8,194 of 24,579
+  expected nonzero source gradients in one run. With independent source
+  (preserved seed) and base (read-write shadow) activities every source
+  receives its cotangent, as specified by the library. This is an alias
+  and caller-contract issue. The regression exercises 1,025 updates.
+* Scatter add exposes the cached rank specialization and its heuristics
+  without a new forward launch. Reverse uses the FP32 accumulator when
+  the input is half precision. Its private shadow supplies the initial
+  accumulator's gradient. The direct backward API masks invalid indices
+  while the original forward still asserts on them. The template is
+  counted once across rank instantiations. The two upstream backward
+  files together passed 1,045 tests.
+* All nine comparisons passed FP32, FP16 and BF16 tail checks and
+  dense FP32. Run from the benchmark repository with both submodules.
+
+```sh
+python run-benchmark.py flaggems --op topk_single topk_chunk topk_merge --check-only
+python run-benchmark.py flaggems --op topk_single_runtime topk_chunk_runtime topk_merge_runtime --check-only
+python run-benchmark.py flaggems --op scatter_set_source scatter_set scatter_add --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_topk{,_backward}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_scatter{,_add}_backward.py)
+```
+
+### Wide log-sum-exp regression
+
+At [the 379-definition checkpoint](https://github.com/vimarsh6739/vtc-bench/commit/49e0fa1)
+all 397 default comparisons passed from clean pins. The dense run exposed
+one failure, in the inner log-sum-exp at 32 by 4,096. With the default
+seed its FP32 input gradient had relative L2 2.65e-6 and peak 1.15e-5
+against double autograd. The peak limit is 1e-5. The stabilizing shift
+cancels algebraically but differentiating both occurrences can leave an
+error at a winning lane. The revised reverse specialization also reads
+the same input as a passive stabilizer. This preserves the forward
+values, original tiling and saved output. It introduces no extra
+saved tensor. The dense gradient now has L2 9.65e-8 and peak 1.09e-7.
+Recognizing a shift-invariant expression is a possible numerical
+optimization. The quick log-sum-exp and scatter files gave 308 passes
+with 81 skips.
+
+```sh
+python run-benchmark.py flaggems --op logsumexp_wide --config dense --seed 42 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_logsumexp.py -k wide_cancellation)
+```
+
+The FP16 tail wide manual derivative still fails FP64 (relative L2
+0.00265). At BF16 the frozen row, wide and multi-axis results all fail.
+The generated arm passes these four cases. Rounding only the true wide
+log-sum-exp to FP16 or BF16, then evaluating the saved-output expression
+in double and rounding its result, already gives relative L2 0.00226 or
+0.02284. This accounts for most of the frozen errors even with perfect
+transcendentals. Keep the failures visible when requesting these dtypes.
+
+```sh
+python run-benchmark.py flaggems --op logsumexp_wide --dtype fp16 --check-only
+python run-benchmark.py flaggems --op logsumexp logsumexp_wide logsumexp_multi --dtype bf16 --check-only
 ```

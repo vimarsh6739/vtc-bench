@@ -3061,8 +3061,8 @@ ops/scaled_grouped_mm.py:53:_decode_e4m3_tensor,generic,entry,forward,unpaired,s
 ops/scaled_grouped_mm.py:96:scaled_grouped_mm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/scaled_softmax.py:53:scaled_softmax_forward_kernel,generic,entry,forward,independent,validated,observed,ops/scaled_softmax.py:178:scaled_softmax_backward_kernel,scaled_softmax,
 ops/scaled_softmax.py:178:scaled_softmax_backward_kernel,generic,entry,backward,derivative,comparator,none,,scaled_softmax,
-ops/scatter.py:62:gather_kernel,generic,entry,backward,derivative,separate,none,,,Additional generated entries perform scatter reductions.
-ops/scatter.py:165:scatter_set_kernel,generic,entry,forward,multiple,candidate,unique,ops/scatter.py:62:gather_kernel,,Additional generated entries perform scatter reductions.
+ops/scatter.py:62:gather_kernel,generic,entry,backward,derivative,comparator,none,,scatter_add|scatter_set,
+ops/scatter.py:165:scatter_set_kernel,generic,entry,forward,multiple,validated,observed,ops/scatter.py:62:gather_kernel|utils/index_autograd.py:27:_overwrite_rows|utils/kernel_utils.py:37:_copy_kernel,scatter_set|scatter_set_source,
 ops/scatter.py:364:_scatter_bounds_kernel,generic,entry,forward,auxiliary,separate,none,,,Additional generated entries perform scatter reductions.
 ops/scatter.py:390:_kunlun_set_block,generic,entry,forward,specialized,separate,none,,,Additional generated entries perform scatter reductions.
 ops/scatter.py:478:_kunlun_reduce_line,generic,entry,forward,specialized,separate,none,,,Additional generated entries perform scatter reductions.
@@ -3569,17 +3569,17 @@ ops/to_sparse_semi_structured.py:277:_meta_compact,generic,entry,forward,unpaire
 ops/topk.py:60:_get_finfo_val,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:82:_get_iinfo_val,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:93:_topk_single_stage_kernel_impl,generic,entry,forward,helper,separate,none,,,Fixed indices make a gather VJP possible. Backward calls scatter.
-ops/topk.py:127:topk_single_stage_kernel,generic,entry,forward,selection,candidate,host,@ops/topk_backward.py:25:topk_backward,,Fixed indices make a gather VJP possible. Backward calls scatter.
-ops/topk.py:149:_topk_single_stage_kernel_runtime,generic,entry,forward,selection,candidate,host,@ops/topk_backward.py:25:topk_backward,,Fixed indices make a gather VJP possible. Backward calls scatter.
+ops/topk.py:127:topk_single_stage_kernel,generic,entry,forward,selection,validated,observed,ops/scatter.py:670:_scatter_jit_function|ops/zeros.py:47:zeros_kernel|utils/reduction_helpers.py:26:_copy_value,topk_single,
+ops/topk.py:149:_topk_single_stage_kernel_runtime,generic,entry,forward,selection,validated,observed,ops/scatter.py:670:_scatter_jit_function|ops/zeros.py:47:zeros_kernel|utils/reduction_helpers.py:26:_copy_value,topk_single_runtime,
 ops/topk.py:170:_topk_stage1_kernel_impl,generic,entry,forward,helper,separate,none,,,Fixed indices make a gather VJP possible. Backward calls scatter.
-ops/topk.py:224:topk_stage1_kernel,generic,entry,forward,stage,separate,host,@ops/topk_backward.py:25:topk_backward,,Fixed indices make a gather VJP possible. Backward calls scatter.
-ops/topk.py:246:_topk_stage1_kernel_runtime,generic,entry,forward,stage,separate,host,@ops/topk_backward.py:25:topk_backward,,Fixed indices make a gather VJP possible. Backward calls scatter.
+ops/topk.py:224:topk_stage1_kernel,generic,entry,forward,stage,validated,observed,ops/scatter.py:670:_scatter_jit_function|ops/zeros.py:47:zeros_kernel|utils/reduction_helpers.py:26:_copy_value,topk_chunk,
+ops/topk.py:246:_topk_stage1_kernel_runtime,generic,entry,forward,stage,validated,observed,ops/scatter.py:670:_scatter_jit_function|ops/zeros.py:47:zeros_kernel|utils/reduction_helpers.py:26:_copy_value,topk_chunk_runtime,
 ops/topk.py:267:_compare_and_swap,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:335:_bitonic_merge,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:364:argsort,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:374:_topk_stage2_kernel_impl,generic,entry,forward,helper,separate,none,,,Fixed indices make a gather VJP possible. Backward calls scatter.
-ops/topk.py:425:topk_stage2_kernel,generic,entry,forward,stage,separate,host,@ops/topk_backward.py:25:topk_backward,,Fixed indices make a gather VJP possible. Backward calls scatter.
-ops/topk.py:451:_topk_stage2_kernel_runtime,generic,entry,forward,stage,separate,host,@ops/topk_backward.py:25:topk_backward,,Fixed indices make a gather VJP possible. Backward calls scatter.
+ops/topk.py:425:topk_stage2_kernel,generic,entry,forward,stage,validated,observed,ops/scatter.py:670:_scatter_jit_function|ops/zeros.py:47:zeros_kernel|utils/reduction_helpers.py:26:_copy_value,topk_merge,
+ops/topk.py:451:_topk_stage2_kernel_runtime,generic,entry,forward,stage,validated,observed,ops/scatter.py:670:_scatter_jit_function|ops/zeros.py:47:zeros_kernel|utils/reduction_helpers.py:26:_copy_value,topk_merge_runtime,
 ops/topk.py:478:_get_topmask_and_fullmask,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:490:_fpval_to_key_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/topk.py:497:_key_to_fpval,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3824,7 +3824,7 @@ ops/xlogy.py:40:xlogy_func,generic,pointwise,forward,single,candidate,unique,ops
 ops/xlogy.py:46:xlogy_func_tensor_scalar,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"
 ops/xlogy.py:52:xlogy_func_scalar_tensor,generic,pointwise,forward,single,candidate,unique,ops/xlogy_backward.py:59:_xlogy_bwd_kernel,,"Check launch, activities and independent math"
 ops/xlogy_backward.py:59:_xlogy_bwd_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/zeros.py:47:zeros_kernel,generic,entry,forward,discrete,separate,host,@ops/zeros.py:116:backward,,Discrete inputs or outputs
+ops/zeros.py:47:zeros_kernel,generic,entry,forward,discrete,comparator,host,@ops/zeros.py:116:backward,topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
 runtime/backend/_aipu/ops/cumsum.py:32:scan_part_sum_kernel,aipu,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch
 runtime/backend/_aipu/ops/cumsum.py:68:add_base_sum_kernel,aipu,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch
 runtime/backend/_aipu/ops/cumsum.py:92:scan_part_sum_abc_kernel,aipu,entry,forward,backend,separate,none,,,Requires the matching backend and dispatch
@@ -23098,10 +23098,10 @@ utils/foreach.py:1251:foreach_binary_scalar_kernel_p4,generic,entry,forward,unpa
 utils/foreach.py:1283:_ternary_narrow_body,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/foreach.py:1331:foreach_ternary_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/foreach.py:1443:foreach_ternary_kernel_p4,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-utils/index_autograd.py:27:_overwrite_rows,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+utils/index_autograd.py:27:_overwrite_rows,generic,entry,forward,unpaired,comparator,none,,scatter_set_source,
 utils/indexing.py:88:index_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/kernel_utils.py:27:strided_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-utils/kernel_utils.py:37:_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+utils/kernel_utils.py:37:_copy_kernel,generic,entry,forward,unpaired,comparator,none,,scatter_set,
 utils/layer_norm_backward.py:36:prev_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/layer_norm_backward.py:129:layer_norm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 utils/layer_norm_backward.py:196:layer_norm_backward_zero_affine_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -23113,7 +23113,7 @@ utils/limits.py:38:get_dtype_min,generic,helper,device,helper,separate,none,,,De
 utils/pow_special.py:22:pow_special,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:29:uint_to_uniform_float,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/random_utils.py:117:uniform,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|rms_norm|rms_norm_loop,
+utils/reduction_helpers.py:26:_copy_value,generic,pointwise,forward,unpaired,validated,observed,ops/masked_fill.py:36:masked_fill_kernel|ops/masked_scatter_backward.py:52:_msb_count_kernel|ops/masked_scatter_backward.py:92:_msb_write_kernel,masked_scatter_pair|rms_norm|rms_norm_loop|topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
 utils/reduction_helpers.py:32:_fill_value,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 utils/scalar_promotion.py:142:cast_operand,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 utils/shape_utils.py:341:add_on_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -23263,3 +23263,4 @@ tests/test_scaled_mm.py:49:_convert_probe,tests,entry,forward,outside,separate,n
 tests/test_scaled_mm.py:56:_dot_probe,tests,entry,forward,outside,separate,none,,,Outside the Python operator package
 tests/test_tensor_wrapper.py:27:double,tests,entry,forward,outside,separate,none,,,Outside the Python operator package
 ops/index_add.py:57:_index_add_jit_function,generic,emitted,forward,emitted,validated,observed,ops/index_select.py:58:_select_dense,index_add,
+ops/scatter.py:670:_scatter_jit_function,generic,emitted,forward,emitted,validated,observed,ops/scatter.py:62:gather_kernel,scatter_add|topk_chunk|topk_chunk_runtime|topk_merge|topk_merge_runtime|topk_single|topk_single_runtime,
