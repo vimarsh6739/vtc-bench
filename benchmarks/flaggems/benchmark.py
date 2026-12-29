@@ -28,6 +28,9 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "ldexp_inplace_integral_complex_double",
+    "ldexp_inplace_complex_double",
+    "ldexp_inplace_double",
     "sgn_inplace_double",
     "hardtanh_inplace_double",
     "asinh_inplace_double",
@@ -117,6 +120,8 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "ldexp_inplace_integral_complex",
+    "ldexp_inplace_complex",
     "experimental_sinc_inplace",
     "experimental_exp_inplace",
     "zeta_strided",

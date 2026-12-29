@@ -2031,21 +2031,21 @@ ops/lcm.py:77:lcm_kernel_i64,generic,entry,forward,unpaired,separate,none,,,No p
 ops/ldexp.py:34:_ldexp_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/ldexp.py:43:_clz24_shift,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/ldexp.py:69:_ldexp32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/ldexp.py:127:ldexp_func,generic,pointwise,forward,single,validated,observed,ops/ldexp.py:127:ldexp_func,ldexp,
-ops/ldexp.py:147:ldexp_fp64_func,generic,pointwise,forward,single,validated,observed,ops/ldexp.py:147:ldexp_fp64_func,ldexp_double,
+ops/ldexp.py:127:ldexp_func,generic,pointwise,forward,single,validated,observed,ops/ldexp.py:127:ldexp_func,ldexp|ldexp_inplace,
+ops/ldexp.py:147:ldexp_fp64_func,generic,pointwise,forward,single,validated,observed,ops/ldexp.py:147:ldexp_fp64_func,ldexp_double|ldexp_inplace_double,
 ops/ldexp.py:158:ldexp_integral_func,generic,pointwise,forward,single,blocked,reuse,ops/ldexp.py:158:ldexp_integral_func,,could not compute the adjoint for tt.bitcast
 ops/ldexp.py:169:ldexp_integral_fp64_func,generic,pointwise,forward,single,blocked,reuse,ops/ldexp.py:169:ldexp_integral_fp64_func,,no reverse derivative for external function __nv_ldexp
-ops/ldexp.py:185:ldexp_complex_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:185:ldexp_complex_func,ldexp_complex,
-ops/ldexp.py:208:ldexp_complex_fp64_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:208:ldexp_complex_fp64_func,ldexp_complex_double,
+ops/ldexp.py:185:ldexp_complex_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:185:ldexp_complex_func,ldexp_complex|ldexp_inplace_complex|ldexp_inplace_integral_complex,
+ops/ldexp.py:208:ldexp_complex_fp64_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:208:ldexp_complex_fp64_func,ldexp_complex_double|ldexp_inplace_complex_double|ldexp_inplace_integral_complex_double,
 ops/ldexp_.py:33:_ldexp_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/ldexp_.py:46:ldexp_inplace_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:59:ldexp_inplace_fp64_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:65:ldexp_inplace_integral_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:74:ldexp_inplace_integral_fp64_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:90:ldexp_inplace_complex_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:113:ldexp_inplace_complex_fp64_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:136:ldexp_inplace_complex_integral_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/ldexp_.py:152:ldexp_inplace_complex_integral_fp64_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/ldexp_.py:46:ldexp_inplace_func,generic,pointwise,forward,inplace,validated,observed,ops/ldexp.py:127:ldexp_func,ldexp_inplace,
+ops/ldexp_.py:59:ldexp_inplace_fp64_func,generic,pointwise,forward,inplace,validated,observed,ops/ldexp.py:147:ldexp_fp64_func,ldexp_inplace_double,
+ops/ldexp_.py:65:ldexp_inplace_integral_func,generic,pointwise,forward,inplace,blocked,explicit,ops/ldexp.py:158:ldexp_integral_func,,could not compute the adjoint for tt.bitcast
+ops/ldexp_.py:74:ldexp_inplace_integral_fp64_func,generic,pointwise,forward,inplace,blocked,explicit,ops/ldexp.py:169:ldexp_integral_fp64_func,,no reverse derivative for external function __nv_ldexp
+ops/ldexp_.py:90:ldexp_inplace_complex_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:185:ldexp_complex_func,ldexp_inplace_complex,
+ops/ldexp_.py:113:ldexp_inplace_complex_fp64_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:208:ldexp_complex_fp64_func,ldexp_inplace_complex_double,
+ops/ldexp_.py:136:ldexp_inplace_complex_integral_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:185:ldexp_complex_func,ldexp_inplace_integral_complex,
+ops/ldexp_.py:152:ldexp_inplace_complex_integral_fp64_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:208:ldexp_complex_fp64_func,ldexp_inplace_integral_complex_double,
 ops/ldl_factor_ex.py:15:ldl_factor_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ldl_factor_ex.py:62:ldl_init_pivots_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ldl_factor_ex.py:73:ldl_init_info_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

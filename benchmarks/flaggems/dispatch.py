@@ -143,6 +143,21 @@ def verify_dispatch(entry, row):
                     "Missing maximum replay or wrong sparse softmax VJP order"
                 )
             return
+    if row["op"].startswith("ldexp_inplace") and "complex" in row["op"]:
+        pair = ["_copy_kernel", "_copy_kernel"]
+        split = [
+            "_copy_kernel" if "integral" in row["op"] else "_flat_copy_kernel",
+            "zeros_kernel",
+        ]
+        float_exponent = [] if "integral" in row["op"] else split
+        manual = entry["handwritten"].rsplit(":", 1)[-1]
+        if forward != pair + float_exponent + [primal] + pair or derivatives != (
+            [prefix + primal] if generated else pair + split + [manual] + pair
+        ):
+            raise RuntimeError(
+                f"Unexpected overwritten complex scale {forward}, {derivatives}"
+            )
+        return
     if row["op"].startswith("ldexp_complex"):
         sequence = [
             "_copy_kernel",

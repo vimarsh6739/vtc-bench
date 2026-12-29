@@ -554,6 +554,14 @@ ops/ldexp.py:158:ldexp_integral_func,single,reuse,ops/ldexp.py:158:ldexp_integra
 ops/ldexp.py:169:ldexp_integral_fp64_func,single,reuse,ops/ldexp.py:169:ldexp_integral_fp64_func,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
 ops/ldexp.py:185:ldexp_complex_func,complex,host,@ops/ldexp.py:368:ldexp_backward|@ops/ldexp.py:393:backward,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
 ops/ldexp.py:208:ldexp_complex_fp64_func,complex,host,@ops/ldexp.py:368:ldexp_backward|@ops/ldexp.py:393:backward,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
+ops/ldexp_.py:113:ldexp_inplace_complex_fp64_func,complex,explicit,ops/ldexp.py:208:ldexp_complex_fp64_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:136:ldexp_inplace_complex_integral_func,complex,explicit,ops/ldexp.py:185:ldexp_complex_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:152:ldexp_inplace_complex_integral_fp64_func,complex,explicit,ops/ldexp.py:208:ldexp_complex_fp64_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:46:ldexp_inplace_func,inplace,explicit,ops/ldexp.py:127:ldexp_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:59:ldexp_inplace_fp64_func,inplace,explicit,ops/ldexp.py:147:ldexp_fp64_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:65:ldexp_inplace_integral_func,inplace,explicit,ops/ldexp.py:158:ldexp_integral_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:74:ldexp_inplace_integral_fp64_func,inplace,explicit,ops/ldexp.py:169:ldexp_integral_fp64_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
+ops/ldexp_.py:90:ldexp_inplace_complex_func,complex,explicit,ops/ldexp.py:185:ldexp_complex_func,Complex mode differentiates the mantissa at a fixed exponent. Real floating exponents may be independently active.
 ops/leaky_relu.py:73:_leaky_relu_kernel,single,unique,ops/leaky_relu.py:106:_leaky_relu_backward_kernel,
 ops/lerp.py:28:lerp_tensor_kernel,host,host,@ops/lerp.py:56:lerp_backward|@ops/lerp.py:79:backward|@ops/lerp.py:92:backward,The derivative is a host expression with broadcasting and reductions.
 ops/lerp.py:42:lerp_scalar_kernel_head,host,host,@ops/lerp.py:56:lerp_backward|@ops/lerp.py:79:backward|@ops/lerp.py:92:backward,The derivative is a host expression with broadcasting and reductions.

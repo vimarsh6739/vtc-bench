@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 844 FP32, 27 FP16, 2 BF16 and 62 FP64 tail comparisons. Both checkouts
+The current checkpoint contains 847 FP32, 27 FP16, 2 BF16 and 65 FP64 tail comparisons. Both checkouts
 passed independent FP64 checks. The 649 one-to-one backward comparisons
-are the primary group. 277 comparisons include more than one backward
+are the primary group. 283 comparisons include more than one backward
 launch on at least one side. 7 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 720 distinct differentiated
-definitions. These include 718 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 726 distinct differentiated
+definitions. These include 724 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,21 +68,21 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,290 definitions
-in 471 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,298 definitions
+in 472 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 720 | Actual differentiated source exercised against FP64 |
+| validated | 726 | Actual differentiated source exercised against FP64 |
 | comparator | 443 | Handwritten side of a validated comparison |
-| blocked | 35 | Reproduced a limitation on the actual primal |
+| blocked | 37 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,067 | Other roles or blockers documented per definition |
+| separate | 22,059 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 755 includes 720 validated definitions,
-35 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
+The reviewed comparison set of 763 includes 726 validated definitions,
+37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
 when their contracts and dispatch are established. A single definition
@@ -4121,4 +4121,39 @@ a numerical optimization opportunity for narrow products and reductions.
 python run-benchmark.py flaggems --op addr_inplace hypot_inplace hypot_inplace_left hypot_inplace_right rrelu_eval_inplace rrelu_train_inplace --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_updates.py)
 for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.hypot_broadcast(flag_gems)'; done
+```
+
+### Six additional in-place ldexp definitions
+
+The in-place dispatcher has its own eight tensor programs. Both real
+floating-exponent kernels use native exp2 so either or both operands
+can be active. For both complex precisions, two more definitions each
+handle floating or integer exponents. The complex mantissa is linear
+at fixed exponent. Keep the exponent passive and reverse the two real
+outputs at the origin. Count the original packing and scale operations
+in the full backward, with integer conversion distinguished from a
+same-dtype copy. Six pairs passed both shapes and the real FP32 case
+also passed FP16 and BF16. The targeted and upstream in-place files
+passed 34 checks on the fork.
+
+For the two real integral-exponent launches the original failures also
+apply to the in-place programs. Active significand manipulation gives
+a `tt.bitcast` adjoint failure for the FP32 program. The double program
+has no derivative rule for `__nv_ldexp`. Both are counted as blocked.
+No integer exponent receives a cotangent.
+
+**Non-real exponent discrepancy.** The frozen complex backward
+multiplies the incoming gradient by the scale. For the real inner
+product on complex numbers the VJP requires the conjugated scale.
+For g = 1+i and exponent 1−0.5i the frozen value is 2.56044+1.20173i.
+The generated reverse and CPU complex128 autograd both give
+1.20173+2.56044i. The paired cases use real or integral exponents.
+The new fork tests retain non-real coverage with the independent oracle.
+
+```bash
+python run-benchmark.py flaggems --op ldexp_inplace ldexp_inplace_double ldexp_inplace_complex ldexp_inplace_complex_double ldexp_inplace_integral_complex ldexp_inplace_integral_complex_double --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{ldexp_,vtc_ldexp_inplace}.py)
+for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.ldexp_complex_exponent(flag_gems)'; done
+python benchmarks/flaggems/ldexp_probe.py bits
+python benchmarks/flaggems/ldexp_probe.py libdevice
 ```

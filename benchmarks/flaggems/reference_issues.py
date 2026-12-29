@@ -480,6 +480,35 @@ def hypot_broadcast(fg):
     print("FP64", gold.tolist())
 
 
+def ldexp_complex_exponent(fg):
+    """For a complex mantissa a non-real scale needs a conjugate in the VJP."""
+    import torch
+    from importlib import import_module
+
+    x = torch.tensor(
+        [1.0 + 1.0j, -2.0 + 0.5j], device=fg.device, dtype=torch.complex128
+    )
+    g = torch.tensor([1.0 + 1.0j, -0.25 + 2.0j], device=fg.device, dtype=x.dtype)
+    e = torch.tensor([1.0 - 0.5j, -2.0 + 0.75j], device=fg.device, dtype=x.dtype)
+    a = x.cpu().requires_grad_()
+    scale = torch.exp2(e.cpu())
+    (gold,) = torch.autograd.grad(a * scale, a, g.cpu())
+    torch.testing.assert_close(gold, g.cpu() * scale.conj(), rtol=1.0e-12, atol=1.0e-12)
+    m = import_module("flag_gems.ops.ldexp_")
+    val = m.ldexp_(x.clone(), e)
+    torch.testing.assert_close(val.cpu(), a * scale, rtol=1.0e-12, atol=1.0e-12)
+    if hasattr(m, "complex_double_vjp"):
+        vjp = m.complex_double_vjp(g, e)
+        torch.testing.assert_close(vjp.cpu(), gold, rtol=1.0e-12, atol=1.0e-12)
+    else:
+        vjp, _ = import_module("flag_gems.ops.ldexp").ldexp_backward(g, x, e)
+        torch.testing.assert_close(
+            vjp.cpu(), g.cpu() * scale, rtol=1.0e-12, atol=1.0e-12
+        )
+        assert not torch.allclose(vjp.cpu(), gold)
+    print("computed", vjp.tolist(), "complex VJP", gold.tolist())
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -504,3 +533,4 @@ if __name__ == "__main__":
     condensed_tail(flag_gems)
     nearest3d_window(flag_gems)
     arcsinh_cancellation(flag_gems)
+    ldexp_complex_exponent(flag_gems)

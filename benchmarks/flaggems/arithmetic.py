@@ -6,6 +6,12 @@ else:
     from contracts import Case, JointVJP, autograd_case
 
 OPS = (
+    "ldexp_inplace",
+    "ldexp_inplace_double",
+    "ldexp_inplace_complex",
+    "ldexp_inplace_complex_double",
+    "ldexp_inplace_integral_complex",
+    "ldexp_inplace_integral_complex_double",
     "xlog1py",
     "xlog1py_ts",
     "xlog1py_st",
@@ -289,6 +295,9 @@ def make(op, config, rand, generated):
         # The frozen fused entry computes both partials. The public
         # scalar-divisor bridge passes its cotangent through on the host.
         return Case(inputs, active, primal, torch.remainder, fused, kernel_scope=False)
+    if op.startswith("ldexp_inplace"):
+        return _ldexp_overwrite(op, config, rand, generated)
+
     if op.startswith("ldexp"):
         n = 137 if config == "tail" else 4096
         y = rand(n)
@@ -468,4 +477,63 @@ def make(op, config, rand, generated):
         active,
         lambda x, y: fn(x, y, alpha=-0.75),
         lambda x, y: oracle(x, y, alpha=-0.75),
+    )
+
+
+def _ldexp_overwrite(op, config, rand, generated):
+    from importlib import import_module
+    import torch
+
+    m = import_module("flag_gems.ops.ldexp_")
+    n = 137 if config == "tail" else 4096
+    integer = "integral" in op
+    cx = "complex" in op
+    x = rand(n, 2) if cx else rand(n)
+    x[::11] = 0.0
+    x[1::11] = -0.0
+    e = torch.arange(n, dtype=torch.int32) % 9 - 4 if integer else rand(n)
+    name = op.removeprefix("ldexp_inplace").strip("_") or "real"
+
+    def forward(a, b):
+        if cx:
+            return torch.view_as_real(m.ldexp_(torch.view_as_complex(a.clone()), b))
+        return m.ldexp_(a.clone(), b)
+
+    def oracle(a, b):
+        if cx:
+            return torch.view_as_real(torch.ldexp(torch.view_as_complex(a), b.double()))
+        return torch.ldexp(a, b)
+
+    def backward(xs, ys, dy):
+        a, b = xs
+        g = dy[0]
+        if generated:
+            pullback = getattr(m, name + "_vjp")
+            if not cx:
+                return pullback(g, a, b)
+            return torch.view_as_real(pullback(torch.view_as_complex(g), b))
+        from flag_gems.ops.ldexp import ldexp_backward
+
+        if cx:
+            z, _ = ldexp_backward(torch.view_as_complex(g), torch.view_as_complex(a), b)
+            return torch.view_as_real(z)
+        return ldexp_backward(g, a, b)
+
+    casts = (
+        ("_copy_kernel_kernel_rank_1",)
+        if not cx and x.dtype in (torch.float16, torch.bfloat16)
+        else ()
+    )
+    return Case(
+        dict(x=x, exponent=e),
+        ("x",) if cx else ("x", "exponent"),
+        forward,
+        oracle,
+        backward,
+        handwritten_launches=7 if cx else 1,
+        kernel_scope=False,
+        preprocess=(
+            ("_flat_copy_kernel", "zeros_kernel") if cx and not integer else casts * 3
+        ),
+        postprocess=casts * 2,
     )
