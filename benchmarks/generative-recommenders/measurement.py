@@ -91,6 +91,11 @@ def describe(kernel, grid, phase):
         registers=kernel.n_regs,
         shared=kernel.metadata.shared,
         scratch_per_program=getattr(kernel.metadata, "global_scratch_size", 0),
+        # The proof identifies candidates for borrowing. Alignment,
+        # layout and alias checks at launch can still force a private copy.
+        vtc_readonly_seeds=sorted(getattr(kernel.metadata, "vtc_readonly_seeds", ())),
+        vtc_unused_args=sorted(getattr(kernel.metadata, "vtc_unused_args", ())),
+        vtc_unused_outputs=sorted(getattr(kernel.metadata, "vtc_unused_outputs", ())),
         spills=kernel.n_spills,
         cubin=hashlib.sha256(kernel.asm["cubin"]).hexdigest(),
     )

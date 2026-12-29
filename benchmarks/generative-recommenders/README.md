@@ -135,7 +135,11 @@ or editable Git revisions of Triton, VTC and Enzyme. The dirty flag
 includes a submodule that has moved away from the recorded pin.
 Each warmed Triton launch records the grid, constexpr arguments (including
 selected tiles), warps, CTAs, stages, register count, spills, shared and
-global scratch bytes and cubin hash. See `comparisons[].vtc_over_handwritten`
+global scratch bytes and cubin hash. The VTC fields `vtc_unused_args`,
+`vtc_unused_outputs` and `vtc_readonly_seeds` record unused argument
+indices, elided primal destinations and output seeds the compiler proved
+read-only. A read-only seed can still need a
+copy for alignment, layout or aliasing. See `comparisons[].vtc_over_handwritten`
 for ratios by scope and `ref.rows` or `vtc.rows` for the raw trial medians.
 Each process checks the full API outputs and only the input gradients
 requested by the case. Some upstream APIs always compute all gradients

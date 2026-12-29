@@ -61,3 +61,28 @@ class MeasurementTest(unittest.TestCase):
             constants={(1,): 16, (2, 1): True, (3,): None},
         )
         self.assertEqual(specialization(source), {"BLOCK": 16, "flags[1]": True, "bias": None})
+
+    def test_seed_metadata(self):
+        from measurement import describe
+
+        fn = SimpleNamespace(file_name="triton/join.py", def_file_line_number=8, arg_names=[])
+        metadata = SimpleNamespace(num_ctas=1, num_warps=4, num_stages=3, shared=0)
+        kernel = SimpleNamespace(
+            src=SimpleNamespace(fn=fn, constants={}),
+            metadata=metadata,
+            name="join",
+            n_regs=16,
+            n_spills=0,
+            asm={"cubin": b"example"},
+        )
+        forward = describe(kernel, (1, 1, 1), "forward")
+        self.assertEqual(forward["vtc_readonly_seeds"], [])
+        self.assertEqual(forward["vtc_unused_args"], [])
+        self.assertEqual(forward["vtc_unused_outputs"], [])
+        metadata.vtc_readonly_seeds = ("OutB", "OutA")
+        metadata.vtc_unused_args = (4, 1)
+        metadata.vtc_unused_outputs = ("OutB",)
+        reverse = describe(kernel, (1, 1, 1), "backward")
+        self.assertEqual(reverse["vtc_readonly_seeds"], ["OutA", "OutB"])
+        self.assertEqual(reverse["vtc_unused_args"], [1, 4])
+        self.assertEqual(reverse["vtc_unused_outputs"], ["OutB"])
