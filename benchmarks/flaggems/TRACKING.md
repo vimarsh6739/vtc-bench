@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 395 FP32, 7 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 316 one-to-one backward comparisons
-are the primary group. 89 comparisons include more than one backward
+The current checkpoint contains 402 FP32, 8 FP16, 2 BF16 and 3 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 318 one-to-one backward comparisons
+are the primary group. 95 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 388 distinct differentiated
-definitions. These include 387 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 398 distinct differentiated
+definitions. These include 397 static definitions and 1 runtime template. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 388 | Actual differentiated source exercised against FP64 |
-| comparator | 249 | Handwritten side of a validated comparison |
+| validated | 398 | Actual differentiated source exercised against FP64 |
+| comparator | 254 | Handwritten side of a validated comparison |
 | blocked | 15 | Reproduced a limitation on the actual primal |
-| candidate | 133 | Review queue of potential additional pairs |
-| separate | 22,479 | Other roles or blockers documented per definition |
+| candidate | 130 | Review queue of potential additional pairs |
+| separate | 22,467 | Other roles or blockers documented per definition |
 
-The provisional worklist of 536 includes 388 validated definitions and
+The provisional worklist of 543 includes 398 validated definitions and
 15 [reproduced blockers](blockers.csv). Of the
-133 leads, 37 look like direct pairs, 61 need launch accounting, 35
+130 leads, 35 look like direct pairs, 60 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -1613,4 +1613,51 @@ python benchmarks/flaggems/origin_probe.py
 python benchmarks/flaggems/external_calls.py angle_func
 python run-benchmark.py flaggems --check-only --op bicubic bicubic_wide bilinear_aa bilinear_aa_down bicubic_aa bicubic_aa_down
 python run-benchmark.py flaggems --check-only --op angle_real copysign copysign_scalar hypot
+```
+
+## Inner products and hinge losses
+
+* The FP32 vdot uses an atomic result with a private cotangent. Set masked
+  inputs to zero explicitly. The other real and complex kernels each
+  have a second linear reduction. Linearize that reduction at zero,
+  then send its generated cotangent to the original contraction. Resolve
+  lazy views and preserve positive strides in the gradient storage.
+  Both operands, the conjugation convention, and real and imaginary
+  components of the complex scalar seed are checked. All 366 tests passed.
+* The frozen real staged path allocates min(1024, number of blocks)
+  partial sums but launches one program per block. On NVIDIA a length
+  of 1,048,577 uses 1,025 blocks of 1,024 and would store to index
+  1,024 in a buffer of length 1,024. This is a caller-side bounds
+  issue. The fork caps both the launch and the final fold at the actual
+  allocation, letting the grid-stride loop process another pass. The
+  regression runs only on the corrected checkout. Both benchmark shapes
+  are within the original allocation. Keep FP64 accumulation for FP64
+  and complex128 inputs on the fork.
+* The unreduced generic multi-margin loss compares one row kernel on
+  each side. Its mean adds a generated pullback of the scalar fold.
+  Specialize row and class bounds while retaining target assertions,
+  the strict hinge and the output overload. The Hygon and MThreads
+  kernels are distinct. The full file passed 419 tests with 16 skips.
+* Multilabel margin normally launches a membership and gradient kernel.
+  The generated route differentiates the row loss, optional partial fold
+  and optional scalar reduction. Use one masked prefix loop for every
+  target count, including duplicates, preserving the first terminator
+  and the input precision of each hinge. The class grid covers the class
+  axis once, so each program handles its assigned tile directly.
+  The original single-entry optimization puts a loop under a conditional.
+  A standalone example with a fixed bound reproduces
+  `'scf.yield' op unsupported use of a Triton tape`. Removing the branch
+  passes. Support for internal loop scratch across a conditional would
+  let callers retain the short path. All 2,236 full-file checks passed.
+* The labelled losses use quarter-spaced coordinates so exact hinges
+  occur at every precision. Both arms passed FP32 tail and dense and
+  FP16 and BF16 tail. The three vdot cases passed both shapes, including
+  FP16 on the staged real path, which also passed BF16 tail.
+
+```bash
+python benchmarks/flaggems/conditional_probe.py branch
+python benchmarks/flaggems/conditional_probe.py loop
+python run-benchmark.py flaggems --check-only --op vdot vdot_staged vdot_complex
+python run-benchmark.py flaggems --check-only --op multi_margin multi_margin_mean multilabel_margin multilabel_margin_split multilabel_margin_mean
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_vdot_backward.py -k partial_limit)
 ```

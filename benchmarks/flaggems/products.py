@@ -42,6 +42,9 @@ HADAMARD = {
     "hadamard_2d_native": (7, 1024),
 }
 OPS = (
+    "vdot",
+    "vdot_staged",
+    "vdot_complex",
     *HADAMARD,
     "cartesian_prod",
     "cartesian_prod_generic",
@@ -65,6 +68,28 @@ def frozen_mul_backward():
 def make(op, config, rand, generated):
     import torch
     import flag_gems as fg
+
+    if op.startswith("vdot"):
+        n = 1031 if config == "tail" else 65536
+        complex_input = op == "vdot_complex"
+        shape = (n, 2) if complex_input else (n,)
+        x = rand(*shape)
+        y = rand(*shape) + 0.5 * x
+
+        def apply(fn, a, b):
+            if complex_input:
+                return torch.view_as_real(
+                    fn(torch.view_as_complex(a), torch.view_as_complex(b))
+                )
+            return fn(a, b)
+
+        return autograd_case(
+            {"x": x, "y": y},
+            ("x", "y"),
+            lambda a, b: apply(fg.vdot, a, b),
+            lambda a, b: apply(torch.vdot, a, b),
+            generated_launches=1 if op == "vdot" else 2,
+        )
 
     if op in HADAMARD:
         from importlib import import_module

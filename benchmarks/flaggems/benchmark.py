@@ -28,11 +28,14 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 FP64_ONLY = {"cudnn_bn_eval_double", "cudnn_bn_train_double", "cudnn_bn_large_double"}
 LOW_PRECISION_ONLY = {
+    "vdot_staged",
     "scaled_softmax",
     "std_mean_full_half",
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "vdot",
+    "vdot_complex",
     *(k for k in OPS if k.startswith(("aten_pdist", "pdist")) or k == "cdist"),
     "grid_3d",
     "grid_3d_reflect",

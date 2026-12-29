@@ -2591,22 +2591,22 @@ ops/mul.py:615:_mul_backward_linear_offset,generic,helper,device,helper,separate
 ops/mul.py:625:_mul_backward_grad_one,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/mul.py:699:_mul_backward_kernel,generic,entry,backward,derivative,comparator,none,,hopper_mul|hopper_mul_2d|hopper_mul_scalar|mul|mul_2d|mul_complex|mul_complex_runtime|mul_nd|mul_runtime|mul_scalar,
 ops/multi_margin_loss.py:61:_multi_margin_loss_validate_target_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/multi_margin_loss.py:83:_multi_margin_loss_kernel,generic,entry,forward,single,candidate,family,ops/multi_margin_loss.py:443:_multi_margin_loss_mthreads_flat_backward_kernel|ops/multi_margin_loss.py:508:_multi_margin_loss_mthreads_target_backward_kernel|ops/multi_margin_loss.py:589:_multi_margin_loss_rows_backward_kernel|ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,,"Check launch, activities and independent math"
+ops/multi_margin_loss.py:83:_multi_margin_loss_kernel,generic,entry,forward,single,validated,observed,ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,multi_margin|multi_margin_mean,
 ops/multi_margin_loss.py:151:_multi_margin_loss_mthreads_rows_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/multi_margin_loss.py:222:_multi_margin_loss_hygon_rows_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/multi_margin_loss.py:289:_multi_margin_loss_hygon_fused_reduced_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
 ops/multi_margin_loss.py:352:_multi_margin_loss_hygon_partial_2d_kernel,generic,entry,forward,specialized,separate,none,,,Verify specialization and backend dispatch
-ops/multi_margin_loss.py:422:_multi_margin_loss_reduce_kernel,generic,entry,forward,stage,separate,family,ops/multi_margin_loss.py:443:_multi_margin_loss_mthreads_flat_backward_kernel|ops/multi_margin_loss.py:508:_multi_margin_loss_mthreads_target_backward_kernel|ops/multi_margin_loss.py:589:_multi_margin_loss_rows_backward_kernel|ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/multi_margin_loss.py:422:_multi_margin_loss_reduce_kernel,generic,entry,forward,stage,validated,observed,ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,multi_margin_mean,
 ops/multi_margin_loss.py:443:_multi_margin_loss_mthreads_flat_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/multi_margin_loss.py:508:_multi_margin_loss_mthreads_target_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/multi_margin_loss.py:589:_multi_margin_loss_rows_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/multi_margin_loss.py:691:_multi_margin_loss_backward_kernel,generic,entry,backward,derivative,comparator,none,,multi_margin|multi_margin_mean,
 ops/multilabel_margin_loss.py:115:_safe_class_index,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/multilabel_margin_loss.py:131:_row_loss_kernel,generic,entry,forward,multiple,candidate,family,ops/multilabel_margin_loss.py:295:_membership_kernel|ops/multilabel_margin_loss.py:329:_grad_kernel|ops/multilabel_margin_loss_backward.py:101:_membership_kernel|ops/multilabel_margin_loss_backward.py:157:_grad_kernel,,Account for the complete launch chain
-ops/multilabel_margin_loss.py:244:_finish_kernel,generic,entry,forward,stage,separate,family,ops/multilabel_margin_loss.py:295:_membership_kernel|ops/multilabel_margin_loss.py:329:_grad_kernel|ops/multilabel_margin_loss_backward.py:101:_membership_kernel|ops/multilabel_margin_loss_backward.py:157:_grad_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/multilabel_margin_loss.py:267:_reduce_rows_kernel,generic,entry,forward,stage,separate,family,ops/multilabel_margin_loss.py:295:_membership_kernel|ops/multilabel_margin_loss.py:329:_grad_kernel|ops/multilabel_margin_loss_backward.py:101:_membership_kernel|ops/multilabel_margin_loss_backward.py:157:_grad_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/multilabel_margin_loss.py:295:_membership_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/multilabel_margin_loss.py:329:_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/multilabel_margin_loss.py:131:_row_loss_kernel,generic,entry,forward,multiple,validated,observed,ops/multilabel_margin_loss.py:295:_membership_kernel|ops/multilabel_margin_loss.py:329:_grad_kernel,multilabel_margin|multilabel_margin_mean|multilabel_margin_split,
+ops/multilabel_margin_loss.py:244:_finish_kernel,generic,entry,forward,stage,validated,observed,ops/multilabel_margin_loss.py:295:_membership_kernel|ops/multilabel_margin_loss.py:329:_grad_kernel,multilabel_margin_mean|multilabel_margin_split,
+ops/multilabel_margin_loss.py:267:_reduce_rows_kernel,generic,entry,forward,stage,validated,observed,ops/multilabel_margin_loss.py:295:_membership_kernel|ops/multilabel_margin_loss.py:329:_grad_kernel,multilabel_margin_mean,
+ops/multilabel_margin_loss.py:295:_membership_kernel,generic,entry,backward,derivative,comparator,none,,multilabel_margin|multilabel_margin_mean|multilabel_margin_split,
+ops/multilabel_margin_loss.py:329:_grad_kernel,generic,entry,backward,derivative,comparator,none,,multilabel_margin|multilabel_margin_mean|multilabel_margin_split,
 ops/multilabel_margin_loss_backward.py:101:_membership_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/multilabel_margin_loss_backward.py:142:_round_bf16_rne,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/multilabel_margin_loss_backward.py:157:_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3780,13 +3780,13 @@ ops/var_mean_backward.py:335:_vm_bwd_kunlun_compensated_add,generic,helper,devic
 ops/var_mean_backward.py:350:_vm_bwd_kunlun_short_centers,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/var_mean_backward.py:390:_vm_bwd_kunlun_short_apply,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/vdot.py:29:compute_vdot,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/vdot.py:68:vdot_kernel_complex,generic,entry,forward,complex,separate,family,ops/vdot_backward.py:57:_vdot_bwd_real_kernel|ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,,Complex or conjugate gradient contract
-ops/vdot.py:116:reduce_kernel_complex,generic,entry,forward,complex,separate,family,ops/vdot_backward.py:57:_vdot_bwd_real_kernel|ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,,Complex or conjugate gradient contract
-ops/vdot.py:134:dot_kernel,generic,entry,forward,stage,separate,family,ops/vdot_backward.py:57:_vdot_bwd_real_kernel|ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vdot.py:169:reduce_kernel,generic,entry,forward,stage,separate,family,ops/vdot_backward.py:57:_vdot_bwd_real_kernel|ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vdot.py:188:dot_kernel_fp32,generic,entry,forward,single,candidate,explicit,ops/vdot_backward.py:57:_vdot_bwd_real_kernel,,"Check launch, activities and independent math"
-ops/vdot_backward.py:57:_vdot_bwd_real_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/vdot.py:68:vdot_kernel_complex,generic,entry,forward,complex,validated,observed,ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,vdot_complex,
+ops/vdot.py:116:reduce_kernel_complex,generic,entry,forward,complex,validated,observed,ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,vdot_complex,
+ops/vdot.py:134:dot_kernel,generic,entry,forward,stage,validated,observed,ops/vdot_backward.py:57:_vdot_bwd_real_kernel,vdot_staged,
+ops/vdot.py:169:reduce_kernel,generic,entry,forward,stage,validated,observed,ops/vdot_backward.py:57:_vdot_bwd_real_kernel,vdot_staged,
+ops/vdot.py:188:dot_kernel_fp32,generic,entry,forward,single,validated,observed,ops/vdot_backward.py:57:_vdot_bwd_real_kernel,vdot,
+ops/vdot_backward.py:57:_vdot_bwd_real_kernel,generic,entry,backward,derivative,comparator,none,,vdot|vdot_staged,
+ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,generic,entry,backward,derivative,comparator,none,,vdot_complex,
 ops/vector_norm.py:34:l2_norm_kernel,generic,entry,forward,single,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l2,
 ops/vector_norm.py:61:l2_norm_kernel_1,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l2_full,
 ops/vector_norm.py:80:l2_norm_kernel_2,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l2_full,

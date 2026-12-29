@@ -31,8 +31,8 @@ Installing FlagGems would introduce a second copy of the operators.
 * Repeat `--op` to choose a subset. The default is `swiglu`. Use
   `--config tail` (default, based on 67 × 73) or `--config dense`
   (based on 512 × 1024), `--dtype fp32`, `fp16`, `bf16` or `fp64`.
-  The default is FP32. The native Hadamard kernels, scaled_softmax
-  and std_mean_full_half use FP16 to exercise their intended dispatch.
+  The default is FP32. The native Hadamard kernels, scaled_softmax,
+  vdot_staged and std_mean_full_half use FP16 to exercise their intended dispatch.
   The three cuDNN-compatible cases ending in `_double` use FP64. Those
   are the only FP64 profiles. That family has no BF16 path.
   Use `put_bfloat` to exercise staged BF16 accumulation in place of `put_add`.

@@ -17,6 +17,11 @@ NLL = ("nll", "nll_spatial", "nll_nd", "nll2d", "nll2d_mean")
 OPS = (
     *NLL,
     *CE,
+    "multilabel_margin",
+    "multilabel_margin_split",
+    "multilabel_margin_mean",
+    "multi_margin",
+    "multi_margin_mean",
     "margin_ranking",
     *LOGITS,
     *BCE,
@@ -36,6 +41,52 @@ def make(op, config, rand, generated):
     shape = (67, 73) if config == "tail" else (512, 1024)
     x = rand(*shape)
     target = rand(*shape)
+    if op.startswith("multilabel_margin"):
+        mean = op.endswith("mean")
+        split = op.endswith("split")
+        rows = (7 if split else 37) if config == "tail" else (32 if split else 512)
+        classes = (
+            (2049 if split else 131 if mean else 37)
+            if config == "tail"
+            else (4096 if split else 512)
+        )
+        x = rand(rows, classes).mul(4).round().div(4)
+        labels = torch.full((rows, classes), -1, dtype=torch.long)
+        labels[:, :4] = torch.randint(classes, (rows, 4))
+        labels[::4, 1:] = -1
+        labels[1::4, 1] = labels[1::4, 0]
+        labels[2::4, 0] = -1
+        return autograd_case(
+            {"scores": x, "labels": labels},
+            ("scores",),
+            lambda a, b: fg.multilabel_margin_loss(a, b, int(mean)),
+            lambda a, b: F.multilabel_margin_loss(
+                a, b, reduction="mean" if mean else "none"
+            ),
+            handwritten_launches=2,
+            generated_launches=3 if mean else 2 if split else 1,
+        )
+
+    if op in ("multi_margin", "multi_margin_mean"):
+        # Quantized coordinates include zeros on the hinge in all precisions.
+        x = x.mul(4).round().div(4)
+        labels = torch.randint(shape[1], (shape[0],))
+        w = rand(shape[1]).abs() + 0.25
+        mean = op == "multi_margin_mean"
+        p, reduce = (2, 1) if mean else (1, 0)
+        return Case(
+            {"scores": x, "labels": labels, "weights": w},
+            ("scores",),
+            lambda a, b, c: fg.multi_margin_loss(a, b, p, 1.0, c, reduce),
+            lambda a, b, c: F.multi_margin_loss(
+                a, b, p, 1.0, c, reduction="mean" if mean else "none"
+            ),
+            lambda xs, ys, dy: fg.multi_margin_loss_backward(
+                dy[0], xs[0], xs[1], p, 1.0, xs[2], reduce
+            ),
+            generated_launches=2 if mean else 1,
+        )
+
     if op in CE:
         shape = (3, 37, 11) if config == "tail" else (8, 1024, 32)
         scores = rand(*shape)
