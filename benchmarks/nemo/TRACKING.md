@@ -29,7 +29,7 @@ are additional work and must be accounted for separately.
 | rnnt-loss | `turbo_transducer/rnnt_loss_triton.py:34` · `_rnnt_fwd_kernel` | `_rnnt_bwd_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/1e648355116ad30db7aba0071527ef124c8370fc). One diagonal recurrence. The original reads its own alpha table after a barrier. FastEmit reweights only the target gradient. |
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8dc180793b237020c5a9f98283e4f64ecdc7f0da). One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | Pending. One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
-| depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | Pending. Two launches. Overlapping windows and shared parameter reductions. |
+| depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/66663d580a8e16a28d583b103444029c7987e35e). Two launches. Overlapping windows and shared parameter reductions. |
 | packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Pending. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
 | rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Pending. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
 | rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Pending. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
@@ -193,3 +193,22 @@ The packed capacity bound can greatly overestimate the longest sequence.
 A probe with 4,002 rows and 1,027 classes used roughly 232 MiB of peak
 extra memory during reverse. Investigate ragged scratch sizing and replay
 of read-only aliases before increasing the batch size.
+
+### Channels-last depthwise convolution
+
+The unmodified primal now supplies all three gradients through a single
+reverse launch. It replaces separate input and parameter kernels. Its
+forward tile candidates and autotune keys also feed a separate reverse
+autotuner. Raw tensors are visible to Triton's reset hooks. Each trial
+starts with zero gradient buffers and borrows the cotangent. The new
+wrapper retains a reference to the existing cast bias, alongside the
+features, filter and cloned lengths. Reverse widens already rounded
+input values to match the primal's FP32 loads and accumulation. Overlap
+and weight sharing can produce contended atomics. Future comparisons
+should include both the atomic schedules and the cost of widening.
+
+All 35 fast subsampling tests passed, including the new isolated FP64
+asymmetric-padding test with edited lengths. A separate two-candidate
+trial verified initialization, reuse and zero cotangents. The runner
+passed FP32 symmetric and asymmetric, FP16 and BF16 in both checkouts.
+The largest VTC relative L2 error in FP32 was 2.29e-7.

@@ -48,7 +48,7 @@ def revision(path):
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
 
 
-def run(arm, op, config, seed, phases):
+def run(arm, op, config, seed, phases, autotune):
     checkout = ROOT / f"nemo-{arm}"
     select_checkout(checkout)
     import torch
@@ -59,10 +59,11 @@ def run(arm, op, config, seed, phases):
     torch.manual_seed(seed)
     device = torch.cuda.get_device_properties(torch.cuda.current_device())
     with torch.cuda.stream(torch.cuda.Stream()):
-        case = make_case(op, config)
+        case = make_case(op, config, autotune)
         result = evaluate(case, arm == "vtc", seed, phases)
 
     sources = {}
+    tuned = {name: str(k.best_config) for name, k in case.tuners.items() if hasattr(k, "best_config")}
     for name, module in sys.modules.items():
         if name.startswith("nemo.") and getattr(module, "__file__", None):
             sources[name] = str(Path(module.__file__).resolve().relative_to(checkout))
@@ -72,6 +73,7 @@ def run(arm, op, config, seed, phases):
         checkout=arm,
         commit=revision(checkout),
         sources=sources,
+        tuning=tuned,
         dirty=bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=checkout)),
     )
     result["signature"].update(
@@ -89,6 +91,7 @@ def run(arm, op, config, seed, phases):
         capability=[device.major, device.minor],
         ptxas=os.getenv("TRITON_PTXAS_PATH", "Triton default"),
         protocol=1,
+        autotune=autotune,
     )
     return result
 
@@ -126,6 +129,7 @@ def main():
     parser.add_argument(
         "--diagnostics", action="store_true", help="check known reference failures separately"
     )
+    parser.add_argument("--autotune", action="store_true", help="allow the upstream configuration searches")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument("--phase", choices=["backward", "forward-backward", "both"], default="backward")
@@ -163,7 +167,7 @@ def main():
                 label = f"{name}/{config}"
                 try:
                     result = worker.submit(
-                        run, arm, name, config, args.seed, () if args.check_only else phases
+                        run, arm, name, config, args.seed, () if args.check_only else phases, args.autotune
                     ).result()
                     row[arm] = result
                     error = max(e["l2"] for e in result["errors"].values())
@@ -176,6 +180,8 @@ def main():
                     row.setdefault(arm, {})["error"] = f"{type(exc).__name__}: {exc}"
                 if arm == "vtc":
                     mode = "check" if args.check_only else args.phase
+                    if args.autotune:
+                        mode += "-tuned"
                     path = args.output_dir / f"{name}-{config}-{args.seed}-{mode}.json"
                     write(path, row)
                     print(path, flush=True)

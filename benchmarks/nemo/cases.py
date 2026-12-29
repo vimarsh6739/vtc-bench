@@ -1,7 +1,7 @@
 """NeMo training cases. All random tensors and FP64 oracles originate on CPU."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # The first configuration is the default for each operator.
 CONFIGS = {
@@ -9,6 +9,7 @@ CONFIGS = {
     "rnnt-kl": ("symmetric", "asymmetric", "bf16", "fp16", "fp64"),
     "rnnt-loss": ("fp32", "time-short", "bf16", "fp16", "fp64"),
     "ctc": ("fp32", "bf16", "fp16"),
+    "depthwise": ("fp32", "asymmetric", "bf16", "fp16"),
 }
 
 
@@ -28,9 +29,21 @@ class Case:
     backward: tuple[str, ...]
     # Precision of the work, including computations that return wider tensors.
     precision: str = "fp32"
+    tuners: dict = field(default_factory=dict)
 
 
-def make_case(op, config):
+def configure_tuning(module, autotune):
+    """Match the upstream fast subsampling fixture unless a full search is requested."""
+    from triton.runtime.autotuner import Autotuner
+
+    kernels = {name: obj for name, obj in vars(module).items() if isinstance(obj, Autotuner)}
+    if not autotune:
+        for kernel in kernels.values():
+            kernel.configs = kernel.configs[:1]
+    return kernels
+
+
+def make_case(op, config, autotune=False):
     import torch
 
     precision = config if config in ("fp16", "bf16", "fp64") else "fp32"
@@ -216,6 +229,47 @@ def make_case(op, config):
             "_alpha_kernel",
             ("_beta_grad_kernel",),
             precision,
+        )
+
+    if op == "depthwise":
+        from nemo.collections.asr.parts.triton import depthwise_conv
+
+        tuners = configure_tuning(depthwise_conv, autotune)
+        batch, height, width, channels = 3, 23, 13, 67
+        stride = (2, 1) if config == "asymmetric" else (2, 2)
+        start = (1, 0) if config == "asymmetric" else (1, 1)
+        end = (1, 2) if config == "asymmetric" else (1, 1)
+        lengths = torch.tensor([height, 12, 0])
+        tensors = {
+            "features": torch.randn(batch, height, width, channels).to(dtype),
+            "weight": torch.randn(channels, 1, 3, 3).to(dtype),
+            "bias": torch.randn(channels).to(dtype),
+            "lengths": lengths,
+            "out_lengths": (lengths + 1) // 2,
+        }
+
+        def forward(features, weight, bias, lengths, out_lengths):
+            return depthwise_conv.dw_conv2d(features, weight, bias, stride, start, end, lengths, out_lengths)
+
+        def reference(features, weight, bias, lengths, out_lengths):
+            mask = torch.arange(height)[None, :, None, None] < lengths[:, None, None, None]
+            x = (features * mask).permute(0, 3, 1, 2)
+            x = torch.nn.functional.pad(x, (start[1], end[1], start[0], end[0]))
+            y = torch.nn.functional.conv2d(x, weight, bias, stride=stride, groups=channels)
+            valid = torch.arange(y.shape[2])[None, None, :, None] < out_lengths[:, None, None, None]
+            return (y * valid).permute(0, 2, 3, 1)
+
+        return Case(
+            tensors,
+            ("features", "weight", "bias"),
+            ("out",),
+            forward,
+            reference,
+            {"stride": stride, "pad_start": start, "pad_end": end},
+            "_forward_kernel",
+            ("_input_grad_kernel", "_weight_grad_kernel"),
+            precision,
+            tuners,
         )
 
     raise ValueError(op)

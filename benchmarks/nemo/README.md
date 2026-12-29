@@ -57,3 +57,13 @@ the same checks, skip timing and intentionally return nonzero for the
 frozen implementation on the recorded environment. The VTC arm must
 still pass. See [the evidence](TRACKING.md) for the FP64 comparisons
 and the isolated compiler reproducers.
+
+### Autotuning
+
+As in NeMo's GPU tests, convolution measurements default to the first
+candidate of each original tuner. Use `--autotune` to enable the complete
+independent searches. The fork itself retains native autotuning. Only
+the comparison process selects a fixed candidate by default. The JSON
+records the selected configurations, and tuned output filenames have a
+`-tuned` suffix. For depthwise convolution the handwritten reverse is
+two kernels and VTC launches one. Only the whole phase has a ratio.
