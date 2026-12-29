@@ -537,6 +537,33 @@ done
 python benchmarks/mamba/varlen_rounding.py
 ```
 
+### Causal chunk BMM
+
+The private `_bmm_chunk_fwd` docstring promises the upper triangle
+when `causal=True`. The kernel skips tiles whose first column is
+past their last row. It guarantees the **lower** triangle instead.
+This is a documentation mismatch in the original checkout. Standard
+SSD uses the full product.
+
+[The diagnostic](bmm_causal.py) fills a warmed output allocation with
+NaNs before the original kernel writes it. The top-right element
+`(0, 255)` in a 256×256 chunk remains unwritten on both checkouts.
+Every lower-triangle element is written and agrees with the FP64
+matrix product. The number of additional entries written above
+the diagonal depends on the selected tile.
+
+With a nonuniform lower-triangle cotangent, both factor gradients
+agree with FP64 autograd. The test repeats the VJP after an exact
+zero seed, checks the original tensors and verifies the two upstream
+launches or one generated launch. It is separate from the two dense
+BMM comparisons because the remaining outputs are unspecified.
+
+```sh
+for arm in ref vtc; do
+  python benchmarks/mamba/bmm_causal.py "$arm"
+done
+```
+
 ### BF16 cache update in decoding
 
 We also ran the unmodified inference suite. The two trees passed 539

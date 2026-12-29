@@ -116,6 +116,8 @@ an incompatible precision for one operator is an error.
   to the exponentials, with the segment matrix transposed as in MIMO.
 * `bmm` activates only the second factor by default. `both` compares
   the two one-sided upstream launches with one generated pullback.
+  An [additional causal check](TRACKING.md#causal-chunk-bmm)
+  verifies the lower triangle, which the original docstring reverses.
   `chunk-scan` takes the CB product as an input and returns its
   cotangent. Neither arm includes the separate BMM backward.
   [Gated FP16/BF16 replay](TRACKING.md#compiler-observations) uses
@@ -175,6 +177,7 @@ for arm in ref vtc; do
   (cd "mamba-$arm" && python -m pytest -q tests/ops/triton/test_ssd.py)
   python benchmarks/mamba/upstream.py "$arm" mimo
   PYTORCH_NO_CUDA_MEMORY_CACHING=1 python benchmarks/mamba/upstream.py "$arm" step
+  python benchmarks/mamba/bmm_causal.py "$arm"
   python benchmarks/mamba/angle_rounding.py "$arm"
   PYTORCH_NO_CUDA_MEMORY_CACHING=1 python benchmarks/mamba/upstream.py "$arm" siso \
     --memory-fraction 0.42 -k 'combined or prune or blackwell'
