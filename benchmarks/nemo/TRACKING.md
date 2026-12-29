@@ -139,14 +139,14 @@ launch and numerical errors when compilation succeeds.
   thread. In an offline experiment, supplying a safe grid bound
   allowed a direct store in place of the atomic. The stack still
   required 17,560 bytes.
-* A compiler prototype loads 16 consecutive contraction coordinates
+* The dev37 compiler loads 16 consecutive contraction coordinates
   per iteration and carries the FP32 accumulator. It can share the
   weight load across both projections. It preserves tile selection,
   predicates, input precision and the caller's scratch allocation.
   On the original second tile the spill count fell to 274. The
   corresponding paired projection went from 1,580 to 28.
 * The first tile needed 114,688 shared bytes on dev36. With the
-  prototype it used 57,344 and passed the FP64 oracle. All four
+  tiled contraction it used 57,344 and passed the FP64 oracle. All four
   chunked comparisons passed. Two masked projections with NaN
   padding and a prefilled gradient matched FP64 autograd exactly.
 
@@ -154,8 +154,7 @@ The scheduling trial below starts with the dev36 wheel and the updated
 caller. It varies only the dot rewrite. Each entry combines two warmed
 runs, with the four trials ordered control, candidate, candidate,
 control. All four cases gave identical error metrics. The GPU was
-shared. Use these as directional results until the matched release
-runs finish.
+shared. These are isolated development measurements.
 
 | Backward phase in µs | Dev36 | With tiled dot |
 | --- | ---: | ---: |
@@ -168,7 +167,7 @@ runs finish.
 
 * In the RNN-T loss loop, reverse needs the two exponentials already
   computed by the stable log-add-exp and a flag for two absent paths.
-  The prototype replaces two private input slots with the exponential
+  The compiler replaces two private input slots with the exponential
   results, keeping the same allocation and memory traffic. It stores
   negative infinity in slot one when both inputs are absent. In that
   case both exponentials have identical inputs, so slot two suffices
@@ -221,6 +220,55 @@ also be borrowed when it is disjoint, independently of the rules for
 gradient atomics. With this proof the BF16 trace lost one copy and
 kept one fill for the input gradient. Inspect `rnnt-logprobs/bf16` with
 [the event report](README.md#comparing-repeated-runs).
+
+### Dev37 validation
+
+[VTC dev37](https://github.com/EnzymeAD/vtc/commit/0e13ac10b79108c648287d45ae2a04287b9d89d5)
+uses the [separately versioned build](https://github.com/EnzymeAD/Enzyme-JAX/commit/cf3101657ea41aff8ea93e99031df5e881310991)
+of [five Enzyme-JAX changes](https://github.com/EnzymeAD/Enzyme-JAX/compare/7cc764483a116697d32f2929021ee162d76a6cbe...4c1f0a0b06546a41a5250cda1274b3c054bb27c5).
+Both the previous and the updated callers passed **58/58** paired
+comparisons at seed 42. VTC passed the three reference diagnostics.
+The independent large-offset probe again reached a maximum relative
+L2 error of 2.42e-7. The updated callers also pass all 58 cases on
+the repository's standard dev35 stack.
+
+All 129 Triton compiler tests and 154 VTC raw-launch tests passed.
+The full VTC suite passed all 187 tests in both editable and wheel
+installations. The 14 single-kernel JVP comparisons passed their FP64
+checks on both arms. Recompiling 77 archived FLA inputs from 38
+definitions with the dev37 fast-math pipeline changed four optimized
+TTIR programs and zero native executable sections relative to dev35.
+
+On the updated caller, 27 of the 58 generated backward paths changed
+between dev36 and dev37. All 137 handwritten launch sites and all 58
+generated forward paths had the same launch geometry and executable
+code. Compare the [timing controls](performance.md#controls) before
+attributing an improvement to the compiler.
+
+### Masked attention trial
+
+The previous attention transformation matched a value dot with
+narrowed probabilities in forward mode. NeMo replays this dot in
+FP32 and substitutes a denominator of one on inactive query rows.
+The common maximum cancels only if those rows cannot expose the
+unnormalized result. Check both output masks, including the log
+normalizer. An unmasked log normalizer can expose the maximum, in
+which case the derivative must remain.
+
+In a trial on dev37 the matched ragged backward used 16,896 bytes of
+scratch per program, down from 50,688. Shared memory went from 83,712
+to 65,536 bytes and spills from 432 to 280. A shared-device comparison
+with two runs per build measured 538.28 → 413.32 µs for the ragged
+backward phase, 234.64 → 198.21 µs for BF16 and 232.47 → 197.75 µs
+for FP16. All four NeMo configurations passed FP64 checks.
+
+For the 13-frame FP32 case the trial made a 64 × 64 tile fit the
+device. The fallback ladder then did more masked work. Spills went
+from 30 to 240 and the backward phase took 54.35 µs instead of
+42.42 µs. Check that retaining the original code for a loop shorter
+than one tile avoids this regression. Use
+`python run-benchmark.py nemo --op rel-pos --config all --phase both`
+and compare the event traces as well as phase times.
 
 ## Compiler follow-up
 
