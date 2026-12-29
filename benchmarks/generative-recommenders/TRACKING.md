@@ -185,6 +185,19 @@ python benchmarks/generative-recommenders/repros/column_loop.py static
 python benchmarks/generative-recommenders/repros/column_loop.py indexed
 ```
 
+### Shared inputs and cotangents
+
+The alias regression checks nine training APIs against FP64 autograd.
+A single leaf supplies one or more primal arguments and, where shapes
+permit, the output cotangent. The gate and affine tests also pass views
+of that leaf as parameters. The check reuses the same graph with the
+original cotangent, zeros, its negative and the original again. All nine
+passed, including exact input and seed preservation.
+
+```sh
+python benchmarks/generative-recommenders/repros/shared_inputs.py
+```
+
 ### Upstream environment
 
 The unmodified reference passed all five `jagged_multirow_test.py` tests.
@@ -350,6 +363,9 @@ descriptors. Its bounded reverse specialization masks only the excess
 programs in the final wave. The matrix and vector cases use partial tiles
 and the 1541 × 320 output spans 245 reverse tiles on 170 SMs. All three
 passed in FP32. The architecture-selected path remains untested on SM100.
+The default generated descriptor reverse requires 37,888 bytes of
+global scratch per program on SM120. This is specific to the reverse
+launch and its tile. See the JSON launch metadata when sizing a grid.
 
 ### Matrix product constraints
 
@@ -492,7 +508,10 @@ transposed weights, strided seeds, an empty segment and zero K. The first
 paired broadcast case passed at maximum relative L2 1.44e-7 for VTC and
 1.87e-7 for the reference. All four remaining pairs passed. The largest error was in the split-K case,
 4.41e-7 for VTC and 2.33e-6 for the reference.
-For the real kernel at a fixed tile use the following commands.
+The default generated BMM uses 98,304 global scratch bytes per program
+at the current tile size. Removing temporary storage for input tiles is
+a potential compiler optimization. For the real kernel at a fixed tile
+use the following commands.
 
 ```sh
 p=benchmarks/generative-recommenders/repros/jagged_bmm_tile.py
