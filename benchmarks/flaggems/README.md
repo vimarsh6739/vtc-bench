@@ -120,3 +120,12 @@ and isolate the code cache from the reference checkout.
   python -m pytest -q --quick tests/test_{swiglu,geglu,reglu,glu,glu_jvp,glu_backward_jvp}.py)
 python benchmarks/flaggems/inventory.py --jobs 4
 ```
+
+### Householder checks
+
+The runner builds the packed reflectors on CPU. The upstream test suite
+uses GPU QR as well, which needs matching cuSOLVER, cuBLAS, cuSPARSE
+and nvJitLink libraries from the same CUDA installation. The verifier
+checks the setup launches on each side separately, including zeroing in
+the original implementation. The complete backward includes setup on both
+sides. The isolated kernel ratio excludes it from both sides.

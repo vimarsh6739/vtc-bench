@@ -27,6 +27,9 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "ormqr_right_double",
+    "ormqr_left_double",
+    "ormqr_replay_double",
     "thnn_fma_joint_double",
     "thnn_fma_bias_double",
     "thnn_fma_weight_double",
@@ -80,6 +83,23 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "ormqr_tile_right",
+    "ormqr_tile_left",
+    "ormqr_right",
+    "ormqr_left",
+    "ormqr_replay",
+    "cudnn_residual_chain",
+    "cudnn_residual_epilogue",
+    "cudnn_relu_volume_joint",
+    "cudnn_relu_volume_input",
+    "cudnn_relu_image_joint",
+    "cudnn_relu_image_input",
+    "cudnn_relu_line_joint",
+    "cudnn_relu_line_input",
+    "cudnn_relu_chain",
+    "cudnn_relu_epilogue",
+    "cudnn_conv_joint",
+    "cudnn_conv_filter",
     "thnn_dot_joint",
     "thnn_dot_bias",
     "thnn_dot_weight",

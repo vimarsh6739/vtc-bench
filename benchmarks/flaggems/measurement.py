@@ -331,7 +331,7 @@ def evaluate(case, dtype, generated, seed, repeats):
     grads, launches = observe(step)
     replay = case.replay_launches if generated else 0
     preprocess, active_launches = separate_preprocess(
-        launches, case.preprocess if generated else ()
+        launches, case.preprocess if generated else case.reference_preprocess
     )
     recomputation = active_launches[:replay]
     if replay:

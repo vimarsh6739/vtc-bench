@@ -49,6 +49,8 @@ def verify_dispatch(entry, row):
     if (
         row["op"].startswith(
             (
+                "cudnn_residual_",
+                "cudnn_relu_",
                 "thnn_",
                 "transpose2d_",
                 "transpose1d_",

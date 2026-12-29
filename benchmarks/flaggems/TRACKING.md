@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 673 FP32, 13 FP16, 2 BF16 and 40 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 525 one-to-one backward comparisons
-are the primary group. 201 comparisons include more than one backward
+The current checkpoint contains 690 FP32, 13 FP16, 2 BF16 and 43 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 536 one-to-one backward comparisons
+are the primary group. 210 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 584 distinct differentiated
-definitions. These include 582 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 593 distinct differentiated
+definitions. These include 591 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,199 definitions
+[integrations.csv](integrations.csv). The review records 1,200 definitions
 in 393 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 584 | Actual differentiated source exercised against FP64 |
+| validated | 593 | Actual differentiated source exercised against FP64 |
 | comparator | 397 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 16 | Review queue of potential additional pairs |
-| separate | 22,241 | Other roles or blockers documented per definition |
+| candidate | 9 | Review queue of potential additional pairs |
+| separate | 22,239 | Other roles or blockers documented per definition |
 
-The provisional worklist of 627 includes 584 validated definitions and
+The provisional worklist of 629 includes 593 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-16 leads, 1 look like direct pairs, 15 need launch accounting, 0
+9 leads, 0 look like direct pairs, 9 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3105,3 +3105,79 @@ for mode in evolving evolving_static wide narrow; do python benchmarks/flaggems/
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{conv2d,conv_transpose2d,thnn_conv2d,convolution_overrideable_backward,cudnn_convolution_backward}.py)
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{conv_transpose1d,conv_transpose3d,cudnn_convolution}.py)
 ```
+
+### Fused activation and residual convolutions
+
+The direct cuDNN-compatible path now also tests filter-only and joint
+activity using the selected forward tile. The bias-free activation has a
+standalone pointwise comparison at the saved output and a composed input
+gradient. The biased line/image and volume kernels fuse activation before
+rounding. Their masked input lanes now load zero explicitly. The scaled
+residual case covers the epilogue separately and the full input gradient.
+In the latter the forward overwrites the convolution and backward replays it
+from its inputs. With a broadcast residual the fork reduces to its original
+shape after the generated epilogue. Additional tests check the bias, filter,
+residual and negative alpha.
+
+The [standalone activation probe](rectifier_probe.py) reproduces two issues
+independently of FlagGems. The default maximum routes the incoming gradient
+to the first argument on a tie. This disagrees with the desired ReLU
+subgradient on eight of sixteen inputs containing signed zeros. For the
+non-propagating maximum the primal now selects the input only if positive.
+With explicit NaN propagation the reverse fails to legalize
+`math.copysign` in ConvertTritonToTritonGPU. The equivalent primal selects
+zero when non-positive. This preserves the separate NaN policies. The two
+explicit modes both pass. The first is a choice of primal convention and
+the second is a candidate compiler lowering.
+
+Both shape sets passed all twelve comparisons. Six timing smokes covered
+the direct filter, both standalone epilogues, the composed routes and the
+joint image kernel. The quick cuDNN-compatible suite passed 157 tests
+and the residual suite passed 19. The added NaN checks passed separately.
+
+```bash
+python run-benchmark.py flaggems --op cudnn_conv_filter cudnn_conv_joint cudnn_relu_epilogue cudnn_relu_chain cudnn_residual_epilogue cudnn_residual_chain --check-only
+python run-benchmark.py flaggems --op cudnn_relu_line_input cudnn_relu_line_joint cudnn_relu_image_input cudnn_relu_image_joint cudnn_relu_volume_input cudnn_relu_volume_joint --config dense --check-only
+python benchmarks/flaggems/rectifier_probe.py
+python benchmarks/flaggems/rectifier_probe.py --explicit
+python benchmarks/flaggems/rectifier_probe.py --propagate  # expected legalization error
+python benchmarks/flaggems/rectifier_probe.py --propagate --explicit
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_cudnn_convolution{,_backward,_relu,_add_relu}.py)
+```
+
+### Householder reflectors
+
+Each case applies **one** reflector. The standalone case splits the primal
+from the fused `_reflect` backward branch. The four others differentiate
+the actual in-place left and right kernels in their small and tiled forms.
+An independent FP64 CPU product builds the full matrix with an implicit one
+and excludes the packed diagonal. It checks the packed vector, scalar factor
+and matrix gradients. The complete backward includes the original zeroing,
+private cotangent and workspace copies. Neither arm includes those in the
+isolated kernel time. Longer products retain only the original three operands
+between calls. They replay prefix states during backward. The input/output
+shadow carries through the unchanged prefix and is never declared zero.
+The other shadows start at zero only for the first reversed reflector.
+
+The tiled kernels expose the row or column extent as a constant and clamp
+the remaining extent to it so AD can bound the loop scratch. The original
+FP64 accumulator explicitly downcasts to FP32. The [precision probe](reflector_precision.py)
+measured forward relative L2 of 9.63e-9 left and 1.24e-8 right on the
+reference, with all gradient errors below 2e-15. Accumulating in the operand
+dtype lowered both primal errors below 4e-16. The tiled comparisons therefore
+use FP32. The standalone and fused comparisons include FP64. The fork
+passed all 107 tests in the two upstream files including activity subsets,
+repeated and zero seeds, and products of three reflectors.
+
+```bash
+python run-benchmark.py flaggems --op ormqr_replay ormqr_left ormqr_right ormqr_tile_left ormqr_tile_right --check-only
+python run-benchmark.py flaggems --op ormqr_replay_double ormqr_left_double ormqr_right_double --config dense --check-only
+for arm in ref vtc; do python benchmarks/flaggems/reflector_precision.py "$arm"; done
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_ormqr{,_backward}.py)
+```
+
+The three-case timing smoke also passed for `ormqr_replay`,
+`ormqr_left_double` and `ormqr_tile_right` with seven replays. Inspect
+scratch use and serialized updates in the generated tiled reduction in
+the joint optimization pass. The tiled right call had a much larger gap
+than the fused call in this shared run. Recheck on an idle device first.

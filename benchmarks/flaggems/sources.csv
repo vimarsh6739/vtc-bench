@@ -2214,7 +2214,7 @@ src/flag_gems/ops/linalg_matrix_power.py,1217,_two_I_minus_kernel,generic,entry,
 src/flag_gems/ops/linalg_matrix_power.py,1334,_fixed_mm_prev_multiple_of,generic,helper,device,
 src/flag_gems/ops/linalg_matrix_power.py,1341,_fixed_mm_kernel,generic,entry,forward,_fixed_mm_2d
 src/flag_gems/ops/linalg_matrix_power.py,1529,forward_substitution_kernel_df64,generic,entry,forward,linalg_lu_solve
-src/flag_gems/ops/linalg_matrix_power.py,1579,backward_substitution_kernel_df64,generic,entry,backward,linalg_lu_solve
+src/flag_gems/ops/linalg_matrix_power.py,1579,backward_substitution_kernel_df64,generic,entry,forward,linalg_lu_solve
 src/flag_gems/ops/linalg_matrix_power.py,1643,_trsm_solve_register,generic,entry,forward,
 src/flag_gems/ops/linalg_matrix_power.py,1713,_trsm_update_register,generic,entry,forward,
 src/flag_gems/ops/linalg_matrix_power.py,1756,_trsm_kernel,generic,entry,forward,_trsm_solve_2d
@@ -5413,7 +5413,7 @@ src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_norm.py,3070,_w4_count_w
 src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_norm.py,3112,_sturm_sigmas_w4_kernel,ascend,entry,forward,_small_sturm_run|_svdvals_blocked
 src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_power.py,32,_bmm_tile_kernel,ascend,entry,forward,_matmul
 src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_power.py,161,_forward_substitution_kernel,ascend,entry,forward,_linalg_lu_solve
-src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_power.py,202,_backward_substitution_kernel,ascend,entry,backward,_linalg_lu_solve
+src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_power.py,202,_backward_substitution_kernel,ascend,entry,forward,_linalg_lu_solve
 src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_rank.py,369,_matrix_rank_zero_kernel,ascend,entry,forward,_empty_matrix_rank
 src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_rank.py,375,_mr_normalize_small_kernel,ascend,entry,forward,_launch_matrix_rank
 src/flag_gems/runtime/backend/_ascend/ops/linalg_matrix_rank.py,428,_matrix_rank_rank1_kernel,ascend,entry,forward,_launch_matrix_rank
@@ -10082,7 +10082,7 @@ src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,1688,_t
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,1815,_fixed_mm_prev_multiple_of,enflame,helper,device,
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,1822,_fixed_mm_kernel,enflame,entry,forward,_fixed_mm_2d
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,2057,forward_substitution_kernel_df64,enflame,entry,forward,linalg_lu_solve
-src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,2153,backward_substitution_kernel_df64,enflame,entry,backward,linalg_lu_solve
+src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,2153,backward_substitution_kernel_df64,enflame,entry,forward,linalg_lu_solve
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,2248,_trsm_solve_register,enflame,entry,forward,
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,2318,_trsm_update_register,enflame,entry,forward,
 src/flag_gems/runtime/backend/_enflame/gcu400/ops/linalg_matrix_power.py,2366,_trsm_kernel,enflame,entry,forward,_trsm_solve_2d

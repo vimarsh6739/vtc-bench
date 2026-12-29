@@ -6,6 +6,18 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "cudnn_residual_epilogue",
+    "cudnn_residual_chain",
+    "cudnn_conv_filter",
+    "cudnn_conv_joint",
+    "cudnn_relu_epilogue",
+    "cudnn_relu_chain",
+    "cudnn_relu_line_input",
+    "cudnn_relu_line_joint",
+    "cudnn_relu_image_input",
+    "cudnn_relu_image_joint",
+    "cudnn_relu_volume_input",
+    "cudnn_relu_volume_joint",
     "thnn_dot_input",
     "thnn_dot_weight",
     "thnn_dot_bias",
@@ -114,6 +126,12 @@ OPS = (
 def make(op, config, rand, generated):
     import flag_gems as fg
     from torch.nn.functional import conv2d
+
+    if op.startswith("cudnn_residual_"):
+        return _residual(op, config, rand, generated)
+
+    if op.startswith("cudnn_relu_") or op in ("cudnn_conv_joint", "cudnn_conv_filter"):
+        return _activated(op, config, rand, generated)
 
     if op.startswith("thnn_"):
         return _thnn(op, config, rand, generated)
@@ -929,3 +947,155 @@ def _thnn(op, config, rand, generated):
     return Case(
         inputs, active, forward, reference, backward, handwritten_launches=count
     )
+
+
+def _activated(op, config, rand, generated):
+    import flag_gems as fg
+    import torch
+    from torch.nn.functional import conv1d, conv2d, conv3d
+
+    tail = config == "tail"
+    if op == "cudnn_relu_epilogue":
+        from flag_gems.ops.cudnn_convolution_relu import relu_epi_func
+
+        inputs = dict(input=rand(7, 31 if tail else 32))
+        inputs["input"][:, 0] = 0.0
+        if generated:
+            from flag_gems.ops.cudnn_convolution_relu import _relu_epilogue
+
+            return autograd_case(inputs, ("input",), _relu_epilogue, torch.relu)
+        return Case(
+            inputs,
+            ("input",),
+            relu_epi_func,
+            torch.relu,
+            lambda xs, ys, dy: fg.threshold_backward(dy[0], ys[0], 0.0),
+        )
+    activated = op.startswith("cudnn_relu_")
+    bias = activated and op != "cudnn_relu_chain"
+    dims = 3 if "_volume_" in op else 1 if "_line_" in op else 2
+    shape = ((7, 9, 5) if tail else (8, 8, 6))[:dims]
+    st, pad, dl = (2, 1, 1)[:dims], (1,) * dims, (1, 2, 1)[:dims]
+    k = (3, 2, 2)[:dims]
+    inputs = dict(input=rand(2, 6, *shape), weight=rand(10, 3, *k))
+    if bias:
+        inputs["bias"] = rand(10)
+        inputs["weight"][0].zero_()
+        inputs["bias"][0] = 0.0
+    if op.endswith("_joint"):
+        active = tuple(inputs)
+    else:
+        active = ("weight",) if op.endswith("_filter") else ("input",)
+
+    def forward(x, w, b=None):
+        if activated:
+            return fg.cudnn_convolution_relu(x, w, b, st, pad, dl, 2)
+        return fg.cudnn_convolution(x, w, pad, st, dl, 2, False, False, False)
+
+    def reference(x, w, b=None):
+        conv = (conv1d, conv2d, conv3d)[dims - 1](x, w, b, st, pad, dl, 2)
+        return torch.relu(conv) if activated else conv
+
+    if generated:
+        return autograd_case(
+            inputs,
+            active,
+            forward,
+            reference,
+            generated_launches=2 if op == "cudnn_relu_chain" else 1,
+        )
+
+    def backward(xs, ys, dy):
+        g = fg.threshold_backward(dy[0], ys[0], 0.0) if activated else dy[0]
+        mask = tuple(key in active for key in ("input", "weight", "bias"))
+        grads = fg.convolution_backward(
+            g, *xs[:2], [10] if bias else None, st, pad, dl, False, (0,) * dims, 2, mask
+        )
+        return tuple(v for v in grads if v is not None)
+
+    return Case(
+        inputs,
+        active,
+        forward,
+        reference,
+        backward,
+        handwritten_launches=2 if activated or op.endswith("_joint") else 1,
+    )
+
+
+def _residual(op, config, rand, generated):
+    import flag_gems as fg
+    import torch
+    import triton
+    from torch.nn.functional import conv2d
+    from flag_gems.ops.cudnn_convolution_add_relu import (
+        _conv_add_relu_epilogue,
+        _EPILOGUE_BLOCK,
+    )
+
+    h, w = (7, 9) if config == "tail" else (8, 8)
+    alpha = -0.75
+    active = ("input",)
+    if op.endswith("_epilogue"):
+        inputs = dict(input=rand(2, 10, h, w), z=rand(2, 10, h, w), bias=rand(10))
+        for t in inputs.values():
+            if t.ndim == 1:
+                t[0] = 0
+            else:
+                t[:, 0] = 0
+
+        def forward(x, z, b):
+            y = torch.empty_like(x)
+            total = y.numel()
+            grid = (triton.cdiv(total, _EPILOGUE_BLOCK),)
+            _conv_add_relu_epilogue[grid](
+                x,
+                z,
+                b,
+                y,
+                alpha,
+                total,
+                h * w,
+                10,
+                HAS_BIAS=True,
+                BLOCK=_EPILOGUE_BLOCK,
+            )
+            return y
+
+        def reference(x, z, b):
+            return torch.relu(x + alpha * z + b[None, :, None, None])
+
+        def backward(xs, ys, dy):
+            if generated:
+                from flag_gems.ops.cudnn_convolution_add_relu import _epilogue_vjp
+
+                return _epilogue_vjp(*xs, alpha, dy[0], (True, False, False))[0]
+            return fg.threshold_backward(dy[0], ys[0], 0.0)
+
+        return Case(inputs, active, forward, reference, backward)
+    st, pad, dl = (2, 1), (1, 1), (1, 2)
+    inputs = dict(
+        input=rand(2, 6, h, w),
+        weight=rand(10, 3, 3, 2),
+        z=rand(1, 10, 1, 1),
+        bias=rand(10),
+    )
+
+    def forward(x, w, z, b):
+        return fg.cudnn_convolution_add_relu(x, w, z, alpha, b, st, pad, dl, 2)
+
+    def reference(x, w, z, b):
+        return torch.relu(conv2d(x, w, b, st, pad, dl, 2) + alpha * z)
+
+    if generated:
+        return autograd_case(
+            inputs, active, forward, reference, generated_launches=2, replay_launches=1
+        )
+
+    def backward(xs, ys, dy):
+        g = fg.threshold_backward(dy[0], ys[0], 0.0)
+        return fg.convolution_backward(
+            g, *xs[:2], [10], st, pad, dl, False, (0, 0), 2, (True, False, False)
+        )[0]
+
+    return Case(inputs, active, forward, reference, backward, handwritten_launches=2)

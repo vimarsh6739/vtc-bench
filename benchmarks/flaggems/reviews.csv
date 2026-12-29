@@ -531,28 +531,29 @@ ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel,stage,unique,ops/linalg_matr
 ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel,stage,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,
 ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel,stage,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,
 ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel,stage,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,
-ops/linalg_matrix_power.py:1038:_lu_factor_kernel_df64,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1169:_ipiv_to_perm_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1217:_two_I_minus_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1341:_fixed_mm_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:151:_df64_gemm_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1529:forward_substitution_kernel_df64,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1643:_trsm_solve_register,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1713:_trsm_update_register,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:1756:_trsm_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:2086:_lu_panel_par,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:2203:_lu_apply_left_par,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:2234:_lu_swap_right_solve_par,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:2283:_lu_trailing_update_par,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:2407:_info_has_error_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:268:_df64_lincomb_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:423:_single_tile_kernel_df64,multiple,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:45:_single_tile_kernel,multiple,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:581:_split_fp64_pair_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:612:_df64_recombine_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:666:_grid_sync_kernel,auxiliary,none,,
-ops/linalg_matrix_power.py:819:_compute_tiled_matmul,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
-ops/linalg_matrix_power.py:943:_lu_factor_kernel,stage,unique,ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,
+ops/linalg_matrix_power.py:1038:_lu_factor_kernel_df64,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1169:_ipiv_to_perm_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1217:_two_I_minus_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1341:_fixed_mm_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:151:_df64_gemm_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1529:forward_substitution_kernel_df64,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1579:backward_substitution_kernel_df64,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1643:_trsm_solve_register,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1713:_trsm_update_register,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:1756:_trsm_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:2086:_lu_panel_par,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:2203:_lu_apply_left_par,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:2234:_lu_swap_right_solve_par,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:2283:_lu_trailing_update_par,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:2407:_info_has_error_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:268:_df64_lincomb_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:423:_single_tile_kernel_df64,specialized,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:45:_single_tile_kernel,specialized,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:581:_split_fp64_pair_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:612:_df64_recombine_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:666:_grid_sync_kernel,auxiliary,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:819:_compute_tiled_matmul,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
+ops/linalg_matrix_power.py:943:_lu_factor_kernel,stage,none,,The routine named backward_substitution_kernel_df64 solves an upper triangular system in the inverse for negative powers. It is not an adjoint. No matrix-power VJP found.
 ops/linalg_matrix_sqrth.py:118:_sqrth_eigh_large_kernel,stage,family,ops/linalg_matrix_sqrth.py:237:_sqrth_embed_kernel|ops/linalg_matrix_sqrth.py:255:_sqrth_div_kernel|ops/linalg_matrix_sqrth.py:299:_sqrth_backward_fused_kernel,Manual backward solves in the eigenbasis.
 ops/linalg_matrix_sqrth.py:196:_sqrth_mm_kernel,stage,family,ops/linalg_matrix_sqrth.py:237:_sqrth_embed_kernel|ops/linalg_matrix_sqrth.py:255:_sqrth_div_kernel|ops/linalg_matrix_sqrth.py:299:_sqrth_backward_fused_kernel,Manual backward solves in the eigenbasis.
 ops/linalg_matrix_sqrth.py:269:_sqrth_project_kernel,stage,family,ops/linalg_matrix_sqrth.py:237:_sqrth_embed_kernel|ops/linalg_matrix_sqrth.py:255:_sqrth_div_kernel|ops/linalg_matrix_sqrth.py:299:_sqrth_backward_fused_kernel,Manual backward solves in the eigenbasis.
@@ -769,10 +770,10 @@ ops/normal.py:62:transform_func_tensor_tensor,random,host,@ops/normal.py:41:back
 ops/normal.py:70:transform_func_tensor_float,random,host,@ops/normal.py:41:backward|@ops/normal.py:173:backward|@ops/normal.py:232:backward,PyTorch specifies a zero VJP rather than a reparameterized sample.
 ops/normal.py:78:transform_func_float_tensor,random,host,@ops/normal.py:41:backward|@ops/normal.py:173:backward|@ops/normal.py:232:backward,PyTorch specifies a zero VJP rather than a reparameterized sample.
 ops/normal.py:86:transform_func_float_float,random,host,@ops/normal.py:41:backward|@ops/normal.py:173:backward|@ops/normal.py:232:backward,PyTorch specifies a zero VJP rather than a reparameterized sample.
-ops/ormqr.py:209:_householder_left_fused_kernel,multiple,family,ops/ormqr.py:29:zero_gradient|ops/ormqr.py:45:_reflect,
-ops/ormqr.py:271:_householder_right_fused_kernel,multiple,family,ops/ormqr.py:29:zero_gradient|ops/ormqr.py:45:_reflect,
-ops/ormqr.py:335:_householder_apply_left_kernel,stage,family,ops/ormqr.py:29:zero_gradient|ops/ormqr.py:45:_reflect,
-ops/ormqr.py:434:_householder_apply_right_kernel,stage,family,ops/ormqr.py:29:zero_gradient|ops/ormqr.py:45:_reflect,
+ops/ormqr.py:209:_householder_left_fused_kernel,multiple,explicit,ops/ormqr.py:45:_reflect,One in-place update per Householder reflector. The frozen backward replays a prefix and uses the two modes of _reflect.
+ops/ormqr.py:271:_householder_right_fused_kernel,multiple,explicit,ops/ormqr.py:45:_reflect,One in-place update per Householder reflector. The frozen backward replays a prefix and uses the two modes of _reflect.
+ops/ormqr.py:335:_householder_apply_left_kernel,multiple,explicit,ops/ormqr.py:45:_reflect,One in-place update per Householder reflector. The frozen backward replays a prefix and uses the two modes of _reflect.
+ops/ormqr.py:434:_householder_apply_right_kernel,multiple,explicit,ops/ormqr.py:45:_reflect,One in-place update per Householder reflector. The frozen backward replays a prefix and uses the two modes of _reflect.
 ops/pdist.py:103:_pdist_forward_p1_kernel,single,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,Also inspect the separate ATen _pdist variants.
 ops/pdist.py:160:_pdist_forward_inf_kernel,single,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,Also inspect the separate ATen _pdist variants.
 ops/pdist.py:217:_pdist_forward_general_kernel,single,unique,ops/pdist.py:416:_pdist_backward_fused_kernel,Also inspect the separate ATen _pdist variants.
