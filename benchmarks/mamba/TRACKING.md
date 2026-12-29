@@ -319,6 +319,16 @@ needs unshifted chunk inputs, as described below.
 
 ## Compiler observations
 
+**Forward schedule selection.** Each worker runs the upstream
+autotuners independently. The selected forward grid, warps, stages
+and tile sizes can differ even when the same algorithm is used.
+Both workers record the selected configuration and the native
+kernel hash. Before attributing a training-time difference to the
+pullback, check the forward launches as well as any change to what
+is saved. Use the backward phase for the isolated reverse comparison.
+The [validation record](VALIDATION.md) includes measurements of
+agreement between the two arms.
+
 **SISO memory and scheduling.** The generated scan should fit the
 upstream 64-token chunks and 128×64 head dimensions. In a two-warp
 candidate on sm_120, ptxas reported a 54,424-byte per-thread stack

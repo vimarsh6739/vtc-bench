@@ -24,6 +24,22 @@ buffers, mixed precision and model integration.
   for the original SSD, SISO and TileLang test failures, and the
   extra SwiGLU branch checks.
 
-The full verification from a clean clone of the paired pins is in
-progress. The final record will identify the runner revision and
-summarize that run separately.
+## Clean checkout verification
+
+The [paired runner](https://github.com/vimarsh6739/vtc-bench/commit/000f94250140bf04e726e63b4fcfecd4e0a8a65f)
+has passed all FP32 and FP16 cases in both phases. This covers 416
+outputs and input gradients per checkout. The backward-only checks
+used seed 42 and training checks used seed 43. Each cell in the last
+two columns is the worst relative L2 error across VTC tensors.
+
+| Precision | Pairs per phase | Backward | Training |
+| --- | ---: | ---: | ---: |
+| FP32 | 25 | 6.412e−7 | 5.884e−7 |
+| FP16 | 21 | 0.0003738 | 0.0003664 |
+
+The BF16 checks, fork tests and final smoke timings are still in
+progress. In the first 46 training pairs, the independently tuned
+forward settings matched on 17 pairs. Thirteen of those pairs also
+had matching CUDA instruction bytes. See the
+[comparison notes](TRACKING.md#compiler-observations) for the
+interpretation of these differences.
