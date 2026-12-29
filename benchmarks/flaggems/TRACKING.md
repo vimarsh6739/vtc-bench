@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 66 FP32 tail comparisons. Both checkouts
-passed independent FP64 checks. The 58 one-to-one backward comparisons
-are the primary group. Six comparisons include more than one backward
+The current checkpoint contains 78 FP32 tail comparisons. Both checkouts
+passed independent FP64 checks. The 70 one-to-one backward comparisons
+are the primary group. 6 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 67 distinct differentiated
+Counting shared primals once, the cases exercise 79 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Each of these full chains has one handwritten comparator.
 The CLI and timing scopes are in the [runner guide](README.md).
@@ -73,14 +73,14 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 67 | Actual differentiated source exercised against FP64 |
-| comparator | 72 | Handwritten side of a validated comparison |
-| candidate | 366 | Review queue of potential additional pairs |
-| separate | 22,758 | Other roles or blockers documented per definition |
+| validated | 79 | Actual differentiated source exercised against FP64 |
+| comparator | 83 | Handwritten side of a validated comparison |
+| candidate | 354 | Review queue of potential additional pairs |
+| separate | 22,747 | Other roles or blockers documented per definition |
 
-The provisional worklist of 433 includes 67 validated definitions. Of the
-366 leads, 214 look like direct pairs, 105 need launch accounting, 37
-have index or tie semantics and 10 need an independent entry point to
+The provisional worklist of 433 includes 79 validated definitions. Of the
+354 leads, 206 look like direct pairs, 105 need launch accounting, 37
+have index or tie semantics and 6 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
 can serve both roles. For example GLU backward is also the primal of
@@ -347,4 +347,50 @@ function would return uninitialized memory.
 
 ```bash
 python -m pytest -q --quick tests/test_weight_norm{,_interface}.py
+```
+
+### Products, shrinkage and softmax
+
+* `mv`, `addmv` and `addmm` preserve forward tuning and the original
+  fixed backward tile sizes. Static reduction widths bound the reverse
+  loop. The affine bias is absent in the derivative API, so it is evaluated
+  at zero. The FP64 derivative schemas require wider arithmetic than the
+  default forward. For addmm this uses an explicit full-precision product
+  reduction in a separate primal specialization. The ordinary product
+  still uses IEEE dot. The updated FP16 profiler test counts one generated
+  arithmetic kernel, four initializations and six copies or conversions.
+* A zero-width inner product has a nonempty bias derivative. VTC rejects
+  a no-need binding with `requires disjoint CUDA tensor storage` when an
+  argument has a null storage pointer. An explicit fresh output and
+  private seed allow the same reverse to run. This is a caller-side
+  fix. The matrix-vector suite had 46 initial passes. The empty case and
+  two profiler tests with empty traces passed separately. Addmm passed
+  27 selected tests, then its new empty-product regression.
+* Hardshrink now masks the closed interval. The frozen forward dropped
+  NaN to zero while its derivative passed the seed through. CPU ATen
+  preserves NaN and propagates the seed. Both log-sigmoid definitions
+  select the same sign branch for both terms to get the right derivative
+  at zero. The CUDA empty-buffer route differentiates the pointwise
+  primal. Nonempty independent buffers have a different schema. The
+  dual-output variant differentiates the input and treats the auxiliary
+  buffer as passive. These files passed 25 tests with two skips.
+* Softshrink keeps the output-dtype comparison at threshold boundaries,
+  including the FP64 standalone schema. The strided path uses the library's
+  layout kernels. The 167 applicable tests passed. Softplus masks the
+  unselected exponential to prevent overflow. The raw VJP covers nonzero
+  beta. The separate ATen call can prescribe a finite answer at zero
+  despite an infinite primal, so its independent API remains intact.
+* Softmax and log-softmax each have two primals. Their ATen derivatives
+  take only the result. Raw VJPs use the real logits and matching saved
+  result, the original heuristic and strong zero for masked infinities.
+  The log-softmax inner loop exposed the same scratch bound error as
+  RMSNorm. Specializing N sufficed. All four passed direct FP64 checks
+  and 45 tests passed with four skips, including ties and repeated seeds.
+  Both CUDA log-softmax cases use the same short-row hand-written kernel.
+
+```bash
+python -m pytest -q --quick tests/test_{mv,addmv}.py
+python -m pytest -q --quick tests/test_addmm.py -k 'backward or out_beta_zero or broadcast_bias or vector_bias'
+python -m pytest -q --quick tests/test_{hardshrink,hardshrink_backward,log_sigmoid,log_sigmoid_forward,log_sigmoid_backward,log_sigmoid_forward_backward}.py
+python -m pytest -q --quick tests/test_{softshrink,softplus,softshrink_backward,softplus_backward,softmax,log_softmax}.py
 ```

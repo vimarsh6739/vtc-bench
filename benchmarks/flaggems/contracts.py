@@ -1,0 +1,44 @@
+"""Kernel and joint-derivative case contracts, shared by all families."""
+
+from dataclasses import dataclass
+from typing import Callable
+
+
+@dataclass
+class Case:
+    inputs: dict
+    active: tuple[str, ...]
+    forward: Callable
+    reference: Callable
+    backward: Callable
+    # Some forwards also produce auxiliary tensors without cotangents.
+    differentiable: tuple[int, ...] = (0,)
+    handwritten_launches: int = 1
+    generated_launches: int = 1
+    replay_launches: int = 0
+    phase = "backward"
+
+
+@dataclass
+class JointJVP:
+    inputs: dict
+    forward: Callable
+    reference: Callable
+    phase = "forward_jvp"
+
+
+def autograd_case(inputs, active, forward, oracle, **kwargs):
+    """Run the library's own autograd node using its original saved state."""
+    import torch
+
+    indices = [tuple(inputs).index(name) for name in active]
+
+    def primal(*args):
+        for i in indices:
+            args[i].requires_grad_()
+        return forward(*args)
+
+    def backward(xs, ys, dy):
+        return torch.autograd.grad(ys, [xs[i] for i in indices], dy, retain_graph=True)
+
+    return Case(inputs, active, primal, oracle, backward, **kwargs)

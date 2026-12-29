@@ -881,10 +881,10 @@ ops/addcmul.py:35:_addcmul_kernel,generic,pointwise,forward,single,validated,obs
 ops/addcmul.py:49:addcmul_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,addcmul|addcmul_dense,
 ops/addcmul.py:105:_addcmul_dense,generic,entry,forward,single,validated,observed,ops/addcmul.py:49:addcmul_backward_kernel,addcmul_dense,
 ops/addmm.py:37:_accumulate_dot,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/addmm.py:59:addmm_kernel,generic,entry,forward,single,candidate,unique,ops/addmm.py:142:addmm_backward_kernel,,"Check launch, activities and independent math"
-ops/addmm.py:142:addmm_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/addmv.py:71:addmv_kernel,generic,entry,forward,single,candidate,unique,ops/addmv.py:110:addmv_backward_kernel,,"Check launch, activities and independent math"
-ops/addmv.py:110:addmv_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/addmm.py:59:addmm_kernel,generic,entry,forward,single,validated,observed,ops/addmm.py:142:addmm_backward_kernel,addmm,
+ops/addmm.py:142:addmm_backward_kernel,generic,entry,backward,derivative,comparator,none,,addmm,
+ops/addmv.py:71:addmv_kernel,generic,entry,forward,single,validated,observed,ops/addmv.py:110:addmv_backward_kernel,addmv,
+ops/addmv.py:110:addmv_backward_kernel,generic,entry,backward,derivative,comparator,none,,addmv,
 ops/addr.py:35:addr_kernel,generic,entry,forward,single,validated,observed,ops/addr.py:86:addr_backward_kernel,addr,
 ops/addr.py:86:addr_backward_kernel,generic,entry,backward,derivative,comparator,none,,addr,
 ops/addr_.py:16:addr_inplace_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1901,8 +1901,8 @@ ops/hadamard_transform.py:438:_h3_fht_kernel,generic,entry,forward,single,candid
 ops/hadamard_transform.py:479:_h5_fht_kernel,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:479:_h5_fht_kernel,,Self-adjoint transform. Verify actual dispatch and the padded output slice.
 ops/hadamard_transform.py:534:_h7_fht_kernel,generic,entry,forward,single,candidate,reuse,ops/hadamard_transform.py:534:_h7_fht_kernel,,Self-adjoint transform. Verify actual dispatch and the padded output slice.
 ops/hamming_window.py:33:hamming_window_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/hardshrink.py:29:_hardshrink_kernel,generic,entry,forward,single,candidate,unique,ops/hardshrink_backward.py:28:hardshrink_backward_kernel,,"Check launch, activities and independent math"
-ops/hardshrink_backward.py:28:hardshrink_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/hardshrink.py:29:_hardshrink_kernel,generic,entry,forward,single,validated,observed,ops/hardshrink_backward.py:28:hardshrink_backward_kernel,hardshrink,
+ops/hardshrink_backward.py:28:hardshrink_backward_kernel,generic,entry,backward,derivative,comparator,none,,hardshrink,
 ops/hardsigmoid.py:28:hardsigmoid_kernel,generic,entry,forward,single,validated,observed,ops/hardsigmoid_backward.py:102:_hsb_strided|ops/hardsigmoid_backward.py:39:_hsb_flat,hardsigmoid,
 ops/hardsigmoid_.py:28:hardsigmoid_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/hardsigmoid_backward.py:39:_hsb_flat,generic,entry,backward,derivative,comparator,none,,hardsigmoid,
@@ -2358,16 +2358,16 @@ ops/log_normal.py:126:_log_normal_backward_kernel,generic,entry,backward,derivat
 ops/log_normal_.py:41:_log_normal_kernel_impl,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/log_normal_.py:96:log_normal_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/log_normal_.py:111:log_normal_kernel_small,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/log_sigmoid.py:27:log_sigmoid_forward,generic,pointwise,forward,single,candidate,family,ops/log_sigmoid_backward.py:29:log_sigmoid_backward_kernel|ops/log_sigmoid_backward.py:38:log_sigmoid_backward_buffer_kernel|ops/log_sigmoid_backward.py:46:log_sigmoid_backward_contiguous_kernel,,"Check launch, activities and independent math"
-ops/log_sigmoid_backward.py:29:log_sigmoid_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/log_sigmoid.py:27:log_sigmoid_forward,generic,pointwise,forward,single,validated,observed,ops/log_sigmoid_backward.py:29:log_sigmoid_backward_kernel,log_sigmoid,
+ops/log_sigmoid_backward.py:29:log_sigmoid_backward_kernel,generic,pointwise,backward,derivative,comparator,none,,log_sigmoid,
 ops/log_sigmoid_backward.py:38:log_sigmoid_backward_buffer_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/log_sigmoid_backward.py:46:log_sigmoid_backward_contiguous_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/log_sigmoid_forward.py:31:log_sigmoid_forward_kernel,generic,entry,forward,single,candidate,unique,ops/log_sigmoid_forward.py:56:log_sigmoid_forward_backward_kernel,,"Check launch, activities and independent math"
-ops/log_sigmoid_forward.py:56:log_sigmoid_forward_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/log_softmax.py:32:log_softmax_kernel_non_inner,generic,entry,forward,independent,candidate,family,ops/log_softmax.py:137:log_softmax_backward_kernel|ops/log_softmax.py:333:_rowwise|ops/log_softmax.py:371:_chunked,,Backward-only short row and chunked programs use the saved log probability.
-ops/log_softmax.py:91:log_softmax_kernel,generic,entry,forward,independent,candidate,family,ops/log_softmax.py:137:log_softmax_backward_kernel|ops/log_softmax.py:333:_rowwise|ops/log_softmax.py:371:_chunked,,Backward-only short row and chunked programs use the saved log probability.
+ops/log_sigmoid_forward.py:31:log_sigmoid_forward_kernel,generic,entry,forward,single,validated,observed,ops/log_sigmoid_forward.py:56:log_sigmoid_forward_backward_kernel,log_sigmoid_forward,
+ops/log_sigmoid_forward.py:56:log_sigmoid_forward_backward_kernel,generic,entry,backward,derivative,comparator,none,,log_sigmoid_forward,
+ops/log_softmax.py:32:log_softmax_kernel_non_inner,generic,entry,forward,independent,validated,observed,ops/log_softmax.py:333:_rowwise,log_softmax_non_inner,
+ops/log_softmax.py:91:log_softmax_kernel,generic,entry,forward,independent,validated,observed,ops/log_softmax.py:333:_rowwise,log_softmax_inner,
 ops/log_softmax.py:137:log_softmax_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/log_softmax.py:333:_rowwise,generic,entry,backward,derivative,separate,none,,,Backward-only short row and chunked programs use the saved log probability.
+ops/log_softmax.py:333:_rowwise,generic,entry,backward,derivative,comparator,none,,log_softmax_inner|log_softmax_non_inner,
 ops/log_softmax.py:371:_chunked,generic,entry,backward,derivative,separate,none,,,Backward-only short row and chunked programs use the saved log probability.
 ops/logaddexp.py:35:_logaddexp_grads,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/logaddexp.py:48:_logaddexp_backward_flat_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -2622,8 +2622,8 @@ ops/multilabel_margin_loss_forward.py:531:_reduce_rows_kernel,generic,entry,forw
 ops/multilabel_margin_loss_forward.py:556:_reduce_invalid_flags_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/multilabel_margin_loss_forward.py:872:_multilabel_margin_loss_forward_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/multinomial.py:31:multinomial_with_replacement,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/mv.py:39:mv_kernel,generic,entry,forward,single,candidate,unique,ops/mv.py:102:mv_backward_kernel,,"Check launch, activities and independent math"
-ops/mv.py:102:mv_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/mv.py:39:mv_kernel,generic,entry,forward,single,validated,observed,ops/mv.py:102:mv_backward_kernel,mv,
+ops/mv.py:102:mv_backward_kernel,generic,entry,backward,derivative,comparator,none,,mv,
 ops/mvlgamma.py:29:_fallback_lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mvlgamma.py:48:mvlgamma_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/mvlgamma_.py:29:_fallback_lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3202,24 +3202,24 @@ ops/soft_margin_loss.py:28:_soft_margin_loss_elementwise_kernel,generic,entry,fo
 ops/soft_margin_loss.py:49:_soft_margin_loss_partial_sum_kernel,generic,entry,forward,stage,separate,unique,ops/soft_margin_loss_backward.py:26:_soft_margin_loss_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/soft_margin_loss.py:72:_soft_margin_loss_final_reduce_kernel,generic,entry,forward,stage,separate,unique,ops/soft_margin_loss_backward.py:26:_soft_margin_loss_backward_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/soft_margin_loss_backward.py:26:_soft_margin_loss_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softmax.py:35:softmax_kernel_non_inner,generic,entry,forward,independent,candidate,family,ops/softmax.py:193:softmax_backward_kernel_non_inner|ops/softmax.py:251:softmax_backward_kernel_inner|ops/softmax.py:416:softmax_backward_row_kernel|ops/softmax.py:450:softmax_backward_split_reduce_kernel|ops/softmax.py:481:softmax_backward_split_apply_kernel|ops/softmax.py:516:softmax_backward_strided_slab_kernel,,Require the original logits for VTC. The standalone ATen call only has the result.
+ops/softmax.py:35:softmax_kernel_non_inner,generic,entry,forward,independent,validated,observed,ops/softmax.py:516:softmax_backward_strided_slab_kernel,softmax_non_inner,
 ops/softmax.py:95:next_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/softmax.py:101:prev_multiple_of,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/softmax.py:109:softmax_kernel_inner,generic,entry,forward,independent,candidate,family,ops/softmax.py:193:softmax_backward_kernel_non_inner|ops/softmax.py:251:softmax_backward_kernel_inner|ops/softmax.py:416:softmax_backward_row_kernel|ops/softmax.py:450:softmax_backward_split_reduce_kernel|ops/softmax.py:481:softmax_backward_split_apply_kernel|ops/softmax.py:516:softmax_backward_strided_slab_kernel,,Require the original logits for VTC. The standalone ATen call only has the result.
+ops/softmax.py:109:softmax_kernel_inner,generic,entry,forward,independent,validated,observed,ops/softmax.py:416:softmax_backward_row_kernel,softmax_inner,
 ops/softmax.py:193:softmax_backward_kernel_non_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:251:softmax_backward_kernel_inner,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softmax.py:416:softmax_backward_row_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/softmax.py:416:softmax_backward_row_kernel,generic,entry,backward,derivative,comparator,none,,softmax_inner,
 ops/softmax.py:450:softmax_backward_split_reduce_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/softmax.py:481:softmax_backward_split_apply_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softmax.py:516:softmax_backward_strided_slab_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/softmax.py:516:softmax_backward_strided_slab_kernel,generic,entry,backward,derivative,comparator,none,,softmax_non_inner,
 ops/softplus.py:108:_softplus_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/softplus.py:209:_pointwise_flat,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/softplus.py:209:_pointwise_flat,generic,entry,backward,derivative,comparator,none,,softplus,
 ops/softplus.py:232:_pointwise_strided,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softplus.py:267:softplus_forward,generic,pointwise,forward,single,candidate,family,ops/softplus.py:209:_pointwise_flat|ops/softplus.py:232:_pointwise_strided,,"Check launch, activities and independent math"
+ops/softplus.py:267:softplus_forward,generic,pointwise,forward,single,validated,observed,ops/softplus.py:209:_pointwise_flat,softplus,
 ops/softshrink.py:108:_softshrink_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/softshrink.py:205:_pointwise_flat,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/softshrink.py:205:_pointwise_flat,generic,entry,backward,derivative,comparator,none,,softshrink,
 ops/softshrink.py:229:_pointwise_strided,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/softshrink.py:263:softshrink_kernel,generic,entry,forward,single,candidate,family,ops/softshrink.py:205:_pointwise_flat|ops/softshrink.py:229:_pointwise_strided|ops/softshrink_backward.py:29:softshrink_backward_kernel,,"Check launch, activities and independent math"
+ops/softshrink.py:263:softshrink_kernel,generic,entry,forward,single,validated,observed,ops/softshrink.py:205:_pointwise_flat,softshrink,
 ops/softshrink_backward.py:29:softshrink_backward_kernel,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/sort.py:38:offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sort.py:47:copy_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"

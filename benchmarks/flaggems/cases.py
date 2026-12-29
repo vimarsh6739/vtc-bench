@@ -1,30 +1,11 @@
 """FlagGems launch pairs. Keep CUDA and library imports in the checkout worker."""
 
-from dataclasses import dataclass
-from typing import Callable
-
-
-@dataclass
-class Case:
-    inputs: dict
-    active: tuple[str, ...]
-    forward: Callable
-    reference: Callable
-    backward: Callable
-    # Some forwards also produce auxiliary tensors without cotangents.
-    differentiable: tuple[int, ...] = (0,)
-    handwritten_launches: int = 1
-    generated_launches: int = 1
-    replay_launches: int = 0
-    phase = "backward"
-
-
-@dataclass
-class JointJVP:
-    inputs: dict
-    forward: Callable
-    reference: Callable
-    phase = "forward_jvp"
+if __package__:
+    from .contracts import Case, JointJVP, autograd_case
+    from . import matrices, activation, reductions
+else:
+    from contracts import Case, JointJVP, autograd_case
+    import matrices, activation, reductions
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -64,6 +45,9 @@ WEIGHT_NORM = (
     "wn_split",
 )
 OPS = (
+    *reductions.OPS,
+    *matrices.OPS,
+    *activation.OPS,
     "addr",
     "dot",
     "dot_staged",
@@ -94,23 +78,6 @@ OPS = (
 )
 
 
-def autograd_case(inputs, active, forward, oracle, **kwargs):
-    """Run the library's own autograd node using its original saved state."""
-    import torch
-
-    indices = [tuple(inputs).index(name) for name in active]
-
-    def primal(*args):
-        for i in indices:
-            args[i].requires_grad_()
-        return forward(*args)
-
-    def backward(xs, ys, dy):
-        return torch.autograd.grad(ys, [xs[i] for i in indices], dy, retain_graph=True)
-
-    return Case(inputs, active, primal, oracle, backward, **kwargs)
-
-
 def make_case(op, config, dtype, generated):
     import flag_gems as fg
     import torch
@@ -120,6 +87,10 @@ def make_case(op, config, dtype, generated):
 
     def rand(*shape):
         return torch.randn(shape, dtype=torch.float32).to(dtype)
+
+    for family in (matrices, activation, reductions):
+        if op in family.OPS:
+            return family.make(op, config, rand, generated)
 
     if op in ("dot", "dot_staged"):
         staged = op == "dot_staged"
