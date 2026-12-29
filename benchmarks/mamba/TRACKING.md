@@ -219,6 +219,11 @@ are counted once. These are mappings, not additional training targets.
   the scalar skip can span the entire grid. Deterministic mode
   separates these contributions before reduction. The packed BF16
   test checks FP32 accumulation and bitwise repeats.
+- **BMM determinism** uses [one accumulator per shared tile](https://github.com/vimarsh6739/mamba/commit/79cb8b47c).
+  Only the first tile receives an existing residual. The grouped
+  128-wide case covers one-sided and two-sided gradients, residual
+  addition and exact repeats. The default mode keeps the original
+  layout.
 
 ## Compiler observations
 
