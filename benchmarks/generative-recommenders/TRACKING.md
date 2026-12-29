@@ -10,13 +10,13 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 
 | ID | Source | Case | Handwritten backward | Status | Scope |
 |---:|---|---|---|---|---|
-| 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | tested ([`cc7c946`](https://github.com/vimarsh6739/generative-recommenders/commit/cc7c9462ba11cb470e9ef5d48ddc0d88439c4448)) | Generic tiled GEMM. Matrix and vector bias. |
+| 1 | [`_addmm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L525) | `addmm` | torch.mm ×2, optional sum | tested ([`cc7c946`](https://github.com/vimarsh6739/generative-recommenders/commit/cc7c9462ba11cb470e9ef5d48ddc0d88439c4448), projection [`329ae96`](https://github.com/vimarsh6739/generative-recommenders/commit/329ae96bbf050068c8ffa82d1ecfca656cfd2b27)) | Generic tiled GEMM. Matrix and vector bias. |
 | 4 | [`_addmm_fwd_tma_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L705) | `addmm-tma` | same as 1 | tested ([`7f3c44e`](https://github.com/vimarsh6739/generative-recommenders/commit/7f3c44ea50164a9a7290533e465ef1cd89f6c96f)) | SM100 descriptor path, warp specialization. |
 | 5 | [`_addmm_fwd_tma_ws`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L807) | `addmm-tlx` | same math as 1 | TLX unavailable | TLX warp specialization. Explicit forward only. |
 | 6 | [`_addmm_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_addmm.py#L985) | `addmm-tlx-persistent` | same as 1 | TLX unavailable | TLX persistent dispatch. |
 | 10 | [`_layer_norm_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L92) | `fp8-layer-norm` | 77 + 79 | tested ([`a797daf`](https://github.com/vimarsh6739/generative-recommenders/commit/a797daf8123d6f946ff02c9ca341a24bf30c0d96)) | Only full precision Y carries a training seed. FP8 and scale are metadata. |
 | 11 | [`_hstu_output_fp8_quantize_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L256) | `fp8-hstu-output` | 32 + 33 | tested ([`f57cfb9`](https://github.com/vimarsh6739/generative-recommenders/commit/f57cfb98837dfc6aa72b2ee2e0adbacf6d851c19)) | FP8 side output. Fused replay in HSTU projection, full precision training path. |
-| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
+| 12 | [`_fp8_rowwise_addmm_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L555) | `fp8-addmm-surrogate` | torch.mm ×2, sum_to_size | tested surrogate ([`5ac42ee`](https://github.com/vimarsh6739/generative-recommenders/commit/5ac42ee41e28d6cb576b5b1496426ec6d4e8b2f1), projection [`369f21c`](https://github.com/vimarsh6739/generative-recommenders/commit/369f21cdb471bb5107a45c895afda2eed257d99e)) | Full precision surrogate gradients use two inputs absent from the FP8 kernel. |
 | 22 | [`_hstu_attn_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1677) | `hstu-attention` | 26 | 8 paired cases passed, upstream property tests running | Ragged attention, masked loops. Delta query is an inference specialization. |
 | 23 | [`_hstu_attn_fwd_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_attention.py#L1825) | `hstu-persistent` | 26 (same math) | paired direct launch passed, awaiting 22 | Persistent grid with no host launch in this checkout. |
 | 29 | [`_ln_mul_dropout_fwd_rng`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L166) | `ln-dropout-rng` | 31 + 33 | tested ([`22d8a82`](https://github.com/vimarsh6739/generative-recommenders/commit/22d8a82226206ea7c46223f1352a9d0088db8111)) | 28 generates a packed mask before the primal. Backward reuses that mask. |
@@ -681,3 +681,47 @@ changed the output by up to 47. The fork passes the last bias stride
 for both bias ranks and uses it for the vector load. The paired cases
 use contiguous vectors. The `fp8_stride.py` reproducer above covers
 all three wrappers.
+
+### Full HSTU output projection
+
+The outer projection is a composition of kernels. Its standalone
+measurements remain at the boundaries of 1, 12, 29, 30 and 34. The
+fork also replaces both matrix multiplies and the residual gradient in
+the HSTU output backward. This adds no definitions to the count. The
+existing forward can select PyTorch addmm on AMD or datacenter Blackwell.
+The tested GPU selects the ordinary Triton forward.
+
+* With a saved activation Y the generated matrix reverse returns all
+  three gradients. With recomputation enabled, normalization must first
+  receive the cotangent for Y. At fixed W, the function Y @ W + X is
+  affine in Y and X. Their reverse can use zero Y and zero X without
+  saving either. W is passive in that call. The existing normalization
+  reverse returns Y as it computes its own gradients. A second projection
+  reverse activates W alone at the real Y. Only active shadows are
+  initialized. Both schedules have tests that reject a Python
+  `torch.mm` call during backward.
+* **1, precision of the seed for a fused gate.** Two 64-column partial
+  sums of widened BF16 values selected different rounding bins from a
+  single 128-column reduction at 73 of 1,536,000 entries. For the
+  GroupNorm case at row 972 and feature 265, the exact cotangent was
+  −0.00235748454. The two-part value rounded to −0.00234985352. The
+  one-part value and PyTorch rounded to −0.00236511230. Cancellation at
+  the gate caused one entry of dU to miss the upstream tolerance. A
+  tensor-core replay of the widened values changed another entry in a
+  SiLU projection. The fork uses an IEEE FP32 128-column reduction
+  for these wider BF16 projections. Both cases then had zero different
+  cotangent codes from PyTorch on SM120. All eight GroupNorm calls
+  and 40 non-group calls passed. The remaining eight non-group calls
+  stop in the sigmoid forward described above. The original test
+  tolerances are unchanged.
+
+```sh
+python benchmarks/generative-recommenders/repros/projection_seed.py
+```
+
+For 12 the caller uses the same full-precision surrogate and activity
+split as the standalone training operator. Both projection schedules
+passed with nonuniform cotangents, zero and repeated gradients, including
+a real prepacked FP8 forward. The runner keeps the two FP8 contracts
+separate. In particular, timing `fp8-hstu-output` excludes these outer
+matrix launches.
