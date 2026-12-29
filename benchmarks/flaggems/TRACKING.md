@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 507 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 394 one-to-one backward comparisons
-are the primary group. 130 comparisons include more than one backward
+The current checkpoint contains 513 FP32, 12 FP16, 2 BF16 and 7 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 398 one-to-one backward comparisons
+are the primary group. 134 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 489 distinct differentiated
-definitions. These include 487 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 497 distinct differentiated
+definitions. These include 495 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 489 | Actual differentiated source exercised against FP64 |
-| comparator | 309 | Handwritten side of a validated comparison |
-| blocked | 19 | Reproduced a limitation on the actual primal |
-| candidate | 72 | Review queue of potential additional pairs |
-| separate | 22,376 | Other roles or blockers documented per definition |
+| validated | 497 | Actual differentiated source exercised against FP64 |
+| comparator | 313 | Handwritten side of a validated comparison |
+| blocked | 23 | Reproduced a limitation on the actual primal |
+| candidate | 62 | Review queue of potential additional pairs |
+| separate | 22,370 | Other roles or blockers documented per definition |
 
-The provisional worklist of 580 includes 489 validated definitions and
-19 [reproduced blockers](blockers.csv). Of the
-72 leads, 30 look like direct pairs, 42 need launch accounting, 0
+The provisional worklist of 582 includes 497 validated definitions and
+23 [reproduced blockers](blockers.csv). Of the
+62 leads, 20 look like direct pairs, 42 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2246,4 +2246,80 @@ python benchmarks/flaggems/margin_probe.py bounded  # same diagnostic
 python benchmarks/flaggems/margin_probe.py mask
 python run-benchmark.py flaggems --op ml_rows ml_tiles ml_forward ml_forward_mean ml_forward_tiles ml_forward_classes --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_multilabel_margin_loss_forward.py)
+```
+
+## Precision follow-ups
+
+* The full tensordot suite passed 117 cases. The other 29 were FP64
+  forward resource failures. With a diagnostic-only 32 by 32 by 32 tile
+  on the same first case, the frozen primal uses 32,768 shared bytes
+  and both VTC gradients pass the FP64 checks. This points to candidate
+  selection in the original tuner. No tile override enters the benchmark.
+* The BF16 tail sweep through definition 379 passed all 345 eligible
+  generated arms. Four handwritten log-sum-exp derivatives exceeded
+  the FP64 error budget. Relative L2 was 0.01157 for `logsumexp`,
+  0.02518 for `logsumexp_wide`, 0.00898 for `logsumexp_multi` and
+  0.01021 for `special_logsumexp`. These failures remain visible.
+
+```sh
+python benchmarks/flaggems/tensordot_probe.py
+python run-benchmark.py flaggems --op logsumexp logsumexp_wide logsumexp_multi special_logsumexp --dtype bf16 --check-only
+```
+
+## Scaling by powers of two
+
+Four ldexp definitions cover real scales and both components of
+complex mantissas in single and double precision. A real exponent can
+be active independently. Complex dispatch has the original
+mantissa-only contract. Each generated pullback replaces the original
+scale call plus native multiplications. Compare full backwards only.
+Repairing signed zero unconditionally with a bit constant erased the
+slope at zero. Repair only a wrong sign and keep the original product
+otherwise. All 75 fork tests passed, including broadcast and repeated
+seeds. Both runner profiles passed. The real FP32 definition also
+passed FP16 and BF16 storage.
+
+Discrete exponents remain passive. The original integer kernels still
+run in forward and count as two **blocked** definitions. One uses a
+bitcast on active values and one calls an unsupported external
+function. Reverse uses the existing floating exponent primal on the
+same exponent after the original integer conversion. Check the
+continuous function directly. On CPU and GPU, native autograd for
+integer powers at negative exponents can return zero. The derivative
+of scaling by two to the power −2 with respect to the mantissa is ¼.
+
+```sh
+python run-benchmark.py flaggems --op ldexp ldexp_double ldexp_complex ldexp_complex_double --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_ldexp.py)
+python benchmarks/flaggems/ldexp_probe.py oracle
+python benchmarks/flaggems/ldexp_probe.py bits       # active bitcast
+python benchmarks/flaggems/ldexp_probe.py libdevice  # __nv_ldexp
+```
+
+## Bessel functions and the normal log CDF
+
+* I0, I1 and scaled I0 now use strong zero for inactive singular
+  asymptotes. Scaled I0 selects the symmetric subgradient at zero in
+  the primal. I1 keeps the linear term on NaN inputs and uses widened
+  Triton exp in reverse at large magnitudes. The double reverse path
+  uses the existing portable series instead of the CUDA Bessel call.
+* The FP32 log CDF uses its public saved output. Use erf for
+  |x| ≤ 2 to avoid a slope error and cancellation on subtraction. Clamp
+  only the saturated positive end at 16 to keep unused branches finite.
+  At −80, an 80-digit derivative of log(erfc(−x/√2)/2) is
+  80.01249609679823. VTC returns 80.0124969, the original kernel
+  80.0048065 and native FP32 80.0048141. The upstream edge test uses
+  FP64 autograd at its original tolerance. The negative tail loses
+  accuracy if the rounded log CDF is exponentiated in the derivative.
+* The seven upstream files including fork tests passed 186 cases.
+  Separate erfc and erfcx kernels still need AD support for the
+  libdevice calls. See the standalone reproducers in the blocker list.
+
+```sh
+python run-benchmark.py flaggems --op i0 special_i1 special_i0e special_log_ndtr --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{i0,special_i1,special_i1_backward,special_i0e,special_i0e_backward,special_log_ndtr,special_log_ndtr_backward}.py)
+python benchmarks/flaggems/cdf_probe.py ref
+python benchmarks/flaggems/cdf_probe.py vtc
+python benchmarks/flaggems/external_calls.py _erfc_kernel
+python benchmarks/flaggems/external_calls.py special_erfcx_func
 ```

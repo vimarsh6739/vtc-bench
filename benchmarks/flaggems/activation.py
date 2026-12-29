@@ -6,6 +6,10 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "i0",
+    "special_i1",
+    "special_i0e",
+    "special_log_ndtr",
     "rrelu_eval",
     "rrelu_sampled",
     "rrelu_fused",
@@ -39,6 +43,15 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op in ("i0", "special_i1", "special_i0e", "special_log_ndtr"):
+        x = rand(2137 if config == "tail" else 16384) * 2
+        x[:7] = x.new_tensor([0.0, -0.0, -2.0, 2.0, -3.75, 3.75, 5.0])
+        return autograd_case(
+            dict(x=x),
+            ("x",),
+            getattr(fg, op),
+            getattr(torch.special, op.removeprefix("special_")),
+        )
     if op.startswith("rrelu_"):
         return _rrelu(op, config, rand, generated)
     if op.startswith(("gru_cell", "lstm_cell")):

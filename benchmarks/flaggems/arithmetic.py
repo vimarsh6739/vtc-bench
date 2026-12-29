@@ -6,6 +6,10 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "ldexp",
+    "ldexp_double",
+    "ldexp_complex",
+    "ldexp_complex_double",
     "maximum",
     "maximum_strided",
     "maximum_scalar",
@@ -37,6 +41,41 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op.startswith("ldexp"):
+        n = 137 if config == "tail" else 4096
+        y = rand(n)
+        if "complex" in op:
+            x = rand(n, 2)
+
+            def operator(fn):
+                return lambda a, b: torch.view_as_real(fn(torch.view_as_complex(a), b))
+
+            return autograd_case(
+                dict(x=x, exponent=y),
+                ("x",),
+                operator(fg.ldexp),
+                operator(torch.ldexp),
+                handwritten_launches=7,
+                preprocess=("_flat_copy_kernel", "zeros_kernel"),
+                kernel_scope=False,
+            )
+        x = rand(n)
+        x[::11] = 0.0
+        x[1::11] = -0.0
+        casts = (
+            ("_copy_kernel_kernel_rank_1",)
+            if x.dtype in (torch.float16, torch.bfloat16)
+            else ()
+        )
+        return autograd_case(
+            dict(x=x, exponent=y),
+            ("x", "exponent"),
+            fg.ldexp,
+            torch.ldexp,
+            kernel_scope=False,
+            preprocess=casts * 3,
+            postprocess=casts * 2,
+        )
     shape = (67, 73) if config == "tail" else (512, 1024)
     x = rand(*shape)
     y = rand(*shape)

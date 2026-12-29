@@ -41,6 +41,8 @@ def external(x, y, FN: tl.constexpr):
         result = libdevice.log1p(value)
     elif FN == "log":
         result = libdevice.log(value)
+    elif FN == "erfcx":
+        result = libdevice.erfcx(value)
     elif FN == "erfc":
         result = libdevice.erfc(value)
     elif FN == "tanh":
@@ -169,6 +171,7 @@ def main():
             "log1p",
             "log",
             "erfc",
+            "erfcx",
             "tanh",
             "cosh",
             "sin",
@@ -218,6 +221,8 @@ def main():
         kernel, args = external, (fn,)
         if fn == "atan2":
             expected = torch.atan2(ref, torch.full_like(ref, 2.0))
+        elif fn == "erfcx":
+            expected = torch.special.erfcx(ref)
         elif fn == "pow":
             expected = torch.square(ref)
         else:

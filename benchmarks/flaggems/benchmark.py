@@ -27,6 +27,8 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "ldexp_double",
+    "ldexp_complex_double",
     "median_global_double",
     "median_rows_double",
     "cudnn_bn_eval_double",
@@ -44,6 +46,8 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "special_log_ndtr",
+    "ldexp_complex",
     "ml_rows",
     "ml_tiles",
     "ml_forward_classes",

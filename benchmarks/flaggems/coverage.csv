@@ -1934,9 +1934,9 @@ ops/huber_loss.py:92:_huber_loss_fused_kernel,generic,entry,forward,unpaired,sep
 ops/hypot.py:41:_hypot_kernel,generic,entry,forward,single,validated,observed,ops/hypot.py:116:_hypot_backward_kernel,hypot,
 ops/hypot.py:116:_hypot_backward_kernel,generic,entry,backward,derivative,comparator,none,,hypot,
 ops/hypot_.py:29:_hypot_inplace_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/i0.py:30:i0_kernel,generic,entry,forward,single,candidate,unique,ops/i0.py:162:_i0_backward_kernel,,"Check launch, activities and independent math"
+ops/i0.py:30:i0_kernel,generic,entry,forward,single,validated,observed,ops/i0.py:162:_i0_backward_kernel,i0,
 ops/i0.py:120:_i1_approx,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/i0.py:162:_i0_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/i0.py:162:_i0_backward_kernel,generic,entry,backward,derivative,comparator,none,,i0,
 ops/i0_.py:28:i0_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/igamma.py:35:igamma_kernel,generic,entry,forward,single,candidate,unique,ops/igamma.py:182:_igamma_backward_kernel,,Only the input activity with a library derivative is comparable.
 ops/igamma.py:151:_log_gamma_lanczos,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -2031,12 +2031,12 @@ ops/lcm.py:77:lcm_kernel_i64,generic,entry,forward,unpaired,separate,none,,,No p
 ops/ldexp.py:34:_ldexp_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/ldexp.py:43:_clz24_shift,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/ldexp.py:69:_ldexp32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/ldexp.py:127:ldexp_func,generic,pointwise,forward,single,candidate,reuse,ops/ldexp.py:127:ldexp_func,,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
-ops/ldexp.py:147:ldexp_fp64_func,generic,pointwise,forward,single,candidate,reuse,ops/ldexp.py:147:ldexp_fp64_func,,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
-ops/ldexp.py:158:ldexp_integral_func,generic,pointwise,forward,single,candidate,reuse,ops/ldexp.py:158:ldexp_integral_func,,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
-ops/ldexp.py:169:ldexp_integral_fp64_func,generic,pointwise,forward,single,candidate,reuse,ops/ldexp.py:169:ldexp_integral_fp64_func,,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
-ops/ldexp.py:185:ldexp_complex_func,generic,pointwise,forward,complex,separate,host,@ops/ldexp.py:368:ldexp_backward|@ops/ldexp.py:393:backward,,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
-ops/ldexp.py:208:ldexp_complex_fp64_func,generic,pointwise,forward,complex,separate,host,@ops/ldexp.py:368:ldexp_backward|@ops/ldexp.py:393:backward,,Scaling and exponents have distinct activity. Preserve integral exponent specializations.
+ops/ldexp.py:127:ldexp_func,generic,pointwise,forward,single,validated,observed,ops/ldexp.py:127:ldexp_func,ldexp,
+ops/ldexp.py:147:ldexp_fp64_func,generic,pointwise,forward,single,validated,observed,ops/ldexp.py:147:ldexp_fp64_func,ldexp_double,
+ops/ldexp.py:158:ldexp_integral_func,generic,pointwise,forward,single,blocked,reuse,ops/ldexp.py:158:ldexp_integral_func,,could not compute the adjoint for tt.bitcast
+ops/ldexp.py:169:ldexp_integral_fp64_func,generic,pointwise,forward,single,blocked,reuse,ops/ldexp.py:169:ldexp_integral_fp64_func,,no reverse derivative for external function __nv_ldexp
+ops/ldexp.py:185:ldexp_complex_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:185:ldexp_complex_func,ldexp_complex,
+ops/ldexp.py:208:ldexp_complex_fp64_func,generic,pointwise,forward,complex,validated,observed,ops/ldexp.py:208:ldexp_complex_fp64_func,ldexp_complex_double,
 ops/ldexp_.py:33:_ldexp_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/ldexp_.py:46:ldexp_inplace_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/ldexp_.py:59:ldexp_inplace_fp64_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3310,8 +3310,8 @@ ops/special_entr.py:31:special_entr_func,generic,pointwise,forward,single,valida
 ops/special_entr.py:58:_special_entr_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_entr.py:66:_special_entr_backward_kernel,generic,entry,backward,derivative,comparator,none,,special_entr,
 ops/special_entr.py:110:_special_entr_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/special_erfc.py:15:_erfc_kernel,generic,pointwise,forward,single,candidate,unique,ops/erfc_backward.py:51:_erfc_backward_kernel,,"Check launch, activities and independent math"
-ops/special_erfcx.py:31:special_erfcx_func,generic,pointwise,forward,single,candidate,explicit,ops/special_erfcx.py:44:_special_erfcx_backward_kernel,,"Check launch, activities and independent math"
+ops/special_erfc.py:15:_erfc_kernel,generic,pointwise,forward,single,blocked,unique,ops/erfc_backward.py:51:_erfc_backward_kernel,,no reverse derivative for external function __nv_erfcf
+ops/special_erfcx.py:31:special_erfcx_func,generic,pointwise,forward,single,blocked,explicit,ops/special_erfcx.py:44:_special_erfcx_backward_kernel,,no reverse derivative for external function __nv_erfcxf
 ops/special_erfcx.py:39:_special_erfcx_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_erfcx.py:44:_special_erfcx_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/special_erfcx.py:96:_special_erfcx_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3333,16 +3333,16 @@ ops/special_hermite_polynomial_he.py:92:hermite_he_func_scalar_x,generic,pointwi
 ops/special_hermite_polynomial_he.py:98:hermite_he_func_scalar_x_fp64,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_i0.py:26:_special_i0_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_i0e.py:35:_scaled_bessel64,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_i0e.py:53:_special_i0e_kernel,generic,entry,forward,single,candidate,explicit,ops/special_i0e.py:161:_special_i0e_backward_kernel,,"Check launch, activities and independent math"
+ops/special_i0e.py:53:_special_i0e_kernel,generic,entry,forward,single,validated,observed,ops/special_i0e.py:161:_special_i0e_backward_kernel,special_i0e,
 ops/special_i0e.py:65:_i0e_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_i0e.py:145:_special_i0e_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_i0e.py:161:_special_i0e_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/special_i0e.py:161:_special_i0e_backward_kernel,generic,entry,backward,derivative,comparator,none,,special_i0e,
 ops/special_i0e.py:205:_special_i0e_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/special_i1.py:34:special_i1_kernel,generic,entry,forward,single,candidate,explicit,ops/special_i1.py:180:_special_i1_backward_kernel,,"Check launch, activities and independent math"
+ops/special_i1.py:34:special_i1_kernel,generic,entry,forward,single,validated,observed,ops/special_i1.py:180:_special_i1_backward_kernel,special_i1,
 ops/special_i1.py:45:_bessel_i_fp64,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_i1.py:77:_i1_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_i1.py:122:_special_i1_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_i1.py:180:_special_i1_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/special_i1.py:180:_special_i1_backward_kernel,generic,entry,backward,derivative,comparator,none,,special_i1,
 ops/special_i1.py:224:_special_i1_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/special_i1e.py:36:_i1e_math,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_i1e.py:86:_i1e_flat_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3358,9 +3358,9 @@ ops/special_legendre_polynomial_p.py:30:special_legendre_polynomial_p_forward,ge
 ops/special_log1p.py:30:special_log1p_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_log_ndtr.py:30:_phi_positive_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_log_ndtr.py:46:_log_normal_tail_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_log_ndtr.py:63:special_log_ndtr_func,generic,pointwise,forward,single,candidate,explicit,ops/special_log_ndtr.py:87:_special_log_ndtr_backward_kernel,,"Check launch, activities and independent math"
+ops/special_log_ndtr.py:63:special_log_ndtr_func,generic,pointwise,forward,single,validated,observed,ops/special_log_ndtr.py:87:_special_log_ndtr_backward_kernel,special_log_ndtr,
 ops/special_log_ndtr.py:81:_special_log_ndtr_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_log_ndtr.py:87:_special_log_ndtr_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/special_log_ndtr.py:87:_special_log_ndtr_backward_kernel,generic,entry,backward,derivative,comparator,none,,special_log_ndtr,
 ops/special_log_ndtr.py:139:_special_log_ndtr_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/special_log_softmax.py:32:small_n_log_softmax_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_log_softmax.py:68:large_n_log_softmax_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "flaggems-vtc" / "src"))
 
 CASES = {
+    "_erfc_kernel": "special_erfc",
+    "special_erfcx_func": "special_erfcx",
     "acos_kernel": "acos",
     "asin_kernel": "asin",
     "atan_kernel": "atan",
@@ -51,7 +53,11 @@ def probe(name):
     gold = (
         torch.atan2(ref[1], ref[0])
         if name == "angle_func"
-        else getattr(torch, op)(*ref)
+        else (
+            getattr(torch.special, op.removeprefix("special_"))(*ref)
+            if op.startswith("special_")
+            else getattr(torch, op)(*ref)
+        )
     )
     expected = torch.autograd.grad(gold, [ref[i] for i in active], seed.cpu().double())
     if name == "_atan_dense":

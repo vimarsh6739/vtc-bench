@@ -37,6 +37,23 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+    if row["op"].startswith("ldexp_complex"):
+        sequence = [
+            "_copy_kernel",
+            "_copy_kernel",
+            "_flat_copy_kernel",
+            "zeros_kernel",
+            primal,
+            "_copy_kernel",
+            "_copy_kernel",
+        ]
+        if forward != sequence or derivatives != (
+            [prefix + primal] if generated else sequence
+        ):
+            raise RuntimeError(
+                f"Unexpected complex scale dispatch {forward}, {derivatives}"
+            )
+        return
     if not generated and row["op"] in (
         "scatter_reduce_mean_2d",
         "scatter_reduce_mean_nd",
