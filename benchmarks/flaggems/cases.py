@@ -29,6 +29,9 @@ class JointJVP:
 PACKED = ("swiglu", "geglu", "reglu")
 FUSED = ("gelu_mul", "gelu_tanh_mul", "silu_mul", "silu_mul_clamp")
 UNARY = (
+    "erf",
+    "mish",
+    "leaky_relu",
     "abs",
     "deg2rad",
     "rad2deg",
@@ -40,9 +43,20 @@ UNARY = (
     "hardswish",
     "hardtanh",
 )
+PADDING = tuple(
+    f"{mode}_pad{dim}d" for mode in ("replication", "reflection") for dim in (1, 2, 3)
+)
 OPS = (
+    *PADDING,
+    "addcmul_dense",
+    "triu",
+    "triu_batch",
+    "reflection_pad1d_copy",
     *PACKED,
     *UNARY,
+    "trace",
+    "addcmul",
+    "addcdiv",
     "threshold",
     "gelu",
     "gelu_tanh",
@@ -89,7 +103,9 @@ def make_case(op, config, dtype, generated):
             # Include ties and both saturated branches of the hard activations.
             x[0, :7] = torch.tensor([-4, -3, -1, 0, 1, 3, 4], dtype=dtype)
         forward = getattr(fg, op)
-        oracle = getattr(F if op.startswith("hard") else torch, op)
+        oracle = getattr(
+            F if op.startswith("hard") or op in ("leaky_relu", "mish") else torch, op
+        )
         backward = getattr(fg, op + "_backward")
         extra = (-1.0, 1.0) if op == "hardtanh" else ()
         return Case(
@@ -98,6 +114,78 @@ def make_case(op, config, dtype, generated):
             forward,
             oracle,
             lambda xs, ys, dy: backward(dy[0], xs[0], *extra),
+        )
+
+    if op in ("triu", "triu_batch"):
+        x = rand(rows, cols) if op == "triu" else rand(3, rows, cols)
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda x: fg.triu(x, -2),
+            lambda x: torch.triu(x, -2),
+            lambda xs, ys, dy: fg.triu_backward(dy[0], None, -2),
+        )
+
+    if op == "reflection_pad1d_copy":
+        pad = (0, 0)
+        return Case(
+            {"x": rand(3, 5, cols)},
+            ("x",),
+            lambda x: fg.reflection_pad1d(x, pad),
+            lambda x: F.pad(x, pad, "reflect"),
+            lambda xs, ys, dy: fg.reflection_pad1d_backward(dy[0], xs[0], pad),
+        )
+
+    if op in PADDING:
+        dim = int(op[-2])
+        mode = "replicate" if op.startswith("replication") else "reflect"
+        spatial = {1: (2 * cols + 1,), 2: (rows, cols), 3: (7, 11, 13)}[dim]
+        if config == "dense":
+            spatial = {1: (4096,), 2: (128, 256), 3: (16, 32, 64)}[dim]
+        x = rand(3, 5, *spatial)
+        pad = (1, 2, 3, 1, 2, 0)[: 2 * dim]
+        # Only this backward API orders padding pairs from depth to width.
+        backward_pad = (2, 0, 3, 1, 1, 2) if op == "reflection_pad3d" else pad
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda x: getattr(fg, op)(x, pad),
+            lambda x: F.pad(x, pad, mode),
+            lambda xs, ys, dy: getattr(fg, op + "_backward")(
+                dy[0], xs[0], backward_pad
+            ),
+            handwritten_launches=2 if op == "replication_pad2d" else 1,
+        )
+
+    if op == "addcmul_dense":
+        inputs = {k: rand(rows, cols) for k in ("x", "a", "b")}
+        return autograd_case(
+            inputs,
+            tuple(inputs),
+            lambda *xs: fg.addcmul(*xs, value=-0.75),
+            lambda *xs: torch.addcmul(*xs, value=-0.75),
+        )
+
+    if op in ("addcdiv", "addcmul"):
+        # Exercise the generated strided primal distinct from the NVIDIA
+        # dense specialization of addcmul.
+        a = rand(cols, rows).t() if op == "addcmul" else rand(rows, cols)
+        b = rand(rows, cols).abs() + 0.5
+        inputs = {"x": rand(rows, cols), "a": a, "b": b}
+        return autograd_case(
+            inputs,
+            tuple(inputs),
+            lambda *xs: getattr(fg, op)(*xs, value=-0.75),
+            lambda *xs: getattr(torch, op)(*xs, value=-0.75),
+        )
+
+    if op == "trace":
+        return Case(
+            {"x": rand(rows, cols)},
+            ("x",),
+            fg.trace,
+            torch.trace,
+            lambda xs, ys, dy: fg.trace_backward(dy[0], list(xs[0].shape)),
         )
 
     if op in PACKED:

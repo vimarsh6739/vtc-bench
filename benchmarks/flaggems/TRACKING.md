@@ -9,12 +9,14 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The first 24 workloads cover 22 reverse kernels and two joint JVPs. GLU is
-also a forward-mode primal. Its backward kernel is the second JVP primal.
-That gives 23 distinct differentiated definitions in this checkpoint.
-The CUDA tail comparison passed against FP64 on both checkouts for all 24.
-The CLI and timing scopes are described in the [runner guide](README.md).
-
+The current checkpoint has 40 FP32 tail comparisons. Of these, 37
+are one handwritten backward kernel paired with one generated kernel.
+Replication padding in 2D compares a two-kernel backward with one pullback.
+Two GLU forward-mode cases measure value and tangent together. They reuse
+one existing primal and introduce the handwritten GLU backward as a
+higher-order primal. This gives 39 distinct differentiated definitions.
+Both checkouts passed independent FP64 checks for all 40 cases.
+The CLI and timing scopes are in the [runner guide](README.md).
 
 The unit is one source definition. Rank, shapes, dtypes, launch settings,
 activity combinations and grid specializations are configurations. For
@@ -24,23 +26,14 @@ Device helpers, backend overrides, explicit derivatives and primal definitions
 are counted separately. A source match still needs a launch and numerical
 checks before it counts as validated.
 
-| Primal | Handwritten derivative | Scope | Progress |
-| --- | --- | --- | --- |
-| fused/swiglu.py · swiglu_kernel | dswiglu_kernel | One packed input and one output | [Pass](https://github.com/vimarsh6739/FlagGems/commit/5e5e4b7e0) |
-| fused/geglu.py · geglu_kernel | dgeglu_kernel | Tanh GELU variant | [Pass](https://github.com/vimarsh6739/FlagGems/commit/a026457e6) |
-| fused/reglu.py · reglu_kernel | dreglu_kernel | Autotuned ReLU gate | [Pass](https://github.com/vimarsh6739/FlagGems/commit/501d28e00) |
-| ops/threshold.py · threshold_kernel | threshold_backward_kernel | Constant threshold and replacement | [Pass](https://github.com/vimarsh6739/FlagGems/commit/643312b2d) |
-| fused/gelu_and_mul.py · gelu_none_and_mul_kernel | gelu_none_and_mul_grad_kernel | Both inputs active | [Pass](https://github.com/vimarsh6739/FlagGems/commit/11e3d15fc) |
-| fused/gelu_and_mul.py · gelu_tanh_and_mul_kernel | gelu_tanh_and_mul_grad_kernel | Both inputs active | [Pass](https://github.com/vimarsh6739/FlagGems/commit/87831cc5d) |
-| deprecated/silu_and_mul.py · silu_and_mul_kernel | silu_and_mul_grad_kernel | Both inputs active | [Pass](https://github.com/vimarsh6739/FlagGems/commit/d62db1efa) |
-| deprecated/silu_and_mul_with_clamp.py · silu_and_mul_with_clamp_kernel | silu_and_mul_with_clamp_grad_kernel | Include clamp boundaries | [Pass](https://github.com/vimarsh6739/FlagGems/commit/72240b223) |
-| ops/gelu.py · gelu_none | gelu_backward_none | Exact | [Pass](https://github.com/vimarsh6739/FlagGems/commit/151c7979c) |
-| ops/gelu.py · gelu_tanh | gelu_backward_tanh | Approximate | [Pass](https://github.com/vimarsh6739/FlagGems/commit/1bd795181) |
-| ops/_prelu_kernel.py · _prelu_kernel_func | _prelu_kernel_backward_kernel | Unreduced weight contributions | [Pass](https://github.com/vimarsh6739/FlagGems/commit/e1945ae9a) |
-| ops/glu.py · glu_kernel | glu_backward_kernel | Two views of a packed input | [Pass](https://github.com/vimarsh6739/FlagGems/commit/e874bebd7) |
-| ops/glu.py · glu_kernel | ops/glu_jvp.py · _glu_jvp_kernel | Forward AD. Handwritten ATen helper consumes the saved output and returns only its tangent | [Joint test passed](https://github.com/vimarsh6739/FlagGems/commit/558c37396) |
-| ops/glu.py · glu_backward_kernel | ops/glu_backward_jvp.py · _glu_bwd_jvp_kernel | Higher order rule. Upstream tests supply independent saved gradient values | [Joint test passed](https://github.com/vimarsh6739/FlagGems/commit/ba70c8981) |
-| fused/outer.py · _outer_dense | Two calls to mv | Multi-launch handwritten VJP | Separate comparison |
+The CSV is the per-kernel progress table. Its source locations refer to the
+frozen tree. A pipe separates alternative or additional handwritten entries.
+The exact launch sequence and generated kernel names are saved by the runner.
+For example, replication_pad2d uses one of two interior copy kernels and then
+an edge scatter. The dense and strided variants of addcmul have different
+primal definitions, so each has a row. The 1D reflection no-padding branch
+likewise has its own copy kernel. In contrast, changing a block size or
+activity set does not create another definition.
 
 The host has RTX 5090 GPUs. The upstream import reports no device-specific
 specialization for this model. Check the actual dispatch before including a
@@ -69,7 +62,7 @@ preparation and compute kernels. These counts do not imply 18,974 pairs.
 The scan found two generic GLU JVP entries and five additional JVP-labelled
 definitions under Enflame. Backend-specific dispatch is tracked separately.
 
-## First checks
+## Upstream checks
 
 The three packed GLU derivatives use the existing forward kernels.
 Each receives a zeroed packed input gradient. No output tape is needed.
@@ -86,6 +79,45 @@ regressions. The 412 Ascend-specific cases were skipped on NVIDIA.
 The GLU forward AD endpoint computes both outputs. The existing arbitrary
 saved-value API remains independent, so time two handwritten launches
 against the joint generated launch and keep that out of single-kernel ratios.
+
+The 1D padding group passed 191 tests, including crops and complex inputs.
+The triangular kernels passed 73 tests, including large and strided launches.
+Preserving all supported ranks required splitting large matrix-tile counts
+across CUDA grid axes y and z. In 2D reflection, BF16 atomics on repeated
+indices caused errors as large as 0.0078125 near cancellation. The original
+gather backward uses an FP32 accumulator. Widening the linear gather for
+reverse and narrowing once fixed all 11 applicable tests. The 31 skipped
+cases are hardware specific. The 3D reflection test uses unequal padding
+in each direction to verify that the depth-first backward and width-first
+forward argument orders produce one mathematical mapping.
+
+Besides log1p, the upstream BF16 bitwise tests for addcdiv (broadcast scale)
+and erf (bit_exact, autograd, non_contiguous) check the rounding of
+intermediate results in an ATen chain. Five assertions across three operators
+remain different. We kept their original comparisons and added FP64 cases
+in the fork. Run these from the VTC checkout with its src on PYTHONPATH.
+
+```sh
+python -m pytest -q --quick tests/test_{log1p,addcdiv,erf_backward}.py
+python -m pytest -q --quick tests/test_{log1p,addcdiv,erf_backward}.py -k 'fp64 or opmath'
+```
+
+## Reference discrepancies
+
+Run `python benchmarks/flaggems/reference_issues.py` from the parent repo.
+For a row [0, 1, 2] resized to width five, ordinary nearest returns
+[0, 0, 1, 1, 2]. Nearest-exact uses pixel centers and returns
+[0, 0, 1, 2, 2]. With upstream weights [1, 2, 4, 8, 16], CPU FP64
+autograd returns [3, 12, 16] and [3, 4, 24] respectively.
+
+| Frozen FlagGems API | Forward | Handwritten gradient | Consequence |
+| --- | --- | --- | --- |
+| _upsample_nearest_exact1d | Ordinary nearest | Nearest-exact | The derivative is for a different gather when indices differ. Keep the independent ATen contract separate. |
+| _upsample_nearest_exact2d | Ordinary nearest | Ordinary nearest | The pair agrees internally but differs from the requested nearest-exact operation. |
+
+Use integer scaling in these two benchmark cases, where all three agree.
+The small reproducer tests the nonintegral case separately to keep the
+discrepancy visible. This is an upstream convention issue.
 
 ## Compiler and caller findings
 
@@ -126,3 +158,18 @@ against the joint generated launch and keep that out of single-kernel ratios.
   only one device event. A future optimization could elide the alias copy
   for dead primal reads or provide a write-only shadow contract where the
   compiler can prove complete overwrite.
+
+* `python benchmarks/flaggems/reproduce.py while` fails with
+  `could not compute the adjoint for this operation ... scf.while`.
+  The matching `for` case passes the FP64 check. This missing reverse
+  rule affects upsample_nearest1d, 2d and 3d and the nested plane loop
+  in _upsample_nearest_exact2d. A counted grid-stride loop preserves
+  the order, launch sizes and original tuning. Carrying the tile offset
+  can also fail with `cannot prove a constant upper bound for Triton
+  tape length`. The CUDA launcher assigns at most four planes per
+  program. An opportunity is to infer that bound or rematerialize
+  affine offsets from the induction variable.
+* The 1D and 2D nearest kernels wrap a partial last tile to the first
+  pixels via modulo arithmetic. Redundant writers store identical
+  forward values. They do not define a unique reverse contribution.
+  Masking both accesses on the last tile is a caller-side correction.
