@@ -134,6 +134,22 @@ differentiated primal, with no hand-coded backward.
 
 ## Correctness evidence
 
+[Dev35](performance.md#dev35-normalization-follow-up) pairs VTC
+`0.1.0.dev35` with `enzyme-ad==0.0.10+vtc.315893296.716ea82b7`.
+Both implementations passed the full set of 37 BF16 cases. We also
+checked 17 × 257 inputs with FP16 and FP32 for GEGLU, LayerNorm,
+RMSNorm and fused-add RMSNorm. That covers 127 BF16 tensors and
+15 tensors per smaller run on each side. Each implementation was
+checked independently against CPU FP64 and rerun with zero cotangents.
+
+```sh
+LIGER_FUSED_MOE_AUTOTUNE=0 python run-benchmark.py liger --full --check-only --dtype bf16
+for dtype in fp16 fp32; do
+    python run-benchmark.py liger --check-only --dtype "$dtype" --small \
+        --op geglu --op layer_norm --op rms_norm --op fused_add_rms_norm
+done
+```
+
 With the dev34 wheels, both implementations passed **37 cases per run**.
 Each run checks 127 tensors per implementation against CPU FP64. This
 gives 762 comparisons before extra boundary checks and the second

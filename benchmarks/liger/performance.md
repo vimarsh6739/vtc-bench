@@ -1,5 +1,77 @@
 # Liger reverse performance
 
+## Dev35 normalization follow-up
+
+[The compiler change](https://github.com/EnzymeAD/Enzyme-JAX/commit/315893296f94e125e106e6e510394e4035d81911)
+reduced LayerNorm from **1.073× to 1.039×** handwritten Liger time and
+RMSNorm from **1.186× to 1.113×**. GEGLU generated the same instructions.
+The forward kernels, Liger checkouts, launch settings and VTC API stayed
+the same. GEGLU, RMSNorm and LayerNorm use 2,048 rows of 4,096 BF16
+elements and seed 42.
+
+| VJP, BF16 | Dev34 / Liger | Dev35 / Liger | Liger µs | Dev35 µs | Dev35 step / Liger |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GEGLU | 1.172× | 1.172× | 14.66 | 17.18 | 1.801× |
+| RMSNorm | 1.186× | 1.113× | 12.05 | 13.41 | 1.143× |
+| LayerNorm | 1.073× | 1.039× | 13.63 | 14.16 | 1.013× |
+| Fused-add RMSNorm | 0.917× | 0.907× | 33.01 | 29.94 | 0.995× |
+
+Lower ratios are better. We timed only the three changed VJPs in the
+order dev34, dev35, dev35, dev34 on a single RTX 5090. Each version's
+ratio is the median of its two paired VTC/Liger ratios. The µs columns
+give the separate medians from the dev35 pairs. The step includes all
+device work in forward and backward. These controls use fresh dev34
+measurements, so the baseline differs from the earlier table.
+GEGLU reused one local measurement after the code, launch, hardware and
+input fingerprints matched. Both arms reran correctness.
+
+### Which compiler decision mattered
+
+The reverse pass can prove that every program reads disjoint elements
+of the incoming gradient and remove the store that clears them. It
+also marked the load volatile to keep it early in matrix recurrences.
+On these row reductions that decision caused system-scope loads
+(`LDG.E.128.STRONG.SYS`). Dev35 uses ordinary vector loads when a single-stage
+loop reduces a vector of the same width as the seed and carries only
+vectors of that width. It retains synchronization, honors explicit volatile
+loads and keeps the matrix scheduling rule.
+
+This removed four system-scope load instructions from the LayerNorm
+loop and two from RMSNorm. Register use stayed at 239 and 112 per thread
+respectively, with no spills. Both kernels still accumulate shared
+parameter gradients with FP32 atomic adds.
+
+A separate control alternated the two generated kernels on the same
+buffers. Only the compiler-added volatile flag differed in the Triton IR.
+LayerNorm fell from 14.78 to 14.29 µs and RMSNorm from 13.65 to 13.23 µs.
+Writing 256 MiB before each replay reduced the gains to 0.27 µs for
+LayerNorm and 0.30 µs for RMSNorm. For both operators the new kernel
+was faster in all ten warm comparisons and all six comparisons with
+the extra write. Fused-add RMSNorm changed by less than 0.5% with warm
+buffers. Its paired timing ranges overlapped.
+All 77 archived FLA configurations across 38 definitions produced
+unchanged optimized TTIR and machine code. We did not retime FLA.
+
+GEGLU already issues three vector loads and two vector stores. Liger
+overwrites its saved inputs. VTC preserves them and clears 32 MiB of
+separate gradient buffers. A cache hint to retain gradient stores helped
+on repeated buffers, but both variants took 16.19 µs after the 256 MiB
+write. We kept the normal cache policy. See the
+[destination-buffer control and RMSNorm reduction
+tradeoff](#why-the-two-leading-gaps-remain).
+
+### Reproduce dev35
+
+Use the [runner instructions](README.md) with [VTC dev35](https://github.com/EnzymeAD/vtc/commit/9f3c7a7a42b4f1248d115b84fbab195eb7f0dc9f)
+and repeat the measurements in [the dev34 control](https://github.com/vimarsh6739/vtc-bench/tree/1e406a5ddc34d59edb6351ae21e2695f9f377e02).
+Use each checkout's pinned VTC and compiler wheels with the same visible
+GPU, CUDA 12.9 ptxas, Triton 3.9 and `fast_math=True`.
+
+```sh
+python run-benchmark.py liger --op layer_norm --op rms_norm --op fused_add_rms_norm --retime
+python run-benchmark.py liger --op geglu
+```
+
 ## Dev34 follow-up
 
 On the **14 selected single kernels**, the geometric mean of VTC time
