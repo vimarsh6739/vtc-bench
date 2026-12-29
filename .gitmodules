@@ -46,6 +46,12 @@
 [submodule "DrainSinkhorn-vtc"]
 	path = DrainSinkhorn-vtc
 	url = ../DrainSinkhorn.git
+[submodule "liger-ref"]
+	path = liger-ref
+	url = ../Liger-Kernel.git
+[submodule "liger-vtc"]
+	path = liger-vtc
+	url = ../Liger-Kernel.git
 [submodule "generative-recommenders-ref"]
 	path = generative-recommenders-ref
 	url = ../generative-recommenders.git

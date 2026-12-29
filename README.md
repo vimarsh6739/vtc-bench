@@ -16,6 +16,19 @@ python run-benchmark.py --list
 python run-benchmark.py fla --op l2norm
 ```
 
+## Liger Kernel
+
+The [Liger suite](benchmarks/liger/) covers 32 single-kernel reverse
+comparisons and five composite training calls. See the [timings and
+remaining gaps](benchmarks/liger/performance.md) or check one pair first.
+
+```sh
+git submodule update --init -- liger-ref liger-vtc
+python run-benchmark.py liger --coverage
+python run-benchmark.py liger --op softmax --check-only
+python run-benchmark.py liger --op softmax
+```
+
 ## Single-kernel JVPs
 
 The [forward-mode suite](benchmarks/jvp/) compares handwritten and
@@ -44,7 +57,7 @@ python run-benchmark.py generative-recommenders --op jagged-reverse
 
 ## Artifact evaluation
 
-Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev32`](https://github.com/EnzymeAD/vtc/commit/4285e412ddd5d7c96813331fc5f243e957b9c423), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
+Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev33`](https://github.com/EnzymeAD/vtc/commit/f1a2f03351f7e4aaf2d846b24bfe823ee53cea17), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
 
 For an editable install with a sibling VTC checkout, install the [build prerequisites](https://github.com/EnzymeAD/vtc#install) and run from this repository's root.
 
