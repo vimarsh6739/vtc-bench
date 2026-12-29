@@ -46,7 +46,9 @@ tens of minutes. Upstream enumerates 48 primal tiles and 288 backward
 reduction tiles per new tuning key. The one-time searches are left enabled.
 
 The summary command prints a Markdown table of FP64 errors and generated
-scratch sizes. Omit `--require-suite` for subsets or local changes. To
+scratch sizes. A release summary verifies the full case list, the worker
+revisions against both gitlinks and the cleanliness of the checkouts and
+identified editable builds. Omit `--require-suite` for subsets or local changes. To
 check the inventory, checkout compatibility, pairing and reporting logic
 without launching a GPU kernel, run the following.
 

@@ -164,7 +164,21 @@ class ProtocolTest(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "incomplete", pair, arm, checked, replay)
         self.assertTrue(pair(checked, checked, replay)[0]["passed"])
         self.assertIn("`jagged-reverse` | 1 | 0 | 0 | 0 | 0", summarize(report))
-        self.assertRaises(ValueError, summarize, report, require_suite=True)
+        with self.assertRaisesRegex(ValueError, "gitlinks"):
+            summarize(report, require_suite=True)
+        report["submodule_pins"] = dict(ref="abcdef", vtc="abcdef")
+        with self.assertRaisesRegex(ValueError, "all configurations"):
+            summarize(report, require_suite=True)
+        with patch("summarize.select", return_value=[(op, "default")]):
+            self.assertIn("1 configuration passed", summarize(report, require_suite=True))
+            stack["builds"] = {"vtc": {"editable": True, "dirty": True}}
+            with self.assertRaisesRegex(ValueError, "clean"):
+                summarize(report, require_suite=True)
+            stack.pop("builds")
+            replay_report = dict(
+                report, ref=checked, vtc=checked, request=replay, comparisons=pair(checked, checked, replay)
+            )
+            self.assertIn("three backward", summarize(replay_report, require_suite=True))
         self.assertRaises(ValueError, summarize, dict(report, passed=False))
         error["linf"] = 0.1
         self.assertRaises(ValueError, summarize, report)

@@ -47,7 +47,15 @@ def summarize(report, *, require_suite=False):
     computed = pair(ref, vtc, request)
     if not report["passed"] or computed != report["comparisons"] or not all(r["passed"] for r in computed):
         raise ValueError("Report contains failed checks or inconsistent comparisons")
-    dirty = report["benchmark_dirty"] or ref["dirty"] or vtc["dirty"]
+    builds = vtc["stack"].get("builds", {})
+    dirty = (
+        report["benchmark_dirty"]
+        or ref["dirty"]
+        or vtc["dirty"]
+        or any(build.get("dirty") for build in builds.values())
+    )
+    if require_suite and report.get("submodule_pins") != {"ref": ref["commit"], "vtc": vtc["commit"]}:
+        raise ValueError("Worker revisions differ from the benchmark gitlinks")
     if not computed:
         raise ValueError("Empty report")
     if require_suite and (dirty or list(map(tuple, request["pairs"])) != select(["all"], ["all"])):
@@ -77,11 +85,13 @@ def summarize(report, *, require_suite=False):
 
     stack = vtc["stack"]
     packages = stack["packages"]
+    definitions = sum(map(len, groups.values()))
+    cases = "1 configuration" if len(computed) == 1 else f"All {len(computed)} configurations"
+    kernels = "1 primal definition" if definitions == 1 else f"{definitions} primal definitions"
     lines = [
         "# Generative Recommenders validation",
         "",
-        f"All {len(computed)} configurations passed across {sum(map(len, groups.values()))} "
-        f"primal definitions using `{request['dtype']}` and seed {request['seed']}. "
+        f"{cases} passed across {kernels} using `{request['dtype']}` and seed {request['seed']}. "
         f"The [runner guide](README.md) describes the FP64 checks and the [tracker](TRACKING.md) "
         "covers upstream discrepancies outside these configurations.",
         "",
@@ -99,6 +109,17 @@ def summarize(report, *, require_suite=False):
         "Scratch is the largest generated reverse global scratch allocation in bytes per program. "
         "These checks include no timing.",
     ]
+    paired = [row["op"] for row in computed if OPS[row["op"]].paired]
+    if request.get("check_replays") and paired:
+        eager = paired.count("helion-split")
+        lines.extend(
+            [
+                "",
+                "Both checkouts passed three backward and three full-step replays per paired case. "
+                f"Each checkout tested {len(paired)} backward graphs, {len(paired) - eager} full-step "
+                f"graphs and {eager} eager full steps.",
+            ]
+        )
     if dirty:
         lines.extend(["", "**This run included uncommitted changes.**"])
     for title, entries in groups.items():

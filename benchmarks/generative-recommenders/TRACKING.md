@@ -45,7 +45,7 @@ upstream property tests run. Commands involving the attention port on the
 reference already work. VTC attention commands need the upcoming pin.
 All 121 paired FP32 configurations locally passed three replays of each
 backward and each step per arm. These checks include no timings. To
-repeat them after pinning, use §--op all --config all --check-replays§.
+repeat them after pinning, use `--op all --config all --check-replays`.
 
 ## Compiler follow-up
 
