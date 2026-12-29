@@ -22,6 +22,7 @@ else:
     from inventory import audit
 
 ROOT = Path(__file__).resolve().parents[2]
+FP32_ONLY = {"segsum"}
 DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
@@ -114,7 +115,8 @@ def evaluate(case, flags, dtype, generated, check_only):
     original = [*work.values(), *seeds, *ys, *(x for x in saved if x is not None)]
     frozen = fingerprint(original)
     refs = as_tuple(case.oracle(**host))
-    grads = torch.autograd.grad(refs, leaves, tuple(g.cpu().double() for g in seeds))
+    target = refs if case.consumer is None else case.consumer(*refs)
+    grads = torch.autograd.grad(target, leaves, tuple(g.cpu().double() for g in seeds))
     expected = result(refs, grads)
 
     def backward(outputs, state, cotangents):
@@ -193,6 +195,9 @@ def run(arm, op, config, args):
     }
     with torch.cuda.stream(torch.cuda.Stream()):
         case = make_case(op, config, dtype, arm == "vtc")
+        flags["seeds"] = (
+            "outputs" if case.consumer is None else "exp(prefix), exp(suffix), transpose(exp(segments))"
+        )
         row = evaluate(case, flags, dtype, arm == "vtc", args.check_only)
     info = torch.cuda.get_device_properties(torch.cuda.current_device())
     environment = dict(
@@ -281,13 +286,20 @@ def main():
     args = parser.parse_args()
     if args.list:
         for op, configs in CONFIGS.items():
-            print(f"{op:22} {', '.join(configs)}")
+            suffix = " [fp32 only]" if op in FP32_ONLY else ""
+            print(f"{op:22} {', '.join(configs)}{suffix}")
         return
     if args.coverage:
         print(audit())
         return
     selected = []
     for op in CONFIGS if args.op == "all" else (args.op,):
+        if op in FP32_ONLY and args.dtype != "fp32":
+            reason = f"{op} requires FP32 decay inputs in the handwritten exponential pullback"
+            if args.op != "all":
+                parser.error(reason)
+            print(f"Skipping {op} for {args.dtype}. {reason}.")
+            continue
         options = CONFIGS[op]
         if args.config not in (None, "all", *options):
             parser.error(f"Unknown configuration {args.config} for {op}")

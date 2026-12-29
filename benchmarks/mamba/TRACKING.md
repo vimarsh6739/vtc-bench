@@ -28,7 +28,7 @@ are included below.
 | chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/081cf2f5f) | Separate x and B kernels and an alternative stable decay reduction |
 | chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/391ca47e4) | Multiple kernels for one scan. CB is a separate BMM primal |
 | angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/3fec434a9) | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
-| segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | Pending | Three log outputs. Two backward launches include exponentiation from the consumer |
+| segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/c921fd473) | Three log outputs. Two backward launches include exponentiation from the consumer |
 | segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | Pending | Distinct packed-sequence indexing and two backward launches |
 | siso | mamba3/mamba3_siso_fwd.py | `mamba3_siso_fwd_kernel` | Pending | Recurrent SISO with rotary PTX, state I/O, grouped Q/K and several specialized reverse passes |
 
@@ -169,6 +169,19 @@ are counted once. These are mappings, not additional training targets.
   to 7.6e−6. Sampling the PTX instruction separately reduced the max
   error of the scan itself to 7.6e−7. The runner checks full FP64
   tanh and all cotangents with its usual thresholds.
+- **Dense segment sums** has two contracts. The raw VJP seeds the three
+  clipped logs, including signed test inputs and a partial tail. The
+  paired benchmark follows MIMO and seeds the exponentials, with the
+  segment matrix in key-by-query order. The Python API supplies only
+  saved logs. On nonpositive decay inputs each sum S is linear, so
+  `S(x+u) = saved + S(u)`. The original kernel runs on the zero offset
+  u and VTC differentiates the scans and the consumer exp. At that point
+  the sum is exactly the supplied log and `vtc.saved_value` can reuse it.
+  No extra forward state is saved. The dense primal now broadcasts its
+  masked vector load in place of a redundant unmasked matrix load that
+  could read past a partial chunk. The paired API requires aligned
+  lengths. Both upstream functions return true under explicit assertions.
+  The frozen exp kernels reject FP16/BF16 operands. These cases use FP32.
 
 ## Compiler observations
 

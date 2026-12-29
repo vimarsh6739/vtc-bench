@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "segsum": ("default", "c16"),
     "angle-dt": ("default", "plain", "packed"),
     "chunk-scan": ("default", "plain"),
     "chunk-state": ("default", "tail"),
@@ -26,6 +27,8 @@ class Case:
     # Raw stages return (outputs, saved) and receive inputs, outputs, saved, seeds.
     backward: Callable | None = None
     active: tuple[str, ...] | None = None
+    # Some upstream VJPs include an immediate consumer of the raw outputs.
+    consumer: Callable | None = None
 
 
 def make_case(op, config, dtype, generated):
@@ -316,5 +319,40 @@ def make_case(op, config, dtype, generated):
             return grads[: len(active)]
 
         return Case(data, oracle, forward, ("angle_dt_bwd_kernel",), backward, active)
+
+    if op == "segsum":
+        from mamba_ssm.ops.triton.mamba3 import mamba3_mimo_utils as mod
+
+        c = 32 if config == "default" else 16
+        # TileLang's accumulated decay and its Triton exp consumers use FP32.
+        data = {"da": -0.005 - torch.rand(2, 4, 3 * c) * 0.1}
+
+        def oracle(da):
+            x = da.unflatten(-1, (-1, c))
+            prefix = x.cumsum(-1)
+            suffix = F.pad(x.flip(-1).cumsum(-1).flip(-1)[..., 1:], (0, 1))
+            # Independent log ratio for nonpositive increments.
+            seg = (prefix.unsqueeze(-1) - prefix.unsqueeze(-2)).tril()
+            return prefix.flatten(-2), suffix.flatten(-2), seg
+
+        def consumer(prefix, suffix, seg):
+            return prefix.exp(), suffix.exp(), seg.exp().transpose(-1, -2)
+
+        def forward(da):
+            return mod.compute_dacs_segsum_triton(da, c), ()
+
+        def backward(inputs, outputs, state, seeds):
+            prefix, suffix, seg = outputs
+            gp, gs, gm = seeds
+            return mod.bwd_dadt_fused_triton(gm, seg, gp, gs, prefix, suffix, c)
+
+        return Case(
+            data,
+            oracle,
+            forward,
+            ("bwd_dadt_cumsum_fused_kernel", "bwd_segsum_dadt_kernel"),
+            backward,
+            consumer=consumer,
+        )
 
     raise ValueError(op)
