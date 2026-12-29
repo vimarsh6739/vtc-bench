@@ -1,0 +1,3 @@
+# Install alongside the pinned VTC in the repository requirements.txt.
+e3nn==0.5.8
+pytest>=8

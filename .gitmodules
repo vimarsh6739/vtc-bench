@@ -64,3 +64,9 @@
 [submodule "flaggems-vtc"]
 	path = flaggems-vtc
 	url = ../FlagGems.git
+[submodule "equitriton-ref"]
+	path = equitriton-ref
+	url = ../EquiTriton.git
+[submodule "equitriton-vtc"]
+	path = equitriton-vtc
+	url = ../EquiTriton.git
