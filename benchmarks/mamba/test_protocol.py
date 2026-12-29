@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import sys
 import unittest
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import redirect_stderr, redirect_stdout
@@ -17,12 +18,12 @@ if __package__:
     from . import benchmark
     from .benchmark import dispatch, launch_details, pair
     from .cases import OPERATORS
-    from .inventory import audit, audit_api
+    from .inventory import audit, audit_api, audit_fork
 else:
     import benchmark
     from benchmark import dispatch, launch_details, pair
     from cases import OPERATORS
-    from inventory import audit, audit_api
+    from inventory import audit, audit_api, audit_fork
 
 
 class ProtocolTest(unittest.TestCase):
@@ -40,10 +41,15 @@ class ProtocolTest(unittest.TestCase):
     def test_preserved_signatures(self):
         self.assertEqual(audit_api(), 203)
 
+    def test_fork_disposition(self):
+        self.assertEqual(
+            audit_fork(),
+            (12, {"Removed": 11, "Retained, bypassed": 18, "TileLang path": 4}),
+        )
+
     def test_training_kernels_are_runnable(self):
         ledger = Path(__file__).with_name("TRACKING.md").read_text()
         training = ledger.split("## Training primals")[1].split("## Handwritten")[0]
-        training = "\n".join(line for line in training.splitlines() if "| Pending |" not in line)
         rows = re.findall(r"^\| ([^|]+) \| [^|]+\.py \| `(\w+)` \|", training, re.MULTILINE)
         self.assertEqual(dict(rows), {op: name for op, (name, _) in OPERATORS.items()})
         self.assertTrue(
@@ -63,6 +69,38 @@ class ProtocolTest(unittest.TestCase):
         a, b = DualOutput.apply(torch.arange(6.0, requires_grad=True))
         (stat,) = benchmark.saved_tensors((a.view(2, 3), b))
         self.assertEqual(stat.item(), 2.5)
+
+    def test_precision_matrix(self):
+        for dtype, count, skipped in (
+            ("fp32", 25, {"siso"}),
+            ("fp16", 21, {"siso", "segsum", "segsum-varlen"}),
+            ("bf16", 26, {"segsum", "segsum-varlen"}),
+        ):
+            argv = ["mamba", "--op", "all", "--config", "all", "--dtype", dtype, "--check-only"]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(benchmark, "compare") as compare,
+                redirect_stdout(io.StringIO()),
+            ):
+                benchmark.main()
+            compare.assert_called_once()
+            selected, flags, reasons = compare.call_args.args
+            self.assertEqual(set(reasons), skipped)
+            self.assertEqual(len(selected), count)
+            self.assertEqual(len(set(selected)), count)
+            self.assertEqual({op for op, _ in selected}, set(OPERATORS) - skipped)
+            self.assertTrue(flags.check_only)
+
+    def test_single_incompatible_precision_is_an_error(self):
+        with (
+            patch.object(sys, "argv", ["mamba", "--op", "siso", "--dtype", "fp32"]),
+            patch.object(benchmark, "compare") as compare,
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as error,
+        ):
+            benchmark.main()
+        self.assertEqual(error.exception.code, 2)
+        compare.assert_not_called()
 
     def test_no_fallback(self):
         hand = [{"name": "manual", "phase": "backward"}]

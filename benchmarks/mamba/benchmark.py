@@ -23,13 +23,13 @@ from unittest.mock import patch
 
 if __package__:
     from .cases import CONFIGS, OPERATORS, make_case
-    from .inventory import audit, audit_api
+    from .inventory import audit, audit_api, audit_fork
 else:
     from cases import CONFIGS, OPERATORS, make_case
-    from inventory import audit, audit_api
+    from inventory import audit, audit_api, audit_fork
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXED_DTYPES = {"segsum": "fp32", "segsum-varlen": "fp32"}
+FIXED_DTYPES = {"segsum": "fp32", "segsum-varlen": "fp32", "siso": "bf16"}
 DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
 
@@ -293,7 +293,7 @@ def run(arm, op, config, args):
         raise RuntimeError(f"Wrong Mamba checkout: {mamba_ssm.__file__}")
     torch.set_num_threads(min(4, torch.get_num_threads()))
     # Release unused allocations from the previous configuration, outside
-    # all checks and timings.
+    # all checks and timings. Wide SISO also needs substantial driver memory.
     torch.cuda.empty_cache()
     torch.manual_seed(args.seed)
     dtype_name = args.dtype or FIXED_DTYPES.get(op, "fp32")
@@ -431,7 +431,7 @@ def main():
     select.add_argument("--coverage", action="store_true")
     select.add_argument("--op", choices=["all", *CONFIGS], default="swiglu")
     parser.add_argument("--config", help="named configuration, or all")
-    parser.add_argument("--dtype", choices=DTYPES, help="use FP32 by default")
+    parser.add_argument("--dtype", choices=DTYPES, help="use FP32 by default, BF16 for SISO")
     parser.add_argument("--phase", choices=["backward", "training"], default="backward")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")
@@ -444,12 +444,17 @@ def main():
         return
     if args.coverage:
         print(audit())
+        print("Fork", audit_fork())
         print("Python signatures preserved", audit_api())
         return
     selected, skipped = [], {}
     for op in CONFIGS if args.op == "all" else (args.op,):
         if op in FIXED_DTYPES and args.dtype not in (None, FIXED_DTYPES[op]):
-            reason = f"{op} requires FP32 inputs to the handwritten exponential"
+            reason = (
+                "SISO requires BF16 activations to match the handwritten BF16 state dot"
+                if op == "siso"
+                else f"{op} requires FP32 inputs to the handwritten exponential"
+            )
             if args.op != "all":
                 parser.error(reason)
             skipped[op] = reason

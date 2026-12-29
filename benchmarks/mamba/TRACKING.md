@@ -15,50 +15,19 @@ sites do not add definitions. Mamba-1's CUDA selective scan, CuTe step
 and TileLang MIMO are separate languages. The Triton stages they use
 are included below.
 
-## Checks in progress
+All **12 eligible definitions** have VTC pullbacks. The paired suite
+checks one generated reverse launch for each. The five other forward
+definitions have no handwritten Triton derivative to replace. The
+[validation results](VALIDATION.md) separate FP64 checks from upstream
+tests, including the limitations of those tests.
 
-Eleven training primals are pinned. The SISO candidate passed four
-BF16 pairs and eight quadratic oracle tests. At 128×64 head dimensions,
-the maximum relative L2 across outputs and gradients was 0.00366
-upstream and 0.00360 for VTC. The upstream batched test also completed.
-The frozen upstream training tests ran in dense and packed modes.
-Their 95th percentile relative angle-gradient errors were 22.2%
-and 24.4%. Upstream has disabled the corresponding assertions.
-On head zero of the first 2,345-token sequence, the frozen composed
-angle-gradient error was 3.85% relative L2 against FP64. At their
-actual interface, the isolated SISO and angle pullbacks had at most
-0.434% and 0.165% error, respectively. The first packed sequence
-gave 4.53% composed error with 0.410% and 0.170% isolated errors on
-the original. On the fork the full 18,788-token packed test
-completed with a 23.9% angle-gradient 95th percentile. For that
-same sequence and head VTC had 0.463% and 0.164% isolated errors
-and 3.01% composed angle-gradient error. Both composite results
-exceed the BF16 limit. The final batched run and clean checkout
-matrix are pending.
-
-All 12 representative pairs passed with the training phase and seed
-43, including two untimed replays of the actual measurement path.
-The candidate's 24 wrapper tests passed with a launch observer. All
-six composed SSD cases used the five generated pullbacks. SISO used
-both the generated angle scan and recurrent pullbacks. The test
-rejects unexpected launches, including unconverted private helpers.
-
-All 25 FP32 pairs passed with normal autotuning. The initial 24 BF16
-and 21 FP16 pairs passed with deterministic configuration selection.
-We isolated a long CUDA 12.9 assembler stall in the narrow gated scan.
-Promoting the already rounded dot operands during replay allowed the
-standalone FP16 check to finish. All four small controls in the
-[standalone reproducer](scan_assembler.py) pass against FP64. Both
-scan configurations passed with normal autotuning in FP16 and BF16.
-On the gated path the worst relative L2 was 0.000223 for FP16 and
-0.00175 for BF16. The six wrapper tests also exercise the BMM VJP,
-packed sequences and deterministic reduction.
-
-The six composed SSD tests also passed with normal autotuning.
-Both arms passed the 35 upstream determinism tests and the three
-generation tests. The SISO and MIMO module tests passed on both
-trees, including packed sequences and finite gradients. See the
-[large TileLang smoke-test limitation](#tilelang-mimo-shared-memory).
+**Long BF16 sequences need separate interpretation.** On the
+[2,345-token SISO check](#long-sequence-siso-gradients), the individual
+VJPs pass at the actual interface, while their composition exceeds
+the angle-gradient error limit on both trees. The standalone
+[angle wrap check](#long-angle-scan-at-the-2π-boundary) also reports one
+raw forward mismatch per dtype. Both diagnostics retain the original
+failure criteria.
 
 ## Training primals
 
@@ -75,50 +44,61 @@ trees, including packed sequences and finite gradients. See the
 | angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/3fec434a9) | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
 | segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/c921fd473) | Three log outputs. Two backward launches include exponentiation from the consumer |
 | segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/deaf51b10) | Distinct packed-sequence indexing and two backward launches |
-| siso | mamba3/mamba3_siso_fwd.py | `mamba3_siso_fwd_kernel` | Pending | Recurrent SISO with rotary PTX, state I/O, grouped Q/K and several specialized reverse passes |
+| siso | mamba3/mamba3_siso_fwd.py | `mamba3_siso_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/69552f7d3) | Recurrent SISO with rotary PTX, state I/O, grouped Q/K and several specialized reverse passes |
 
 ## Handwritten reverse definitions
 
-The ID refers to the training primal above. Shared work and alternatives
-are counted once. These are mappings, not additional training targets.
+The ID links shared work and alternatives to the training primals.
+The fork removes 11 manual definitions. It keeps 18 SSD and SISO
+definitions for private helper APIs, upstream tests or unused variants.
+No generated operator dispatches to them. The remaining four support
+TileLang MIMO, whose main primal is outside Triton. They stay in the
+MIMO path. The runner verifies the exact reverse launch names at
+runtime in both arms.
 
-| ID | Source | Triton definition | Work |
-| --- | --- | --- | --- |
-| swiglu | k_activations.py | `_swiglu_bwd_kernel` | XY, optionally also output |
-| gated-norm | layernorm_gated.py | `_layer_norm_bwd_kernel` | Activation, affine partials, gate and optional output |
-| layer-norm | layer_norm.py | `_layer_norm_bwd_kernel` | Activation, affine partials, residual and dropout |
-| bmm | ssd_bmm.py | `_bmm_chunk_bwd_kernel` | One side of product |
-| state-passing | ssd_state_passing.py | `_state_passing_bwd_kernel` | Reverse recurrence and decay partials |
-| chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_bwd_kernel` | Step, rate, bias after external prefix pullback |
-| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_dx_kernel` | x, dt and decay |
-| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_db_kernel` | B and optional decay |
-| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_ddAcs_stable_kernel` | Stable decay alternative |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dz_kernel` | Gate, D, ungated seed, optional recomputation |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dstates_kernel` | Previous states |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dc_kernel` | C and optional decay |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dx_kernel` | x and dt |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dcb_kernel` | CB and optional decay |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_unstable_kernel` | Decay and skip via output identity |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_stable_kernel_old` | Earlier stable alternative |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_stable_kernel` | Stable within-chunk decay |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_prev_kernel` | Previous-state decay alternative |
-| chunk-scan + chunk-state | ssd_combined.py | `_chunk_scan_chunk_state_bwd_dx_kernel` | Shared x, dt and D for fused SSD |
-| angle-dt | mamba3/angle_dt.py | `angle_dt_bwd_kernel` | Angle, time and initial state |
-| segsum | mamba3/mamba3_mimo_utils.py | `bwd_dadt_cumsum_fused_kernel` | Prefix and suffix |
-| segsum | mamba3/mamba3_mimo_utils.py | `bwd_segsum_dadt_kernel` | Segment matrix |
-| segsum-varlen | mamba3/mamba3_mimo_utils.py | `bwd_dadt_cumsum_fused_kernel_varlen` | Packed prefix and suffix |
-| segsum-varlen | mamba3/mamba3_mimo_utils.py | `bwd_segsum_dadt_kernel_varlen` | Packed segment matrix |
-| MIMO | mamba3/mamba3_mimo_utils.py | `bwd_dtrap_ddt_kernel` | Trapezoid scheduling from non-Triton MIMO computation |
-| MIMO | mamba3/mamba3_mimo_utils.py | `bwd_dtrap_ddt_kernel_varlen` | Packed equivalent, no matching Triton training primal |
-| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dzdo` | Gate and ungated output seed |
-| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dqkv` | Main reverse scan |
-| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_rotary_bias_angles` | Rotary and angles |
-| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dk_state_post` | Key state |
-| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_ddt_dtrap_dinput_states` | Time, trapezoid and initial states |
-| MIMO | mamba3/grouped_head_reduction.py | `_reduce_grouped_qk_grads_and_bias_partial_kernel` | Grouped Q/K and bias partials |
-| MIMO | mamba3/grouped_head_reduction.py | `_finalize_qk_bias_kernel` | Final bias reduction |
+| ID | Source | Triton definition | Fork status | Work |
+| --- | --- | --- | --- | --- |
+| swiglu | k_activations.py | `_swiglu_bwd_kernel` | Removed | XY, optionally also output |
+| gated-norm | layernorm_gated.py | `_layer_norm_bwd_kernel` | Removed | Activation, affine partials, gate and optional output |
+| layer-norm | layer_norm.py | `_layer_norm_bwd_kernel` | Removed | Activation, affine partials, residual and dropout |
+| bmm | ssd_bmm.py | `_bmm_chunk_bwd_kernel` | Removed | One side of product |
+| state-passing | ssd_state_passing.py | `_state_passing_bwd_kernel` | Removed | Reverse recurrence and decay partials |
+| chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_bwd_kernel` | Removed | Step, rate, bias after external prefix pullback |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_dx_kernel` | Retained, bypassed | x, dt and decay |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_db_kernel` | Retained, bypassed | B and optional decay |
+| chunk-state | ssd_chunk_state.py | `_chunk_state_bwd_ddAcs_stable_kernel` | Retained, bypassed | Stable decay alternative |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dz_kernel` | Retained, bypassed | Gate, D, ungated seed, optional recomputation |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dstates_kernel` | Retained, bypassed | Previous states |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dc_kernel` | Retained, bypassed | C and optional decay |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dx_kernel` | Retained, bypassed | x and dt |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_dcb_kernel` | Retained, bypassed | CB and optional decay |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_unstable_kernel` | Retained, bypassed | Decay and skip via output identity |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_stable_kernel_old` | Retained, bypassed | Earlier stable alternative |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_stable_kernel` | Retained, bypassed | Stable within-chunk decay |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_bwd_ddAcs_prev_kernel` | Retained, bypassed | Previous-state decay alternative |
+| chunk-scan + chunk-state | ssd_combined.py | `_chunk_scan_chunk_state_bwd_dx_kernel` | Retained, bypassed | Shared x, dt and D for fused SSD |
+| angle-dt | mamba3/angle_dt.py | `angle_dt_bwd_kernel` | Removed | Angle, time and initial state |
+| segsum | mamba3/mamba3_mimo_utils.py | `bwd_dadt_cumsum_fused_kernel` | Removed | Prefix and suffix |
+| segsum | mamba3/mamba3_mimo_utils.py | `bwd_segsum_dadt_kernel` | Removed | Segment matrix |
+| segsum-varlen | mamba3/mamba3_mimo_utils.py | `bwd_dadt_cumsum_fused_kernel_varlen` | Removed | Packed prefix and suffix |
+| segsum-varlen | mamba3/mamba3_mimo_utils.py | `bwd_segsum_dadt_kernel_varlen` | Removed | Packed segment matrix |
+| MIMO | mamba3/mamba3_mimo_utils.py | `bwd_dtrap_ddt_kernel` | TileLang path | Trapezoid scheduling from non-Triton MIMO computation |
+| MIMO | mamba3/mamba3_mimo_utils.py | `bwd_dtrap_ddt_kernel_varlen` | TileLang path | Packed equivalent, no matching Triton training primal |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dzdo` | Retained, bypassed | Gate and ungated output seed |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dqkv` | Retained, bypassed | Main reverse scan |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_rotary_bias_angles` | Retained, bypassed | Rotary and angles |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_dk_state_post` | Retained, bypassed | Key state |
+| siso | mamba3/mamba3_siso_bwd.py | `mamba3_siso_bwd_kernel_ddt_dtrap_dinput_states` | Retained, bypassed | Time, trapezoid and initial states |
+| MIMO | mamba3/grouped_head_reduction.py | `_reduce_grouped_qk_grads_and_bias_partial_kernel` | TileLang path | Grouped Q/K and bias partials |
+| MIMO | mamba3/grouped_head_reduction.py | `_finalize_qk_bias_kernel` | TileLang path | Final bias reduction |
 
 ## Other launchable definitions
+
+These are coverage gaps for a *paired* comparison. A cache update
+would need a differentiable state contract and a way to reconstruct
+overwritten inputs. The experimental and final-state helpers would
+need new backward APIs and independent baselines. We have no
+evidence of an intrinsic VTC failure on these five kernels.
 
 | ID | Source | Triton definition | Why there is no paired backward |
 | --- | --- | --- | --- |
@@ -143,6 +123,14 @@ are counted once. These are mappings, not additional training targets.
 
 ## Validation and integration notes
 
+Seven representative cases use one upstream reverse Triton launch.
+These are SwiGLU, both norms, one-sided BMM, state passing, chunk
+cumsum and angle-dt. Some include PyTorch reductions. The other five
+use two launches for chunk state and each segment-sum kernel, and
+five for the gated scan and gated SISO. Ungated SISO uses three. The
+two-sided BMM configuration uses two upstream launches. See
+[measurement scopes](README.md#timing) for details.
+
 The signature audit compares non-private module functions and
 methods of non-private classes, including constructors, directly
 defined under `mamba_ssm`. It excludes JIT definitions. All 203
@@ -160,8 +148,9 @@ needs unshifted chunk inputs, as described below.
 - **Gated norm** binds the two pointer-presence heuristics explicitly for
   reverse. Existing FP32 mean and reciprocal standard deviation are passive
   saved outputs. Shared affine gradients accumulate in FP32. The upstream
-  suite passed 40 cases with 24 upstream skips. Three extra FP64 checks
-  cover padded recomputation, both gate orders and saved-statistic integrity.
+  suite passed 40 cases with 24 upstream skips. Four FP64 configurations
+  in each reduction mode cover padded recomputation, both gate orders,
+  saved-statistic integrity and pre-gate LayerNorm without bias.
 - **LayerNorm** passes the three pointer heuristics directly at both
   launch sites to put the existing autotuner directly over the JIT
   function. Its normal forward uses zero affine row stride. Autograd retains the input, optional
@@ -169,7 +158,8 @@ needs unshifted chunk inputs, as described below.
   residual. This can keep more input storage alive. It reuses forward
   RNG seeds, mean and reciprocal standard deviation. Tests cover parallel
   outputs, prenorm residual seeds, mixed precision, row scaling, masks
-  and the linear wrapper's recomputation. Row scale stays passive.
+  and the linear wrapper's recomputation. Single-output losses seed each
+  parallel output and the residual independently. Row scale stays passive.
 - **Chunk BMM** keeps the one-factor SSD call, optionally accumulating
   into a copy of the FP32 residual. The second configuration computes
   both factors together. Tests use a masked K tail, grouped sequence
@@ -181,7 +171,8 @@ needs unshifted chunk inputs, as described below.
   private launcher is now `_state_passing_vjp`. The public
   `state_passing` interface and forward arithmetic are unchanged.
   Both final and shifted outputs receive seeds. FP64 checks cover no
-  initial state, nonzero initial state, and packed resets.
+  initial state, nonzero initial state, packed resets, and losses on
+  the history or terminal state alone.
 - **Chunk cumsum** returns both FP32 outputs. The benchmark supplies
   nonuniform cotangents to both. Only the handwritten worker runs a
   separate reverse prefix sum, included in full GPU time. Compare
@@ -191,14 +182,16 @@ needs unshifted chunk inputs, as described below.
   across chunks and reduces their independent gradients in fixed order.
   `strong_zero=True` prevents a masked `0 * exp(100)` from producing
   NaN in softplus reverse. Tests cover exact clamp endpoints, the linear
-  branch, both seed conventions and destination padding.
+  branch, both seed conventions and destination padding. The decay rate
+  gradient is exactly zero for a loss on the processed steps alone.
 - **Chunk state** differentiates the original forward together for B, x,
   time steps and prefix decay. The same grid and autotune candidates
   are used. The chunk size is now constexpr and the K loop goes to that
   bound. Existing masks zero all padding, including extra iterations
   in the tail. The public wrapper has no sequence IDs. A separate raw
   VJP test covers packed resets. Full and short final chunks passed
-  against the FP64 contraction with nonuniform cotangents.
+  against the FP64 contraction with nonuniform cotangents. Flat log
+  decays test the derivative at the exponential clamp boundary.
 - **Chunk scan** measures CB as its own input. Both workers return
   gradients for CB, x, step, log prefix, C and previous states, plus
   skip and gate when present. The reference follows `ChunkScanFn`
@@ -208,7 +201,8 @@ needs unshifted chunk inputs, as described below.
   and tail masks. For an FP32 gate it consumes the existing pre-gate
   output. Narrower saved values cannot replace the FP32 accumulator
   and use recomputation. Tests cover both wrapper paths and a packed
-  partial chunk with a per-head skip. Most of the 32 upstream kernel
+  partial chunk with a per-head skip. An all-zero decay case checks
+  gradients on tied log prefixes. Most of the 32 upstream kernel
   determinism tests call individual legacy SSD helpers. The three
   Mamba2 model tests exercise the full generated path.
 - **Rotary angle × dt** keeps the original PTX tanh for forward. Only
@@ -224,7 +218,7 @@ needs unshifted chunk inputs, as described below.
   to 7.6e−6. Sampling the PTX instruction separately reduced the max
   error of the scan itself to 7.6e−7. The runner checks full FP64
   tanh and all cotangents with its usual thresholds.
-- **Dense segment sums** has two contracts. The raw VJP seeds the three
+- **Dense segment sums** have two contracts. The raw VJP seeds the three
   clipped logs, including signed test inputs and a partial tail. The
   paired benchmark follows MIMO and seeds the exponentials, with the
   segment matrix in key-by-query order. The Python API supplies only
@@ -239,16 +233,39 @@ needs unshifted chunk inputs, as described below.
   The frozen exp kernels reject FP16/BF16 operands. These cases use FP32.
 - **Packed segment sums** use the same seed contract and the separate
   variable-length primal. Sequence offsets and both chunk maps are
-  passive. Raw and consumer tests cover inactive slots, partial chunks
-  and lengths divisible by the chunk size. The paired cases check both
+  passive. Raw and consumer tests cover inactive slots, partial chunks,
+  consecutive single-token sequences and exact tiles. The paired cases check both
   unaligned and aligned boundaries. Both embedded upstream validation
   functions returned true. This path uses eager replay because both
   original mapping functions read device offsets on the host.
-- **SISO in progress** passed four BF16 comparison cases with a
-  token-by-token FP64 oracle and eight fork tests with a separate
-  quadratic FP64 oracle. Large upstream shapes are under test before
-  moving the pin. The largest configuration exercises 128-wide query
-  and key inputs, 64-wide values and 64-token chunks.
+- **SISO** keeps the original two-phase primal, Blackwell stage
+  pruning and TMA descriptors. Forward preprocessing and the generated
+  replay share a Q/K preparation helper. Replay performs the same bias,
+  rotation, trapezoid scaling and casts inside the recurrent loop,
+  avoiding differentiation through a write and reload of the Q/K
+  intermediates. Only replay replaces active sin/cos PTX with math
+  builtins. It selects the last key and value in the primal, so VTC
+  also differentiates the terminal-state gathers. The shared helper
+  explicitly zeros masked bias lanes before the unmasked QK dot
+  product. The wrapper saves input references and the angle
+  scan's output. Backward no longer needs the per-chunk state, decay
+  history or ungated output.
+  The runner stops at the angle scan boundary. The public wrapper
+  additionally calls the generated angle VJP and adds both DT
+  contributions. The FP64 runner uses a step recurrence. Fork tests
+  use a separate quadratic attention expression. The frozen backward
+  combines BF16 saved states with the activation dtype, which fails
+  for raw FP32 at its dot product. The paired comparison uses BF16
+  as in the public API. A raw FP32 fork test remains independently
+  checked. Additional cases cover initial-only and terminal-only
+  state handling with BF16 biases, both gate and skip, and partial
+  heads. All eight fork tests compare against FP64. Individual losses
+  also exercise every returned terminal state in isolation. The long
+  single-kernel comparison uses one Q/K group with eight value
+  heads over 2,345 tokens, 64-token chunks and 128×64 head
+  dimensions. It starts with already accumulated BF16 angles,
+  so the primary output, terminal states and all 14 input gradients
+  test the recurrent kernel independently of the angle scan.
 - **State-passing determinism** now has a [separate regression](https://github.com/vimarsh6739/mamba/commit/da25adac0).
   Repeated VJPs at width 1024 showed a 5.96e−8 change in the log
   decay gradient. Deterministic mode gives feature blocks independent
@@ -290,9 +307,9 @@ needs unshifted chunk inputs, as described below.
   upstream. It adds contributions from the scan, state, product
   and step kernels in FP32 and fills the caller's possibly padded
   buffers. The combined launch is outside the single-kernel timings.
-  Six tests passed against the FP64 token recurrence with deterministic
-  configuration selection. The three model tests also passed with
-  the normal autotuner.
+  Six tests passed against the FP64 token recurrence with the normal autotuner and with deterministic
+  configuration selection. The three upstream Mamba2 model tests
+  passed with the normal autotuner.
 - **Mamba2 split convolution** now [routes the two generated results](https://github.com/vimarsh6739/mamba/commit/59ac8f308)
   to the projection input. This matters when the Mamba block has a
   separate SwiGLU branch. Four FP64 tests cover the presence and
@@ -301,6 +318,63 @@ needs unshifted chunk inputs, as described below.
   extension and stay outside the single-kernel comparisons.
 
 ## Compiler observations
+
+**SISO memory and scheduling.** The generated scan should fit the
+upstream 64-token chunks and 128×64 head dimensions. In a two-warp
+candidate on sm_120, ptxas reported a 54,424-byte per-thread stack
+even for one 67-token sequence with two heads. The corresponding
+compiled scratch allocation was just 232,192 bytes per program.
+The launch failed with `Triton Error [CUDA]: out of memory` under
+contention. The same binary succeeded with 23.9 GB free before launch
+and 11.8 GB free after launch. These are driver-level observations on
+a shared card. A 19-chunk upstream batch had 1,572,352 bytes of global
+scratch per program and a 48,176-byte per-thread stack for the
+two-warp candidate. The cached allocator's peak alone does not
+explain this pressure. Investigate spill and live-range reduction
+across the fused preprocessing, recurrent dots, descriptor accesses
+and their adjoints. Packed replay also bounds every program by the
+whole packed length. A tighter compiler bound or cheaper
+rematerialization could avoid substantial work and storage on short
+sequences. No tuning candidates were removed from the integration.
+
+```sh
+export TRITON_CACHE_DIR=$(mktemp -d)
+python run-benchmark.py mamba --op siso --config wide --check-only --report results/siso-wide.json
+find "$TRITON_CACHE_DIR" -name mamba3_siso_fwd_kernel.cubin -exec cuobjdump -res-usage {} \;
+```
+
+In the upstream packed case the offsets describe eight sequences of
+length 2,345 through 2,352. Each needs 37 iterations. The conservative
+bound for all 18,788 tokens is 294 iterations. The first two-warp
+candidate used **24,312,704 bytes per program**. Across eight sequences
+and 32 heads this is 5.80 GiB in compiler scratch alone. `cuobjdump`
+reported a 47,912-byte per-thread stack. A process using about 4 GiB
+before the first launch reached 20.7 GiB in `nvidia-smi`. It retained
+about 14.5 GiB between launches. These numbers include the upstream
+test harness. The sum of per-program scratch and driver allocations can
+exhaust a 32 GiB device under contention.
+
+```sh
+export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
+PYTORCH_NO_CUDA_MEMORY_CACHING=1 python benchmarks/mamba/upstream.py vtc siso \
+  --memory-fraction 0.42 -k combined_varlen
+```
+
+**Shared inputs and deterministic reduction.** Under Mamba's deterministic
+mode we expect bitwise repeated parameter and state gradients. The
+unpartitioned generated adjoints used concurrent additions across
+programs. A model input gradient varied by 1.49e−8, which correctly
+failed the upstream equality assertion. The integrations described
+above use independent input replicas and reduce their FP32 gradients
+in fixed order only when requested. Compiler support for deterministic
+partial reductions would avoid copying inputs to obtain separate
+accumulator addresses. The default uses the original grid and shared
+parameters. Reproduce the model test with the optional convolution
+dependency in [the test instructions](README.md#additional-tests).
+
+```sh
+(cd mamba-vtc && python -m pytest -q tests/test_determinism.py -k test_mamba2)
+```
 
 **Gated chunk scan assembly.** A narrow gated reverse should either
 assemble or be rejected for excess shared memory.
@@ -553,7 +627,94 @@ for arm in ref vtc; do
 done
 ```
 
-**Blackwell SISO regression.** With `return_final_states=False`,
+### Long-sequence SISO gradients
+
+The upstream training tests print a 95th percentile of coordinate
+errors for coordinates with reference magnitude at least 0.01. They do not
+assert the displayed tolerances. For the angle gradient in the
+2,345-token split batch and the packed case, respectively, this
+metric is 22.2% and 24.4% on the frozen tree and 22.1% and 23.9%
+on the fork. The upper tail warrants a check beyond pytest's exit code.
+
+[The diagnostic](siso_rounding.py) uses the first head of sequence zero
+from the upstream batched test. Its angle and time gradients do not
+depend on other heads. It uses the same two calls, input generation and
+terminal cotangents. It records the angular inputs and their cotangents
+at the boundary between the kernels. Each half is checked against
+independent FP64 causal attention and an FP64 prefix scan, using the
+actual initial states, output seeds and boundary data. A separate
+[CPU test](test_siso_oracle.py) cross-checks the quadratic oracle with
+the step recurrence.
+
+| Tensor | Upstream relative L2 | VTC relative L2 |
+| --- | ---: | ---: |
+| Half 1, SISO angle cotangent | 0.004235 | 0.004476 |
+| Half 1, angle-dt input gradient | 0.001642 | 0.001695 |
+| Half 1, angle-dt step gradient | 4.241e-06 | 8.554e-08 |
+| Half 1, angle-dt initial angle gradient | 1.672e-08 | 1.917e-08 |
+| Half 2, SISO angle cotangent | 0.004337 | 0.004762 |
+| Half 2, angle-dt input gradient | 0.001622 | 0.001688 |
+| Half 2, angle-dt step gradient | 4.66e-06 | 8.466e-08 |
+| Half 2, angle-dt initial angle gradient | 1.505e-08 | 1.016e-08 |
+| Composed angle gradient | 0.0385 | 0.03866 |
+| Composed step gradient | 0.007971 | 0.008128 |
+| Composed initial angle gradient | 0.01498 | 0.01625 |
+
+Both isolated pullbacks satisfy the BF16 limits in each half.
+For the initial angle, the isolated VTC scan's relative error is
+below 2e−8 given the actual incoming cotangent. After composition
+the VTC initial-angle gradient reaches 1.625% relative L2, just over
+the limit. The original is close at 1.498%. Both implementations
+**exceed the 1.5% relative L2 limit for the angle gradient**.
+The additional error appears when propagating the rotary
+cotangent across the two kernels.
+
+An FP64 computation that applies only the public BF16 casts on the
+angle inputs, scan outputs and intermediate angle state differs from unrounded FP64 by 2.56%. This establishes a
+precision contribution. It does not account for all the error.
+The cumulative angle VJP adds many signed rotary contributions, so
+local errors can grow relative to their sum. Investigate the precision
+of the inter-kernel angle values and cotangents before using this
+composite for performance work. The benchmark thresholds and original
+public dtypes are unchanged. The diagnostic exits nonzero if
+any of the three composed gradients exceeds either error limit.
+
+```sh
+export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
+for arm in ref vtc; do
+  PYTORCH_NO_CUDA_MEMORY_CACHING=1 python benchmarks/mamba/siso_rounding.py "$arm"
+done
+```
+
+For the original packed test we also observed the first 2,345-token
+sequence and head zero, this time with one angular scan. The script
+uses the upstream inputs, outputs and seeds with CPU offload.
+
+| Packed sequence zero | Upstream relative L2 | VTC relative L2 |
+| --- | ---: | ---: |
+| SISO angle cotangent | 0.004097 | 0.004633 |
+| Angle-dt input gradient | 0.001693 | 0.001636 |
+| Angle-dt step gradient | 2.567e-06 | 9.87e-08 |
+| Angle-dt initial angle gradient | 2.054e-08 | 2.812e-08 |
+| Composed angle gradient | 0.04526 | 0.03007 |
+| Composed step gradient | 0.0063 | 0.006719 |
+| Composed initial angle gradient | 0.01293 | 0.01034 |
+| BF16 angle casts only, angle gradient | 0.02005 | 0.02005 |
+
+All the isolated checks use the same limits as the split batch.
+The composed angle gradient again exceeds the BF16 criterion in
+both implementations. The composed step and initial-angle gradients
+pass these limits on the packed sequence.
+
+```sh
+for arm in ref vtc; do
+  PYTORCH_NO_CUDA_MEMORY_CACHING=1 python benchmarks/mamba/siso_rounding.py "$arm" --packed
+done
+```
+
+### Blackwell SISO regression
+
+With `return_final_states=False`,
 `mamba3_siso_combined` returns a tensor. The upstream test unpacks
 `out_kernel, *_`, losing the batch dimension. Its shape assertion fails
 on both checkouts before computing the error. The diagnostic uses the
@@ -570,7 +731,9 @@ for arm in ref vtc; do
 done
 ```
 
-**Mamba2 split convolution and SwiGLU.** In the frozen caller, an
+### Mamba2 split convolution and SwiGLU
+
+In the frozen caller, an
 additional 16-wide SwiGLU branch with no output projection references
 `out0_recompute` before allocation, with and without RMSNorm. With
 a projection and no RMSNorm, the weight gradient has shape 48×256
@@ -601,19 +764,9 @@ hardware constraint on the TileLang schedule. The 64-wide rank-2
 MIMO module tests pass. The smaller N16, P64, rank-4, eight-token
 tests call both segment pullbacks. All 14 gradient comparisons with
 the upstream FP32 reference passed in dense and packed mode on both
-trees. We used TileLang 0.1.8 and apache-tvm-ffi 0.1.7.
+trees. See
+[optional MIMO tests](README.md#optional-mimo-caller-checks).
 
 The [test harness](upstream.py) also checks the four Boolean return
 values from the original segment-sum tests. All four passed on both
 trees without TileLang.
-
-```sh
-export TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0
-for arm in ref vtc; do
-  python benchmarks/mamba/upstream.py "$arm" mimo
-  (cd "mamba-$arm" && python -m pytest -q --tb=short tests/modules/test_mamba3_varlen.py \
-    tests/ops/tilelang/test_mamba3_mimo.py -k 'True or smoke')
-  (cd "mamba-$arm" && python -m pytest -q --tb=short tests/ops/tilelang/test_mamba3_mimo.py \
-    -k 'N16_P64_R4_C8_BB128 and (test_mamba_mimo_bwd_combined_relative or test_bwd_varlen_relative)')
-done
-```

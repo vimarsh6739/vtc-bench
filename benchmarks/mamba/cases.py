@@ -18,6 +18,7 @@ OPERATORS = {
     "angle-dt": ("angle_dt_fwd_kernel", ("default", "plain", "packed")),
     "segsum": ("dacs_segsum_kernel", ("default", "c16")),
     "segsum-varlen": ("dacs_segsum_kernel_varlen", ("default", "aligned")),
+    "siso": ("mamba3_siso_fwd_kernel", ("default", "plain", "packed", "wide", "long")),
 }
 CONFIGS = {op: configs for op, (_, configs) in OPERATORS.items()}
 
@@ -373,6 +374,13 @@ def make_case(op, config, dtype, generated):
             active=("da",),
             consumer=consumer,
         )
+
+    if op == "siso":
+        if __package__:
+            from .siso import make_siso
+        else:
+            from siso import make_siso
+        return make_siso(Case, config, dtype, generated)
 
     raise ValueError(op)
 

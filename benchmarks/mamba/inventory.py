@@ -63,7 +63,44 @@ def audit_api():
     return original.total()
 
 
+def audit_fork():
+    """Use (path, name) as the identity, including both identically named norms."""
+    here = Path(__file__).resolve().parent
+    root = here.parents[1] / "mamba-vtc" / "mamba_ssm/ops/triton"
+    ledger = (here / "TRACKING.md").read_text()
+    primals = ledger.split("## Training primals")[1].split("## Handwritten")[0]
+    expected = set(re.findall(r"^\| [^|]+ \| ([^|]+\.py) \| `(\w+)` \|", primals, re.MULTILINE))
+    manual = ledger.split("## Handwritten reverse definitions")[1].split("## Other launchable")[0]
+    disposition = re.findall(
+        r"^\| [^|]+ \| ([^|]+\.py) \| `(\w+)` \| (Removed|Retained, bypassed|TileLang path) \|",
+        manual,
+        re.MULTILINE,
+    )
+    defined, differentiated = set(), set()
+    for path in root.rglob("*.py"):
+        module = str(path.relative_to(root))
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.FunctionDef):
+                defined.add((module, node.name))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "vtc.autodiff":
+                if not any(k.arg == "fast_math" and ast.unparse(k.value) == "True" for k in node.keywords):
+                    raise RuntimeError(f"Missing fast_math in {path}:{node.lineno}")
+                # The gated norm binds the two pointer-presence heuristics at the call.
+                differentiated.add((module, ast.unparse(node.args[0]).split(".")[0]))
+    if differentiated != expected or not expected <= defined:
+        raise RuntimeError(
+            f"Unbound {expected - differentiated} or missing {expected - defined}, extra {differentiated - expected}"
+        )
+    if len(disposition) != len(re.findall(r"^\| [^|]+ \| [^|]+\.py \|", manual, re.MULTILINE)):
+        raise RuntimeError("Unrecognized fork status in the manual reverse table")
+    for module, name, status in disposition:
+        if ((module, name) in defined) == (status == "Removed"):
+            raise RuntimeError(f"{module}::{name} does not match {status}")
+    return len(differentiated), dict(Counter(x[2] for x in disposition))
+
+
 if __name__ == "__main__":
     for category, count in audit().items():
         print(count, category)
     print("Python signatures preserved", audit_api())
+    print("Fork", audit_fork())
