@@ -6,6 +6,21 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "ndtri",
+    "ndtri_strided",
+    "special_erfinv",
+    "digamma",
+    "psi",
+    "psi_double",
+    "psi_strided",
+    "psi_strided_double",
+    "poly_digamma_small",
+    "poly_digamma",
+    "poly_digamma_strided",
+    "poly_trigamma_small",
+    "poly_trigamma",
+    "poly_trigamma_strided",
+    "poly_zeta",
     "i0",
     "special_i1",
     "special_i0e",
@@ -43,6 +58,70 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op in ("ndtri", "ndtri_strided"):
+        forward = fg.special_ndtri
+        if generated:
+            from flag_gems.ops.special_ndtri import special_ndtri_vtc
+
+            forward = special_ndtri_vtc
+        x = rand(3, 683 if config == "tail" else 4096).sigmoid()
+        x[0, :6] = x.new_tensor([0.005, 0.02, 0.03125, 0.5, 0.96875, 0.995])
+        if op == "ndtri_strided":
+            x = x.t()
+        return autograd_case(dict(x=x), ("x",), forward, torch.special.ndtri)
+    if op == "special_erfinv":
+        x = rand(2071 if config == "tail" else 16384).tanh() * 0.93
+        x[:3] = x.new_tensor([0.0, -0.92, 0.92])
+        if generated:
+            return autograd_case(dict(x=x), ("x",), fg.special_erfinv, torch.erfinv)
+
+        def hand(xs, ys, dy):
+            return (fg.erfinv_backward(dy[0], xs[0]),)
+
+        return Case(dict(x=x), ("x",), fg.special_erfinv, torch.erfinv, hand)
+    if op == "digamma":
+        x = rand(2063 if config == "tail" else 8192).abs() + 0.25
+        x[:4] = x.new_tensor([-0.25, -0.5, -1.5, -1.875])
+        return autograd_case(dict(x=x), ("x",), fg.digamma, torch.digamma)
+    if op.startswith("psi"):
+        strided = "strided" in op
+        x = rand(3, 683 if config == "tail" else 4096).abs().remainder(0.75) + 0.125
+        x[0, :7] = x.new_tensor([-0.5, -0.125, -1.5, -3.625, 1.0, 6.0, 10.0])
+        if strided:
+            x = x.t()
+
+        def oracle(x):
+            # Evaluate psi by recurrence to avoid ATen's truncated
+            # trigamma approximation at small arguments.
+            result = torch.digamma(x + 20.0)
+            for i in range(20):
+                result = result - 1.0 / (x + i)
+            return result
+
+        return autograd_case(
+            dict(x=x), ("x",), fg.special_psi, oracle, capture_graph=not strided
+        )
+    if op.startswith("poly_"):
+        order = 2 if op == "poly_zeta" else int("trigamma" in op)
+        strided = op.endswith("_strided")
+        small = op.endswith("_small") or order == 2 or strided
+        size = (
+            (2053 if config == "tail" else 8192)
+            if small
+            else (65717 if config == "tail" else 131072)
+        )
+        x = (rand(3, size) if strided else rand(size)).abs() + 0.5
+        if strided:
+            x = x.t()
+        return autograd_case(
+            dict(x=x),
+            ("x",),
+            lambda x: fg.polygamma(order, x),
+            lambda x: torch.polygamma(order, x),
+            preprocess=("_copy_kernel_kernel_rank_2",) if strided else (),
+            kernel_scope=not strided and x.dtype == torch.float32,
+            postprocess=("mul_kernel",) if x.dtype != torch.float32 else (),
+        )
     if op in ("i0", "special_i1", "special_i0e", "special_log_ndtr"):
         x = rand(2137 if config == "tail" else 16384) * 2
         x[:7] = x.new_tensor([0.0, -0.0, -2.0, 2.0, -3.75, 3.75, 5.0])

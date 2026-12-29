@@ -1498,11 +1498,11 @@ ops/diagonal_scatter_backward.py:76:_copy_zero_diagonal_kernel,generic,entry,bac
 ops/diagonal_scatter_backward.py:107:_gather_diagonal_kernel,generic,entry,backward,derivative,comparator,none,,diagonal_scatter,
 ops/diff.py:35:diff_kernel_1d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/diff.py:51:diff_kernel_2d,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/digamma_.py:28:digamma_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/digamma_.py:119:digamma_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/digamma_.py:28:digamma_kernel_,generic,entry,forward,inplace,separate,none,,,Only the separate output bridge invokes the explicit backward. The destructive variant has no saved input.
+ops/digamma_.py:119:digamma_kernel,generic,entry,forward,single,validated,observed,ops/digamma_backward.py:117:digamma_backward_kernel,digamma,
 ops/digamma_backward.py:60:_trigamma_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/digamma_backward.py:92:_trigamma_f64,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/digamma_backward.py:117:digamma_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/digamma_backward.py:117:digamma_backward_kernel,generic,entry,backward,derivative,comparator,none,,digamma,
 ops/dim_arange.py:31:_dim_arange_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/dim_arange.py:40:_dim_arange_kernel_exact,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/dist.py:77:_load_abs_diff,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1596,8 +1596,8 @@ ops/eq_.py:51:eq_func_scalar,generic,pointwise,forward,unpaired,separate,none,,,
 ops/erf.py:28:erf_func,generic,pointwise,forward,single,validated,observed,ops/erf_backward.py:51:_erf_backward_kernel,erf,
 ops/erf_backward.py:51:_erf_backward_kernel,generic,entry,backward,derivative,comparator,none,,erf,
 ops/erfc_backward.py:51:_erfc_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/erfinv_.py:32:erfinv_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/erfinv_backward.py:65:_erfinv_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/erfinv_.py:32:erfinv_func,generic,pointwise,forward,single,blocked,unique,ops/erfinv_backward.py:65:_erfinv_backward_kernel,,no reverse derivative for external function __nv_erfinvf
+ops/erfinv_backward.py:65:_erfinv_backward_kernel,generic,entry,backward,derivative,comparator,none,,special_erfinv,
 ops/euclidean_dist_backward.py:56:_rne,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/euclidean_dist_backward.py:62:_dot3,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/euclidean_dist_backward.py:76:_euclidean_dist_backward_dist_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -2834,20 +2834,20 @@ ops/polar.py:29:linear_offset,generic,helper,device,helper,separate,none,,,Devic
 ops/polar.py:40:_sum_broadcast,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/polar.py:89:_polar,generic,entry,forward,complex,separate,unique,ops/polar.py:40:_sum_broadcast,,Complex or conjugate gradient contract
 ops/polar.py:215:polar_kernel,generic,pointwise,forward,complex,separate,unique,ops/polar.py:40:_sum_broadcast,,Complex or conjugate gradient contract
-ops/polygamma.py:31:copy_tensor,generic,pointwise,forward,auxiliary,separate,none,,,Higher special functions use other polygamma orders. Check each alias.
+ops/polygamma.py:31:copy_tensor,generic,pointwise,forward,auxiliary,separate,none,,,The order-zero and order-one raw and strided paths plus the higher-order expansion share one handwritten entry.
 ops/polygamma.py:36:linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/polygamma.py:53:_polygamma_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/polygamma.py:108:_polygamma_kernel,generic,entry,forward,host,separate,host,@ops/polygamma.py:136:backward|@ops/polygamma.py:174:backward|@ops/polygamma.py:557:backward,,Higher special functions use other polygamma orders. Check each alias.
+ops/polygamma.py:108:_polygamma_kernel,generic,entry,backward,derivative,comparator,none,,poly_digamma|poly_digamma_small|poly_digamma_strided|poly_trigamma|poly_trigamma_small|poly_trigamma_strided|poly_zeta,
 ops/polygamma.py:213:_fast_dividef,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/polygamma.py:226:_digamma_body,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/polygamma.py:254:_trigamma_body,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/polygamma.py:292:digamma_kernel,generic,entry,forward,single,candidate,unique,ops/digamma_backward.py:117:digamma_backward_kernel,,Higher special functions use other polygamma orders. Check each alias.
-ops/polygamma.py:301:digamma_kernel_small,generic,entry,forward,single,candidate,unique,ops/digamma_backward.py:117:digamma_backward_kernel,,Higher special functions use other polygamma orders. Check each alias.
-ops/polygamma.py:321:trigamma_kernel,generic,entry,backward,derivative,separate,none,,,Higher special functions use other polygamma orders. Check each alias.
-ops/polygamma.py:330:trigamma_kernel_small,generic,entry,backward,derivative,separate,none,,,Higher special functions use other polygamma orders. Check each alias.
-ops/polygamma.py:377:digamma_func,generic,pointwise,forward,single,candidate,unique,ops/digamma_backward.py:117:digamma_backward_kernel,,Higher special functions use other polygamma orders. Check each alias.
-ops/polygamma.py:383:trigamma_func,generic,pointwise,backward,derivative,separate,none,,,Higher special functions use other polygamma orders. Check each alias.
-ops/polygamma.py:398:polygamma_zeta_func,generic,pointwise,forward,host,separate,host,@ops/polygamma.py:136:backward|@ops/polygamma.py:174:backward|@ops/polygamma.py:557:backward,,Higher special functions use other polygamma orders. Check each alias.
+ops/polygamma.py:292:digamma_kernel,generic,entry,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_digamma,
+ops/polygamma.py:301:digamma_kernel_small,generic,entry,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_digamma_small,
+ops/polygamma.py:321:trigamma_kernel,generic,entry,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_trigamma,
+ops/polygamma.py:330:trigamma_kernel_small,generic,entry,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_trigamma_small,
+ops/polygamma.py:377:digamma_func,generic,pointwise,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_digamma_strided,
+ops/polygamma.py:383:trigamma_func,generic,pointwise,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_trigamma_strided,
+ops/polygamma.py:398:polygamma_zeta_func,generic,pointwise,forward,single,validated,observed,ops/polygamma.py:108:_polygamma_kernel,poly_zeta,
 ops/pow.py:33:linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/pow.py:44:_sum_broadcast,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/pow.py:102:tensor_tensor_gradient,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3315,7 +3315,7 @@ ops/special_erfcx.py:31:special_erfcx_func,generic,pointwise,forward,single,bloc
 ops/special_erfcx.py:39:_special_erfcx_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_erfcx.py:44:_special_erfcx_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/special_erfcx.py:96:_special_erfcx_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/special_erfinv.py:28:_special_erfinv_kernel,generic,entry,forward,single,candidate,unique,ops/erfinv_backward.py:65:_erfinv_backward_kernel,,"Check launch, activities and independent math"
+ops/special_erfinv.py:28:_special_erfinv_kernel,generic,entry,forward,single,validated,observed,ops/erfinv_backward.py:65:_erfinv_backward_kernel,special_erfinv,
 ops/special_expit.py:28:special_expit_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_gammainc.py:29:special_gammainc_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_gammaln.py:27:_lgamma_positive_f32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -3374,24 +3374,24 @@ ops/special_modified_bessel_k0.py:60:special_modified_bessel_k0_kernel,generic,e
 ops/special_modified_bessel_k1.py:28:special_modified_bessel_k1_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_ndtr.py:28:ndtr_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_ndtri.py:48:_ndtri_math,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_ndtri.py:106:_ndtri_flat_kernel,generic,entry,forward,single,candidate,explicit,ops/special_ndtri.py:277:_special_ndtri_backward_kernel,,"Check launch, activities and independent math"
-ops/special_ndtri.py:127:_ndtri_strided_kernel,generic,entry,forward,single,candidate,explicit,ops/special_ndtri.py:277:_special_ndtri_backward_kernel,,"Check launch, activities and independent math"
+ops/special_ndtri.py:106:_ndtri_flat_kernel,generic,entry,forward,single,validated,observed,ops/special_ndtri.py:277:_special_ndtri_backward_kernel,ndtri,
+ops/special_ndtri.py:127:_ndtri_strided_kernel,generic,entry,forward,single,validated,observed,ops/special_ndtri.py:277:_special_ndtri_backward_kernel,ndtri_strided,
 ops/special_ndtri.py:175:_special_ndtri_derivative,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_ndtri.py:277:_special_ndtri_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/special_ndtri.py:277:_special_ndtri_backward_kernel,generic,entry,backward,derivative,comparator,none,,ndtri|ndtri_strided,
 ops/special_ndtri.py:323:_special_ndtri_double_backward,generic,pointwise,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/special_psi.py:103:_body32,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_psi.py:183:_body64,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_psi.py:226:_trig_body,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_psi.py:258:_trig_body64,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_psi.py:285:_psi_flat32,generic,entry,forward,single,candidate,family,ops/special_psi.py:304:_trig_flat32|ops/special_psi.py:315:_trig_flat64|ops/special_psi.py:366:_trig_strided32|ops/special_psi.py:380:_trig_strided64,,"Check launch, activities and independent math"
-ops/special_psi.py:295:_psi_flat64,generic,entry,forward,single,candidate,family,ops/special_psi.py:304:_trig_flat32|ops/special_psi.py:315:_trig_flat64|ops/special_psi.py:366:_trig_strided32|ops/special_psi.py:380:_trig_strided64,,"Check launch, activities and independent math"
-ops/special_psi.py:304:_trig_flat32,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/special_psi.py:315:_trig_flat64,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/special_psi.py:285:_psi_flat32,generic,entry,forward,single,validated,observed,ops/special_psi.py:304:_trig_flat32,psi,
+ops/special_psi.py:295:_psi_flat64,generic,entry,forward,single,validated,observed,ops/special_psi.py:315:_trig_flat64,psi_double,
+ops/special_psi.py:304:_trig_flat32,generic,entry,backward,derivative,comparator,none,,psi,
+ops/special_psi.py:315:_trig_flat64,generic,entry,backward,derivative,comparator,none,,psi_double,
 ops/special_psi.py:328:_decompose,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/special_psi.py:345:_psi_strided32,generic,entry,forward,single,candidate,family,ops/special_psi.py:304:_trig_flat32|ops/special_psi.py:315:_trig_flat64|ops/special_psi.py:366:_trig_strided32|ops/special_psi.py:380:_trig_strided64,,"Check launch, activities and independent math"
-ops/special_psi.py:356:_psi_strided64,generic,entry,forward,single,candidate,family,ops/special_psi.py:304:_trig_flat32|ops/special_psi.py:315:_trig_flat64|ops/special_psi.py:366:_trig_strided32|ops/special_psi.py:380:_trig_strided64,,"Check launch, activities and independent math"
-ops/special_psi.py:366:_trig_strided32,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/special_psi.py:380:_trig_strided64,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/special_psi.py:345:_psi_strided32,generic,entry,forward,single,validated,observed,ops/special_psi.py:366:_trig_strided32,psi_strided,
+ops/special_psi.py:356:_psi_strided64,generic,entry,forward,single,validated,observed,ops/special_psi.py:380:_trig_strided64,psi_strided_double,
+ops/special_psi.py:366:_trig_strided32,generic,entry,backward,derivative,comparator,none,,psi_strided,
+ops/special_psi.py:380:_trig_strided64,generic,entry,backward,derivative,comparator,none,,psi_strided_double,
 ops/special_round.py:29:_special_round_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/special_scaled_modified_bessel_k0.py:135:_poly,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/special_scaled_modified_bessel_k0.py:144:_bessel_k0e,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

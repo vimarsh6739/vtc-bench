@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 513 FP32, 12 FP16, 2 BF16 and 7 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 398 one-to-one backward comparisons
-are the primary group. 134 comparisons include more than one backward
+The current checkpoint contains 526 FP32, 12 FP16, 2 BF16 and 9 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 411 one-to-one backward comparisons
+are the primary group. 136 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 497 distinct differentiated
-definitions. These include 495 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 512 distinct differentiated
+definitions. These include 510 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,22 +68,22 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,162 definitions
-in 374 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,165 definitions
+in 376 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 497 | Actual differentiated source exercised against FP64 |
-| comparator | 313 | Handwritten side of a validated comparison |
-| blocked | 23 | Reproduced a limitation on the actual primal |
-| candidate | 62 | Review queue of potential additional pairs |
-| separate | 22,370 | Other roles or blockers documented per definition |
+| validated | 512 | Actual differentiated source exercised against FP64 |
+| comparator | 321 | Handwritten side of a validated comparison |
+| blocked | 24 | Reproduced a limitation on the actual primal |
+| candidate | 52 | Review queue of potential additional pairs |
+| separate | 22,356 | Other roles or blockers documented per definition |
 
-The provisional worklist of 582 includes 497 validated definitions and
-23 [reproduced blockers](blockers.csv). Of the
-62 leads, 20 look like direct pairs, 42 need launch accounting, 0
+The provisional worklist of 588 includes 512 validated definitions and
+24 [reproduced blockers](blockers.csv). Of the
+52 leads, 10 look like direct pairs, 42 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2322,4 +2322,89 @@ python benchmarks/flaggems/cdf_probe.py ref
 python benchmarks/flaggems/cdf_probe.py vtc
 python benchmarks/flaggems/external_calls.py _erfc_kernel
 python benchmarks/flaggems/external_calls.py special_erfcx_func
+```
+
+## Digamma, psi and higher polygamma orders
+
+The separate digamma bridge calls a different kernel from polygamma
+order zero. The former had a layout bug. A packed input and flat
+stores into a preserved transpose reshuffled values. At shape 4 by 3
+the frozen transpose has maximum absolute error 1.218 against CPU
+FP64, while its packed input and both layouts on the fork give
+2.46e-7 or better. Return packed values for the packed kernel.
+The frozen benchmark uses a contiguous input. Keep the reflection active
+at negative integer poles and the signed reciprocal at zero.
+
+* Four psi kernels cover single and double accumulation on flat and
+  non-contiguous data. For reverse, portable division and a compensated
+  sine/cosine quotient evaluate the same reflection. The shortcut
+  returning a constant at exactly 10 would discard the slope. Preserve
+  the recurrence there. The original strided grid uses its second
+  dimension to carry rank, redundantly storing identical outputs.
+  Carry the rank separately in reverse so each gradient has one owner.
+  The strided cases use GPU event timing because the operator allocates
+  device shape metadata from Python. The oracle shifts the argument
+  by 20 before applying the digamma recurrence with CPU FP64 autograd
+  to avoid truncation in the native small-argument trigamma series.
+* Polygamma orders zero and one each have fixed, tuned and pointwise
+  primals. Save only the forward tuning metadata and use the original
+  backward input. The pointwise cases include the input packing launch.
+  Use the original portable division for trigamma. For higher orders
+  the same zeta expansion uses reciprocal integer powers by squaring
+  in reverse. A double accumulator where available avoids overflow
+  before scaling. The ordinary zeta forward still calls libdevice.
+* On half inputs six wide-domain tests initially failed near overflow.
+  The original kernel rounds the derivative to the operand dtype
+  before applying the cotangent. A weight of 0.75 could mask an
+  overflow when rounding only at the end. FP16 and BF16 now generate
+  the diagonal using VTC with a unit cotangent and apply the user's
+  weight with FlagGems mul. Account for both stages and time only the
+  full backward there. FP32 uses the actual cotangent directly.
+* The combined digamma backward and psi files passed 464 tests.
+  The two extra digamma forward files passed 41 quick checks. The
+  full polygamma files passed 478 of 484 on the first run. After the
+  rounding change all 297 backward and in-place tests passed. Both
+  profiles passed all twelve runner cases. The eligible half and
+  BF16 checks passed as well.
+
+```sh
+python benchmarks/flaggems/digamma_probe.py ref
+python benchmarks/flaggems/digamma_probe.py vtc
+python run-benchmark.py flaggems --op digamma psi psi_double psi_strided psi_strided_double --check-only
+python run-benchmark.py flaggems --op poly_digamma_small poly_digamma poly_digamma_strided poly_trigamma_small poly_trigamma poly_trigamma_strided poly_zeta --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{digamma_backward,special_psi,polygamma,polygamma_backward,polygamma_backward_}.py)
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{digamma,special_digamma}.py)
+```
+
+## Inverse error function and normal quantiles
+
+* Pair the independent explicit erfinv backward with the polynomial
+  special overload. The original special overload had no autograd
+  bridge. Keep the input and differentiate its actual polynomial.
+  Express the infinite endpoints and invalid values with the primal
+  log singularity and return the packed logical order for transposes.
+  The distinct libdevice overload is blocked. Both FP32 profiles and
+  both low-precision tails passed. The two upstream files including
+  fork tests passed 85 cases.
+* `special_ndtri_vtc` accepts only FP32. It keeps the input **instead
+  of** the normal quantile. There is no extra saved tensor. The
+  existing output-only and higher-order interface remains independent.
+  Both the flat and strided first-order entries passed both profiles
+  and all 44 upstream and added tests, including probabilities as small
+  as 1e-38. The reversing grid assigns one program per tile. This
+  replaces a grid-stride loop whose tape bound could not be proven.
+  Use the signed log singularity at zero and one to keep the
+  divergent slope. The original double path calls __nv_normcdfinv,
+  which has no reverse rule. No FP64 coverage is claimed here.
+* The standalone probe below isolates these limitations and the
+  unsupported external calls from I1, psi and polygamma. The loop
+  fails with the tape-length diagnostic, the single-tile version
+  passes. External calls fail with the named missing reverse rule.
+  Native AD support would avoid the portable specializations.
+
+```sh
+python run-benchmark.py flaggems --op special_erfinv ndtri ndtri_strided --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{special_erfinv,erfinv_backward,special_ndtri,special_ndtri_backward}.py)
+python benchmarks/flaggems/special_probe.py all
+# Or pass grid, tile, ndtri, inv, tan, tan64, div, fast_div, pow or exp.
 ```
