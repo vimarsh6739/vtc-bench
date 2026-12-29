@@ -37,7 +37,7 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
-    if row["op"].startswith("csr_") and not generated:
+    if row["op"].startswith(("csr_", "sparse_addmm_")) and not generated:
         sequence = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != sequence:
             raise RuntimeError(f"Wrong CSR activity or launch order {derivatives}")

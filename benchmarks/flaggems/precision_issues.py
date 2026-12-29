@@ -12,7 +12,12 @@ def diagnose(arm, op, config, kind):
     from measurement import observe, tensors, check
 
     torch.manual_seed(42)
-    dtype = {"fp16": torch.float16, "bf16": torch.bfloat16}[kind]
+    dtype = {
+        "fp64": torch.float64,
+        "fp32": torch.float32,
+        "fp16": torch.float16,
+        "bf16": torch.bfloat16,
+    }[kind]
     case = make_case(op, config, dtype, arm == "vtc")
     gpu = tuple(x.cuda() for x in case.inputs.values())
     cpu = tuple(
@@ -59,11 +64,21 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--arm", choices=("ref", "vtc"))
     p.add_argument("--op", default="sinc")
+    p.add_argument("--dtype", choices=("fp16", "bf16", "fp32", "fp64"))
     args = p.parse_args()
     if args.arm is None:
         for arm in ("ref", "vtc"):
             subprocess.run(
-                [sys.executable, __file__, "--arm", arm, "--op", args.op], check=True
+                [
+                    sys.executable,
+                    __file__,
+                    "--arm",
+                    arm,
+                    "--op",
+                    args.op,
+                    *(["--dtype", args.dtype] if args.dtype else []),
+                ],
+                check=True,
             )
     else:
         from benchmark import ROOT
@@ -79,5 +94,5 @@ if __name__ == "__main__":
         assert Path(flag_gems.__file__).resolve().parents[1] == src
         torch.set_num_threads(min(6, torch.get_num_threads()))
         for config in ("tail", "dense"):
-            for kind in ("fp16", "bf16"):
+            for kind in ((args.dtype,) if args.dtype else ("fp16", "bf16")):
                 diagnose(args.arm, args.op, config, kind)

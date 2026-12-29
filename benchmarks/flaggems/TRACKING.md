@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 566 FP32, 12 FP16, 2 BF16 and 20 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 441 one-to-one backward comparisons
-are the primary group. 157 comparisons include more than one backward
+The current checkpoint contains 576 FP32, 12 FP16, 2 BF16 and 20 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 447 one-to-one backward comparisons
+are the primary group. 161 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 543 distinct differentiated
-definitions. These include 541 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 544 distinct differentiated
+definitions. These include 542 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 543 | Actual differentiated source exercised against FP64 |
-| comparator | 344 | Handwritten side of a validated comparison |
+| validated | 544 | Actual differentiated source exercised against FP64 |
+| comparator | 354 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 34 | Review queue of potential additional pairs |
-| separate | 22,320 | Other roles or blockers documented per definition |
+| candidate | 33 | Review queue of potential additional pairs |
+| separate | 22,310 | Other roles or blockers documented per definition |
 
-The provisional worklist of 601 includes 543 validated definitions and
+The provisional worklist of 601 includes 544 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-34 leads, 0 look like direct pairs, 34 need launch accounting, 0
+33 leads, 0 look like direct pairs, 33 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2727,4 +2727,36 @@ python run-benchmark.py flaggems --op csr_sum_weight csr_mean csr_amax --replays
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sparse_mm_reduce_impl{,_backward}.py)
 python benchmarks/flaggems/segment_probe.py unbounded
 python benchmarks/flaggems/segment_probe.py bounded
+```
+
+## Sparse addmm
+
+* Ten FP32 comparisons cover a single CSR primal. Bias-only tests
+  exercise full, scalar, vector, row and column broadcasts. For the sixth
+  one-to-one test the same matrix is available in CSR for the forward
+  and in CSC for the handwritten weight gradient. Both preparations take
+  place outside measurement. The CSR-only variant includes the three
+  transpose launches as well as SpMM. The stored-values cases include
+  dense multiplication and sampling on the original side. For CSC include
+  the generated side's permutation back to caller order. Joint backward
+  includes seven handwritten launches.
+* Bound only the reverse specialization's CSR loop. Omit arguments behind
+  inactive branches on empty support, where a null pointer would prevent
+  VTC's disjoint storage proof. Preserve zero scalar behavior, gradient
+  activity, original layouts and opmath accumulation. CSC conversion is
+  a coordinate lookup on sorted rows. The test suite includes an empty
+  pattern and aliased upstream gradient, repeated pullbacks, strided
+  weights, and all three sparse layouts.
+* Both profiles passed on both sides. The full upstream files with
+  regressions reported 1,936 passes and three skips. Four seven-replay
+  timing smokes passed. The FP64 diagnostic stays separate. The handwritten
+  SpMM explicitly casts both operands to float and accumulates there,
+  yielding relative L2 errors 4.49e-8 and 6.08e-8 for the weight gradient.
+  The generated path was within 1.1e-16 against FP64 dense autograd.
+
+```sh
+python run-benchmark.py flaggems --op sparse_addmm_full sparse_addmm_vector sparse_addmm_scalar sparse_addmm_row sparse_addmm_col sparse_addmm_weight_csc sparse_addmm_weight sparse_addmm_values sparse_addmm_values_csc sparse_addmm_joint --check-only
+python run-benchmark.py flaggems --op sparse_addmm_full sparse_addmm_weight_csc sparse_addmm_joint sparse_addmm_values_csc --replays 7
+python benchmarks/flaggems/precision_issues.py --op sparse_addmm_weight --dtype fp64
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_sparse_addmm{,_backward}.py)
 ```

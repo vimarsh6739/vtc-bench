@@ -6,6 +6,16 @@ else:
     from contracts import Case
 
 OPS = (
+    "sparse_addmm_full",
+    "sparse_addmm_vector",
+    "sparse_addmm_scalar",
+    "sparse_addmm_row",
+    "sparse_addmm_col",
+    "sparse_addmm_weight_csc",
+    "sparse_addmm_weight",
+    "sparse_addmm_values",
+    "sparse_addmm_joint",
+    "sparse_addmm_values_csc",
     "csr_sum",
     "csr_sum_values",
     "csr_sum_weight",
@@ -26,24 +36,16 @@ def make(op, config, rand, generated):
     import torch
     import triton
 
+    if op.startswith("sparse_addmm_"):
+        return _addmm_case(op, config, rand, generated)
+
     m = import_module("flag_gems.ops._sparse_mm_reduce_impl")
     b = import_module("flag_gems.ops._sparse_mm_reduce_impl_backward")
     kind = op.split("_")[1]
     route = kind in ("amax", "amin")
     needs = (not op.endswith("_weight"), not op.endswith("_values"))
     active = tuple(name for name, use in zip(("values", "weight"), needs) if use)
-    lengths = (
-        (0, 2, 1, 13, 3, 1, 5, 8, 6, 1, 3, 9, 7, 2, 0, 11, 1)
-        if config == "tail"
-        else (8,) * 32
-    )
-    rows = len(lengths)
-    k, n = (23, 269) if config == "tail" else (32, 256)
-    crow = torch.tensor([0, *lengths]).cumsum(0)
-    cols = [
-        sorted((i + 5 * j) % k for j in range(count)) for i, count in enumerate(lengths)
-    ]
-    col = torch.tensor([j for indices in cols for j in indices])
+    rows, k, n, crow, col = _pattern(config)
     nnz = col.numel()
     values = rand(nnz)
     weight = rand(k, n)
@@ -180,4 +182,138 @@ def make(op, config, rand, generated):
         ref,
         backward,
         handwritten_launches=1 if route else sum(needs),
+    )
+
+
+def _pattern(config):
+    import torch
+
+    lengths = (
+        (0, 2, 1, 13, 3, 1, 5, 8, 6, 1, 3, 9, 7, 2, 0, 11, 1)
+        if config == "tail"
+        else (8,) * 32
+    )
+    rows = len(lengths)
+    k, n = (23, 269) if config == "tail" else (32, 256)
+    crow = torch.tensor([0, *lengths]).cumsum(0)
+    cols = [
+        sorted((i + 5 * j) % k for j in range(count)) for i, count in enumerate(lengths)
+    ]
+    col = torch.tensor([j for indices in cols for j in indices])
+    return rows, k, n, crow, col
+
+
+def _addmm_case(op, config, rand, generated):
+    from importlib import import_module
+    import torch
+    import triton
+
+    m = import_module("flag_gems.ops._sparse_addmm")
+    b = import_module("flag_gems.ops._sparse_addmm_backward")
+    variant = op.removeprefix("sparse_addmm_").removesuffix("_double")
+    rows, k, n, crow, col = _pattern(config)
+    shapes = dict(full=(rows, n), vector=(n,), scalar=(), row=(1, n), col=(rows, 1))
+    bias = rand(*shapes.get(variant, (n,)))
+    values = rand(col.numel())
+    weight = rand(k, n)
+    beta, alpha = -0.75, 1.25
+    needs = (
+        variant in shapes or variant == "joint",
+        variant in ("values", "values_csc", "joint"),
+        variant in ("weight", "weight_csc", "joint"),
+    )
+    active = tuple(
+        name for name, use in zip(("bias", "values", "weight"), needs) if use
+    )
+    layouts = {}
+    csc = variant == "values_csc"
+    row = torch.repeat_interleave(torch.arange(rows), crow.diff())
+    # Input values are in the caller's native CSC order for this case.
+    permutation = (
+        torch.argsort(torch.argsort(col * rows + row))
+        if csc
+        else torch.arange(col.numel())
+    )
+
+    def forward(bias, values, weight, crow, col, permutation):
+        # The primal always traverses CSR. The library also accepts CSC
+        # and can directly traverse that structure in its weight gradient.
+        if csc:
+            values = values[permutation]
+        matrix = torch.sparse_csr_tensor(crow, col, values, size=(rows, k))
+        layouts["csr"] = matrix
+        if variant == "weight_csc" or csc:
+            layouts["csc"] = matrix.to_sparse_csc()
+        out = weight.new_empty((rows, n))
+        block = min(triton.next_power_of_2(n), 256)
+        m._sparse_addmm_kernel[(rows, triton.cdiv(n, block))](
+            crow,
+            col,
+            values,
+            weight,
+            bias,
+            out,
+            alpha,
+            beta,
+            rows,
+            n,
+            *weight.stride(),
+            *m._bias_strides(bias, rows, n),
+            *out.stride(),
+            HAS_SPARSE=True,
+            HAS_BIAS=True,
+            IS_FP64=weight.dtype == torch.float64,
+            BLOCK_N=block,
+            num_warps=4,
+        )
+        return out
+
+    def reference(bias, values, weight, crow, col, permutation):
+        values = values[permutation]
+        matrix = values.new_zeros((rows, k)).index_put((row, col), values)
+        return torch.addmm(bias, matrix, weight, beta=beta, alpha=alpha)
+
+    def backward(xs, ys, dy):
+        bias, values, weight, crow, col, permutation = xs
+        g = dy[0]
+        if generated:
+            if csc:
+                values = layouts["csr"].values()
+            grads = b._addmm_vjp(g, bias, crow, col, values, weight, beta, alpha, needs)
+            if csc:
+                return (
+                    b._restore_values(
+                        layouts["csc"], layouts["csr"], grads[1]
+                    ).values(),
+                )
+        elif csc:
+            return (b._sample_csc(layouts["csc"], b._dense_matmul(g, weight.T), alpha),)
+        else:
+            matrix = layouts["csc" if variant == "weight_csc" else "csr"]
+            db = b._bias_grad(bias, g, beta) if needs[0] else None
+            dv = (
+                b._sample_csr(matrix, b._dense_matmul(g, weight.T), alpha)
+                if needs[1]
+                else None
+            )
+            dw = b._dense_grad_mat2(matrix, g, alpha) if needs[2] else None
+            grads = (db, dv, dw)
+        return tuple(t for t in grads if t is not None)
+
+    count = needs[0] + 2 * needs[1] + (1 if variant == "weight_csc" else 4) * needs[2]
+    return Case(
+        dict(
+            bias=bias,
+            values=values,
+            weight=weight,
+            crow=crow,
+            col=col,
+            permutation=permutation,
+        ),
+        active,
+        forward,
+        reference,
+        backward,
+        handwritten_launches=count,
+        postprocess=("_csr_values_in_csc_order",) if csc else (),
     )

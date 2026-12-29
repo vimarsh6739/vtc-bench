@@ -59,6 +59,16 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "sparse_addmm_values_csc",
+    "sparse_addmm_joint",
+    "sparse_addmm_values",
+    "sparse_addmm_weight",
+    "sparse_addmm_weight_csc",
+    "sparse_addmm_col",
+    "sparse_addmm_row",
+    "sparse_addmm_scalar",
+    "sparse_addmm_vector",
+    "sparse_addmm_full",
     "csr_amin_weight",
     "csr_amax_values",
     "csr_amin",
