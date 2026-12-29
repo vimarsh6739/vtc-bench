@@ -107,7 +107,7 @@ def make_joint(config, dtype, precision, autotune, *, paired=False):
             stack.enter_context(patch.object(module, "CHUNKED_BWD_GRAD_LOGITS_BUFFER_BYTES", buffer_bytes))
             if not autotune:
                 for name, tuner in tuners.items():
-                    # The first FP32 chunk candidate requires 112 KiB on SM120.
+                    # Keep both arms on the same tile. The first needed 112 KiB on dev35.
                     second = (
                         name == "_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel"
                         and precision == "fp32"

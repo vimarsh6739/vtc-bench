@@ -8,10 +8,52 @@ from types import SimpleNamespace
 import torch
 
 from benchmark import compare
-from measurement import check, fingerprint, validate_launches
+from measurement import after_marker, check, fingerprint, replay_times, validate_launches
 
 
 class TestProtocol(unittest.TestCase):
+    def test_tf32_relu_probe(self):
+        from repro.tf32_relu import preactivation, truncate
+
+        # The center tap is just above the threshold in FP32 and just
+        # below it after truncation. Only the first row is valid.
+        x = torch.full((1, 1, 5, 3), 1 + 2**-12)
+        w = torch.zeros(1, 1, 3, 3)
+        w[:, :, 1, 1] = 1
+        tensors = dict(mel=x, lengths=torch.tensor([1]), conv_weight=w, conv_bias=torch.tensor([-1 - 2**-13]))
+        exact = preactivation(tensors)
+        low = preactivation(dict(tensors, mel=truncate(x)))
+        self.assertTrue(torch.all(exact[:, :, 0] == 2**-13))
+        self.assertTrue(torch.all(low[:, :, 0] == -(2**-13)))
+        self.assertFalse(torch.count_nonzero(exact[:, :, 1:]))
+        self.assertFalse(torch.count_nonzero(low[:, :, 1:]))
+
+    def test_profiler_boundary(self):
+        spin = SimpleNamespace(name="at::cuda::spin_kernel(long)")
+        fill = SimpleNamespace(name="fill")
+        kernel = SimpleNamespace(name="revdiffe")
+        for count in (1, 32):
+            self.assertEqual(after_marker([spin] * count + [fill, kernel]), [fill, kernel])
+        for bad in ([], [spin], [fill, kernel], [kernel, spin, kernel]):
+            with self.assertRaises(RuntimeError):
+                after_marker(bad)
+
+    def test_replay_event_positions(self):
+        def event(name, start, length):
+            interval = SimpleNamespace(start=start, end=start + length, elapsed_us=lambda: length)
+            return SimpleNamespace(name=name, time_range=interval)
+
+        # Two launches share a name. The first one can outlast the last
+        # event, and the sum of their medians is not the phase median.
+        events = []
+        for duration in (200, 12, 10, 11, 200):
+            events.extend([event("copy", 0, 1), event("dot", 2, duration), event("dot", 5, 3)])
+        pattern = ["copy", "dot", "dot"]
+        self.assertEqual(replay_times(events, pattern, 5, 1, 3), (13, [1, 11, 3]))
+        events[-1].name = "changed"
+        with self.assertRaisesRegex(RuntimeError, "launch sequence"):
+            replay_times(events, pattern, 5, 1, 3)
+
     def test_check_all_outputs(self):
         ref = torch.ones(16, dtype=torch.float64)
         expected = {"y": ref, "dx": ref}

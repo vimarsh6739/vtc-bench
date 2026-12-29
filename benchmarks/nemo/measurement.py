@@ -191,19 +191,47 @@ def evaluate(case, generated, seed, phases):
     }
 
 
+PROFILER_START_MARKERS = 32
+
+
 def profile(graph, repeats):
     from torch.profiler import ProfilerActivity
     from torch.profiler import profile as capture
 
     torch.cuda.synchronize()
     with capture(activities=[ProfilerActivity.CUDA]) as trace:
+        # As in Liger, Kineto may omit the first launches after profiling
+        # a different graph. Require a visible boundary before the graph.
+        for _ in range(PROFILER_START_MARKERS):
+            torch.cuda._sleep(1)
         for _ in range(repeats):
             graph.replay()
         torch.cuda.synchronize()
-    return sorted(
+    events = sorted(
         (e for e in trace.events() if e.device_type == torch.autograd.DeviceType.CUDA),
         key=lambda e: e.time_range.start,
     )
+    return after_marker(events)
+
+
+def after_marker(events):
+    if not events or "spin_kernel" not in events[0].name:
+        raise RuntimeError("Missing CUDA profiler start marker")
+    for index, event in enumerate(events):
+        if "spin_kernel" not in event.name:
+            return events[index:]
+    raise RuntimeError("No CUDA activity after profiler start marker")
+
+
+def replay_times(events, pattern, replays, start, retained):
+    """Return the phase median and one median per event position in the same window."""
+    if [e.name for e in events] != pattern * replays:
+        raise RuntimeError("CUDA launch sequence changed across replays")
+    width = len(pattern)
+    window = [events[i * width : (i + 1) * width] for i in range(start, start + retained)]
+    phase = median(max(e.time_range.end for e in group) - group[0].time_range.start for group in window)
+    durations = [median(e.time_range.elapsed_us() for e in column) for column in zip(*window, strict=True)]
+    return phase, durations
 
 
 def measure(run, triton_names, expected, precision, compare_kernel):
@@ -224,24 +252,22 @@ def measure(run, triton_names, expected, precision, compare_kernel):
         target = pattern.index(names[0])
     groups, warmups, replays, retained = 3, 5, 59, 17
     start = (replays - retained) // 2
+    event_runs = []
     for _ in range(groups):
         for _ in range(warmups):
             graph.replay()
         events = profile(graph, replays)
-        if [e.name for e in events] != pattern * replays:
-            raise RuntimeError("CUDA launch sequence changed across replays")
-        samples = {key: [] for key in runs}
-        for i in range(start, start + retained):
-            group = events[i * len(pattern) : (i + 1) * len(pattern)]
-            samples["phase"].append(max(e.time_range.end for e in group) - group[0].time_range.start)
-            if "kernel" in runs:
-                samples["kernel"].append(group[target].time_range.elapsed_us())
-        for key, values in samples.items():
-            runs[key].append(median(values))
+        phase, durations = replay_times(events, pattern, replays, start, retained)
+        runs["phase"].append(phase)
+        event_runs.append(durations)
+        if "kernel" in runs:
+            runs["kernel"].append(durations[target])
     check(captured, expected, precision)
     return {
         "events": pattern,
+        "event_runs_us": event_runs,
         "runs_us": runs,
+        "profiler_start_markers": PROFILER_START_MARKERS,
         "groups": groups,
         "warmups_per_group": warmups,
         "replays_per_group": replays,

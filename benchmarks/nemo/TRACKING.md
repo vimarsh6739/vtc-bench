@@ -25,9 +25,11 @@ packed depthwise and packed attention have multi-kernel handwritten
 backwards. Both chunked projection schedules include GEMMs as well.
 The [runner](README.md) reports phase ratios for these larger comparisons.
 
-The [upstream test selection](UPSTREAM.md) passed **766 tests** across
-the pinned fork. This includes 732 existing cases and 34 new regressions.
+The [upstream test selection](UPSTREAM.md) passed **766 tests** on the
+[original integration](https://github.com/vimarsh6739/Speech/commit/57ec2135bcf594927696050ad2f0bc85b17d480f). This includes 732 existing cases and 34 new regressions.
 One existing CTC case uses the FP64 gradient oracle explained below.
+The [updated caller](https://github.com/vimarsh6739/Speech/commit/decfc152f0c58c33db817fb6030367cf365ed99c)
+with [dev38](#dev38-validation) passed the same selection, with the same skip.
 The counts below are disjoint. Earlier counts in the per-operator notes refer to
 overlapping test runs during integration.
 
@@ -40,30 +42,301 @@ overlapping test runs during integration.
 
 The 64 GiB attention fixture was the only skip. Both arms passed an
 additional large-stride offset probe on 32 GiB cards, described below.
-The full 64 GiB stress case is still unverified. No performance sweep
-or compiler change is part of this integration.
+The full 64 GiB stress case is still unverified.
 
 The [fresh-clone results](VALIDATION.md) give per-configuration errors,
 thresholds, launch counts, version pins and smoke timings. **All 53
-standard cases passed in both arms.** VTC also passed the two independent
+original cases passed in both arms.** VTC also passed the two independent
 diagnostics where the frozen gradient failed. The runner checks the
 generated reverse name and count, and an inventory test verifies that
 exactly the 15 standalone backward definitions have been removed.
 
-## Compiler follow-up
+The dev35 follow-up adds four [larger vocabulary cases](README.md#larger-rnn-t-grids),
+a 128-lane CTC case and the [long FP32 lattice diagnostic](#rnn-t-lattice). Both arms passed
+all 58 standard comparisons. The three reference diagnostics stay
+outside the timing set.
 
-The integrated callers work with the pinned compiler. The focused
-probes below keep the failures and costs reproducible for later work.
+The [dev38 report](performance.md#dev38-results) separates the compiler
+changes from the two caller edits. Both callers pass all 58 comparisons
+with this compiler at seed 42. The [TF32 check](#tf32-relu-boundary)
+at seed 2027 has one shared numerical failure.
+
+## Optimization progress
+
+Before changing the compiler, two warmed dev35 runs at
+[the merge](https://github.com/vimarsh6739/vtc-bench/commit/6600cecf243f8f0c46b377796da15d21f9121a57)
+passed all 53 original paired checks on an RTX 5090. The geometric mean
+of the per-case median VTC / NeMo kernel ratios was **1.628×** over
+30 single-kernel backward cases. Eight were below 1. The other 23 cases
+measure phases. The [expanded control](https://github.com/vimarsh6739/vtc-bench/commit/b6c03130609304fa4e8e1b12b14a9189efdc15fe)
+keeps that caller revision and adds five larger configurations and a
+profiler boundary check.
+
+The next two caller changes use dev35's existing `vtc.stop_gradient`.
+[Standalone KL](https://github.com/vimarsh6739/Speech/commit/7b79b5b139180f9bdaa43661815f6403c65f19c3)
+now normalizes each row once. [Paired projection](https://github.com/vimarsh6739/Speech/commit/decfc152f0c58c33db817fb6030367cf365ed99c)
+uses the already projected logits for each detached target. All 16
+affected comparisons passed on the unchanged dev35 wheel. The three
+upstream files covering KL, log probabilities and paired projection
+passed 124 tests with the development compiler. Keep these caller effects
+separate when attributing compiler speedups.
+
+### Isolated compiler experiments
+
+The following exploratory measurements used seed 42, an RTX 5090 and
+the same NeMo caller on each side of a change. The table gives VTC
+times in microseconds. These experiments help identify bottlenecks.
+They use separate development builds and do not add up to a release
+speedup.
+
+| Operation | Scope | Before | After | Compiler change |
+| --- | --- | ---: | ---: | --- |
+| RNN-T loss, FP64 | Backward kernel | 5349.3 | 610.5 | Invert a cyclic gather with one gather |
+| CTC, large BF16 | Backward kernel | 1568.0 | 188.8 | Sum only the shared prefix at the clamped boundary |
+| KL, large BF16 | Backward kernel | 198.7 | 73.6 | Bound grid axes by already keyed strides to prove disjoint updates |
+| Projection, chunked FP32 | Backward phase | 418.8 | 354.4 | Skip the cancelling maximum adjoint in a local log-sum-exp |
+| Paired projection, production | Backward phase | 584.9 | 555.3 | Match independent mass and maximum pairs in the same loop |
+
+Applying the two caller changes to their respective development
+builds then took large BF16 KL from 73.6 to 48.4 µs and paired production
+projection from 555.3 to 459.2 µs. These last two comparisons change the
+primal program presented to the compiler.
+
+The development compiler passed all 124 Triton lit tests through
+the nested-cache fix. The previous compiler failed the four-warp
+barrier probe, the two-tile saved reduction and the bounded recurrence
+with two early exits. Focused GPU tests now pass all three. In a separate
+CTC trial, marking the actual 1,027-class loss as a saved output passed
+the FP64 check. On the final dev36 build, the four standard cases and
+the wide diagnostic generated identical reverse instructions with and
+without the saved loss. The caller keeps its existing seed-only launch.
+
+### Hardware evidence from the original compiler
+
+The [counter probe](README.md#device-counters) checked 18 matched cases
+at the [dev35 control](https://github.com/vimarsh6739/vtc-bench/commit/41c847d4b24e61754559364c92bc2f2901665b5c).
+All passed FP64 and the 24 handwritten and 21 generated Triton
+launches matched their expected names, grids and block sizes. Results
+below use a single warmed backward. Sector counts add the load and
+store counters for local memory, or global reduction and atomic sectors
+for the last row. These are measurements of work performed, independent
+of the static counts of spills and atomic instructions.
+
+| Case | Counter | NeMo | Dev35 |
+| --- | --- | ---: | ---: |
+| RNN-T loss FP64 | Warp instructions | 465,283 | 5,921,268 |
+| CTC large BF16 | Warp instructions | 475,860 | 8,978,687 |
+| Chunked projection FP32 | Local sectors | 304,416 | 1,073,216 |
+| Paired chunked projection FP32 | Local sectors | 160,848 | 3,613,636 |
+| KL large BF16 | Global atomic and reduction sectors | 0 | 5,249,300 |
+
+### Dev36 validation
+
+See the [compiler measurements](performance.md) for the
+compiler-only comparison and the two caller changes. The updated
+[compiler](https://github.com/EnzymeAD/Enzyme-JAX/compare/315893296f94e125e106e6e510394e4035d81911...7cc764483a116697d32f2929021ee162d76a6cbe)
+and [VTC](https://github.com/EnzymeAD/vtc/commit/498a26431f5272f0a7b63d1fc2cf5882a9b8dd68)
+pass all 58 standard pairs at seed 42. VTC also passes all three
+diagnostics. The frozen failures remain separate from timings.
+
+Re-run these checks from the benchmark root with the pinned dev36 build.
+
+| Area | Script and arguments in `benchmarks/nemo/repro/` | Result on RTX 5090 |
+| --- | --- | --- |
+| Reverse barriers | `barrier.py` | Correct inverse rotation in all five trials each at one and four warps |
+| Nested pointer analysis | `saved_reduction.py` | Both one and two class blocks pass |
+| Loop lowering | `loop.py bounded` and `loop.py exits` | Both pass. The second used to leave a dead branch cache |
+| Large offsets | `large_offsets.py vtc` | Maximum relative L2 2.42e-7 with the last head at 65,600 or 2,147,483,712 elements |
+| Lattice cancellation | `lattice_accuracy.py vtc` | FP32 target mass error 3.33e-7. Replace `vtc` with `ref` for the frozen failure |
+| Packed CTC | `ctc_accuracy.py vtc` | All entries within the original upstream tolerance against FP64 |
+
+### FP32 projection scheduling
+
+The single-chunk FP32 tests are complete backward phases. The Triton
+launcher computes row gradients, then NeMo runs separate matrix
+multiplications. Use `python benchmarks/nemo/repro/chunk_resources.py`
+for the first tile and `python run-benchmark.py nemo --op rnnt-joint --config chunked --check-only`
+for the second one. The first probe now prints the actual reverse
+launch and numerical errors when compilation succeeds.
+
+* On dev36 the second tile expands one 128 × 64 by 64 × 128 IEEE
+  FP32 dot into 8,192 multiply-adds per thread at four warps. The
+  compiled kernel reports 4,464 spills and a 17,856-byte stack per
+  thread. In an offline experiment, supplying a safe grid bound
+  allowed a direct store in place of the atomic. The stack still
+  required 17,560 bytes.
+* The dev37 compiler loads 16 consecutive contraction coordinates
+  per iteration and carries the FP32 accumulator. It can share the
+  weight load across both projections. It preserves tile selection,
+  predicates, input precision and the caller's scratch allocation.
+  On the original second tile the spill count fell to 274. The
+  corresponding paired projection went from 1,580 to 28.
+* The first tile needed 114,688 shared bytes on dev36. With the
+  tiled contraction it used 57,344 and passed the FP64 oracle. All four
+  chunked comparisons passed. Two masked projections with NaN
+  padding and a prefilled gradient matched FP64 autograd exactly.
+
+The scheduling trial below starts with the dev36 wheel and the updated
+caller. It varies only the dot rewrite. Each entry combines two warmed
+runs, with the four trials ordered control, candidate, candidate,
+control. All four cases gave identical error metrics. The GPU was
+shared. These are isolated development measurements.
+
+| Backward phase in µs | Dev36 | With tiled dot |
+| --- | ---: | ---: |
+| `rnnt-joint/chunked` | 353.67 | 57.28 |
+| `rnnt-joint/chunks` | 1,056.17 | 170.02 |
+| `rnnt-joint-kl/chunked` | 242.84 | 79.62 |
+| `rnnt-joint-kl/chunks` | 694.86 | 208.79 |
+
+### Recurrence and normalization experiments
+
+* In the RNN-T loss loop, reverse needs the two exponentials already
+  computed by the stable log-add-exp and a flag for two absent paths.
+  The compiler replaces two private input slots with the exponential
+  results, keeping the same allocation and memory traffic. It stores
+  negative infinity in slot one when both inputs are absent. In that
+  case both exponentials have identical inputs, so slot two suffices
+  to recover both. No user-managed state is added.
+* The differentiated loop went from six exponentials in TTIR to two.
+  Two runs per build in the same order as above gave backward kernel
+  times of 8.11 → 5.81 µs in FP32 and 570.05 → 408.66 µs in FP64.
+  The candidate took 0.716–0.765× dev36 time on the five standard cases.
+  FP64 autograd checks also passed the long FP32 diagnostic on VTC.
+* In standalone symmetric KL, both normalizers project a scaled
+  difference of probability rows. The two row sums are zero in real
+  arithmetic when the scale is uniform over the support of both rows.
+  Removing the corrections in a compiler trial takes the reduction
+  count from six to four and the BF16 register count from 102 to 72.
+  Guard the simplification by checking the normalization axis, uniform
+  scale and the support of both rows. A partial-row objective still
+  needs the two corrections.
+
+For the symmetric KL trial, all six configurations passed FP64 checks.
+The asymmetric case passed with its original expression. The following
+measurements use the same shared-device protocol as the dot trial.
+
+| Backward kernel in µs | Dev36 | Without the zero-sum corrections |
+| --- | ---: | ---: |
+| `rnnt-kl/large-bf16` | 47.98 | 31.62 |
+| `rnnt-kl/large-fp32` | 104.02 | 100.45 |
+| `rnnt-kl/fp64` | 79.52 | 73.55 |
+
+The larger of the two FP32 gradient errors moved from 3.04e-7 to
+3.18e-7 in relative L2. The limit remains 3e-6.
+Two additional CUDA tests exercise large shifts, equal maxima,
+masked tails, a zero seed and the partial objective. The partial objective
+retains all six reductions.
+
+The production projection has a separate opportunity. Its backward
+loop reads a matrix of shifted logits only to exponentiate it again.
+Storing the strict forward exponential in the same private slot
+reduced PTX exponential instructions from 274 to 146 and spills from
+302 to 252. In two trials per build the complete backward took
+534.41 → 477.88 µs, including the GEMMs. Error metrics were unchanged.
+
+### Early exits and seed copies
+
+In the selected log-probability backward, the inactive branch returns
+a constant. Both branches clear the incoming gradient, so VTC normally
+copies it to protect the caller. The optimization checks that an entry
+branch cannot repeat, both arms use the same address and mask, and the
+read addresses are disjoint across the entire launch. An FP64 seed can
+also be borrowed when it is disjoint, independently of the rules for
+gradient atomics. With this proof the BF16 trace lost one copy and
+kept one fill for the input gradient. Inspect `rnnt-logprobs/bf16` with
+[the event report](README.md#comparing-repeated-runs).
+
+### Dev37 validation
+
+[VTC dev37](https://github.com/EnzymeAD/vtc/commit/0e13ac10b79108c648287d45ae2a04287b9d89d5)
+uses the [separately versioned build](https://github.com/EnzymeAD/Enzyme-JAX/commit/cf3101657ea41aff8ea93e99031df5e881310991)
+of [five Enzyme-JAX changes](https://github.com/EnzymeAD/Enzyme-JAX/compare/7cc764483a116697d32f2929021ee162d76a6cbe...4c1f0a0b06546a41a5250cda1274b3c054bb27c5).
+Both the previous and the updated callers passed **58/58** paired
+comparisons at seed 42. VTC passed the three reference diagnostics.
+The independent large-offset probe again reached a maximum relative
+L2 error of 2.42e-7. The updated callers also pass all 58 cases on
+the repository's standard dev35 stack.
+
+All 129 Triton compiler tests and 154 VTC raw-launch tests passed.
+The full VTC suite passed all 187 tests in both editable and wheel
+installations. The 14 single-kernel JVP comparisons passed their FP64
+checks on both arms. Recompiling 77 archived FLA inputs from 38
+definitions with the dev37 fast-math pipeline changed four optimized
+TTIR programs and zero native executable sections relative to dev35.
+
+On the updated caller, 27 of the 58 generated backward paths changed
+between dev36 and dev37. All 137 handwritten launch sites and all 58
+generated forward paths had the same launch geometry and executable
+code. Compare the [timing controls](performance.md#controls) before
+attributing an improvement to the compiler.
+
+### Masked attention
+
+The previous attention transformation matched a value dot with
+narrowed probabilities in forward mode. NeMo replays this dot in
+FP32 and substitutes a denominator of one on inactive query rows.
+The common maximum cancels only if those rows cannot expose the
+unnormalized result. Check both output masks, including the log
+normalizer. An unmasked log normalizer can expose the maximum, in
+which case the derivative must remain.
+
+In a trial on dev37 the matched ragged backward used 16,896 bytes of
+scratch per program, down from 50,688. Shared memory went from 83,712
+to 65,536 bytes and spills from 432 to 280. A shared-device comparison
+with two runs per build measured 538.28 → 413.32 µs for the ragged
+backward phase, 234.64 → 198.21 µs for BF16 and 232.47 → 197.75 µs
+for FP16. All four NeMo configurations passed FP64 checks.
+
+For the 13-frame FP32 case the trial made a 64 × 64 tile fit the
+device. The fallback ladder then did more masked work. Spills went
+from 30 to 240 and the backward phase took 54.35 µs instead of
+42.42 µs. The final change preserves the earlier code for a provably
+partial FP32 tile. All four cases match the intended builds in both
+FP64 error measurements and native instructions. The short case
+matches dev37 and the other three match the trial. Run
+`python run-benchmark.py nemo --op rel-pos --config all --phase both`
+and compare the event traces as well as phase times.
+
+### Dev38 validation
+
+[VTC dev38](https://github.com/EnzymeAD/vtc/commit/63577cc67a7226302efb44e7ead15c5ba1355f87)
+enables the [attention proof](https://github.com/EnzymeAD/Enzyme-JAX/commit/8541ed3ef74204fa9d8e2dc60545b91bc6394310)
+for fast reverse mode. The [wheel commit](https://github.com/EnzymeAD/Enzyme-JAX/commit/906afc7f36e85f09b6d308b59cc4c7dc35cfbea2)
+changes only the version. Five CUDA regressions check both cotangents,
+repeated accumulation and the case where the log normalizer is
+unmasked. Across all 58 configurations only the three intended
+attention backward kernels changed native instructions from dev37.
+
+Both arms passed all 58 checks at seeds 42 and 123 on the updated
+caller. VTC passed all three frozen-reference diagnostics at seed 42.
+The two early exits, shared barrier, saved reduction and first FP32
+projection tile probes pass. Only the deliberately unbounded loop
+still fails to lower in these compiler probes. For the large-offset
+check the maximum relative L2 error was 2.42e-7 both below and above
+2³¹ position elements.
+
+The 130 Triton compiler tests and 159 raw-launch tests passed. All 192
+VTC tests passed in both the editable and wheel installations with no
+CUDA skips. The 14 JVP cases and 111 Liger cases passed FP64 checks
+on both arms. The [ASR suite](UPSTREAM.md) passed 766 tests, including
+the 21 checks on a non-current GPU. Only the test requiring 64 GiB
+of device memory skipped.
+
+See [validation details](performance.md#accuracy-and-regressions)
+and the [counter measurements](performance.md#remaining-bottlenecks)
+for the regression suites and the work still executed by these kernels.
+
+## Compiler follow-up
 
 | Area | Affected kernels | Evidence and next investigation |
 | --- | --- | --- |
-| Correctness | RNN-T lattice | [Barrier probe](repro/barrier.py) loses inter-warp contributions. Check reverse ordering across iterations. The integrated recurrence carries a diagonal in registers. |
-| Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) exercises device-dependent lengths and multiple exits. Reduce the gap between shape-derived scratch bounds and actual lengths. |
-| Saved outputs | CTC and vocabulary projection | [Nested reduction](repro/saved_reduction.py) fails pointer analysis with two class tiles. Prove that read-only loop accesses cannot alias the saved store. |
-| Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) shows recompilation with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
-| Resource pressure | Both projections, packed convolution and attention | [FP32 tile probe](repro/chunk_resources.py) exceeds SM120 shared memory. Check spills, scratch and reuse of the projected logits. |
+| Loop lowering | RNN-T lattice, CTC, attention | [Loop probe](repro/loop.py) with `unbounded` still needs a bound on tape length. Reduce the gap between shape-derived scratch bounds and actual lengths. |
+| Replay and storage | CTC and vocabulary projection | The optional saved outputs now compile. Reusing only the final loss or log normalizer leaves intermediate recurrence storage intact. Investigate storing less of the recurrence and replaying only cheap terms. |
+| Dynamic specialization | Both vocabulary projections | [Grid probe](repro/dynamic_grid.py) still compiles three variants with a callable grid and a fresh-zero promise. Preserve dynamic shapes while using buffer initialization facts. |
+| Resource pressure | Both projections, packed convolution and attention | The [FP32 tile probe](repro/chunk_resources.py) now needs 57,344 shared bytes, down from 114,688. Look at the BF16 production cases next. The plain projection still uses 603,648 bytes of scratch per program. |
 | Deterministic reductions | Packed convolution and attention | The caller replicates inputs for overlapping windows or issues ordered reverse launches. Explore fixed-order reductions with lower temporary storage and more parallelism. |
-| Numerical accuracy | CTC | [Production probe](repro/ctc_accuracy.py) measures FP32 cancellation. Preserve the FP64 checks when optimizing recurrence arithmetic. |
+| Numerical accuracy | CTC and RNN-T lattice | Keep the independent FP64 checks and mass identities when optimizing recurrence arithmetic. |
 
 ## Ten training primals
 
@@ -124,11 +397,10 @@ in the parent kernel when active.
 
 The symmetric primal still computes half the product of the difference in
 probabilities and the difference in log probabilities, summed over classes.
-NeMo's PyTorch contract detaches each KL target. The VTC specialization
-takes passive aliases of both logits for the probability weights. This
-keeps a single reverse launch and the original forward rounding. The two
-passive paths can repeat normalizations, a candidate for post-AD common
-subexpression elimination after proving the alias relation. Asymmetric
+NeMo's PyTorch contract detaches each KL target. The symmetric path
+stops the derivative of the probability difference, retaining both
+active log probabilities. This replaces the passive pointer aliases
+that repeated both normalizations in the initial pullback. Asymmetric
 KL needs only a constant teacher. The shared log-probability path omits
 the fresh-zero promise and accumulates into both halves of one buffer.
 
@@ -163,12 +435,13 @@ The original alpha recurrence uses a global store, `tl.debug_barrier`
 and a cross-warp read of the preceding diagonal. Its generated reverse
 lost contributions nondeterministically for a 65 by 66 lattice. Run
 `python benchmarks/nemo/repro/barrier.py` to isolate this without NeMo.
-The one-warp control gives an exact inverse rotation. With four warps
-one run missed 44 of 128 entries. Counts can vary. The generated IR
-lacks an inter-iteration barrier between reverse scatter additions and
-the next reads. This appears to be a synchronization issue in reverse
-generation. The integrated primal carries the previous diagonal
-directly through the loop and uses a masked register gather.
+On dev35 the one-warp control gave an exact inverse rotation, while
+one four-warp run missed 44 of 128 entries. The generated IR lacked an
+inter-iteration barrier between reverse scatter additions and the next
+reads. Dev36 preserves this synchronization in the reverse sweep.
+The integrated primal still carries the previous diagonal directly
+through the loop. Dev36 inverts its masked register rotation with one
+gather, eliminating a loop of per-lane reductions.
 
 Both original empty and invalid exits now share a branch, preserving
 the distinction between infinity and NaN. An unreachable terminal state
@@ -190,13 +463,27 @@ To isolate two separate tape-lowering issues, run
 `python benchmarks/nemo/repro/loop.py bounded` for the passing control.
 With `unbounded` the compiler reports
 `cannot prove a constant upper bound for Triton tape length`. This is a
-documented limitation for GPU lengths. With `exits`, the same bounded
-loop with two early returns fails to parse the generated MLIR with an
-unregistered dialect. The lattice had residual Enzyme tape operations.
-A nested conditional also produced `memref.cast ... unsupported use of a
-Triton tape`. The explicit bound and single exit are caller workarounds.
-Compiler opportunities include path-sensitive lowering of loop tapes
-and a tighter scratch bound for ragged lengths.
+documented limitation for GPU lengths. With `exits` the bounded loop
+has two early returns. On dev35 the generated MLIR still contained
+Enzyme cache operations and Triton reported an unregistered dialect.
+Dev36 runs Enzyme's dead-cache cleanup once more if a cache survives
+reverse simplification. Both bounded probes now pass. A separate nested
+conditional originally produced `memref.cast ... unsupported use of a
+Triton tape`. The integrated kernel keeps the explicit bound and
+single exit.
+
+The separate `rnnt-loss/large-fp32` diagnostic uses the 65 × 66
+lattice of the FP64 case. The frozen target gradient exceeded both FP32
+limits at seed 42 (relative L2 1.19e-5, relative maximum 1.89e-5).
+VTC reached 1.62e-6 and 2.43e-6. Each complete path emits each target
+once and consumes one blank per frame, so the corresponding gradients
+must each sum to the negative loss cotangent. The largest target sum
+error on the first example was 1.58e-5 for NeMo and 1.65e-7 for VTC.
+Replaying the same FP32 inputs in FP64 reduced NeMo's error to 1.25e-14.
+This is consistent with cancellation in the handwritten expression
+that subtracts the sequence log likelihood from a sum of log scores.
+Run `python benchmarks/nemo/repro/lattice_accuracy.py ref` (expected
+FP32 failure) and repeat with `vtc`. This case has no timing ratio.
 
 ### Packed CTC
 
@@ -219,13 +506,13 @@ seed mask suppress it for ignored losses. Empty sequences use an early
 exit, and a shape-derived bound covers every possible frame count on
 a graph replay. The original forward still writes alpha. The combined
 reverse omits its writes and reads no saved alpha. The saved-output
-specialization rejected the nested class loop for 1,027 classes with
-`saved-output-args requires known pointer accesses`. To reproduce this compiler limitation, run
-`python benchmarks/nemo/repro/saved_reduction.py`. A disjoint output
-and one class block pass. With two blocks, the nested loop over a
-read-only input triggers the pointer error. More precise alias analysis
-for pointer bases across loop boundaries could permit reuse. The reverse
-uses a fresh zero buffer even for gaps and slack. A zero-width label array
+specialization used to reject the nested class loop for 1,027 classes
+with `saved-output-args requires known pointer accesses`. Run
+`python benchmarks/nemo/repro/saved_reduction.py`. Dev36 traces nested
+scratch views to their private allocation. Both class-block counts now
+pass. Marking the loss as saved did not change the native reverse
+instructions in the five cases tested. The reverse uses a fresh zero
+buffer even for gaps and slack. A zero-width label array
 gets a one-element unread placeholder because VTC cannot verify disjoint
 storage for an empty tensor and a borrowed output seed.
 
@@ -285,6 +572,37 @@ runner configurations. In the Gaussian TF32 case both had maximum
 relative L2 error 8.21e-4. The FP32 dyadic controls were exact. Separate
 gradient atomics per tile and merging tap layouts are worth profiling.
 
+#### TF32 ReLU boundary
+
+The primary seed is 42. In a second full check at seed 2027, 57/58
+comparisons passed. Both arms failed `subsampling/tf32` on dev37
+and dev38, also reproduced on the unchanged dev35 baseline. The weight gradient
+of the first convolution had relative L2 error 0.002285 and relative
+maximum error 0.006993. Both exceed the original limits of 0.002 and
+0.005. The bias gradient also failed when checked separately.
+
+On the RTX 5090 the generated PTX feeds these FP32 operands directly
+to a TF32 MMA. The [probe](repro/tf32_relu.py) models the effective
+inputs by truncating the last 13 fraction bits of the mel features
+and first convolution weights. This changes two valid ReLU decisions.
+The preactivations at (batch, channel, row, column) = (0, 51, 3, 8)
+and (1, 59, 1, 2) go from +0.000149 to −0.000821 and from −0.000884
+to +0.000387. A small difference in the forward result changes which
+terms contribute to the gradient.
+
+The FP64 model evaluated at the truncated inputs matches the original
+GPU output to 8.7e-8 relative L2 in both arms. Its autograd derivatives
+agree within the same TF32 thresholds, including 4.11e-4 or less for
+the weight gradient in relative L2. This diagnostic accounts for the
+discrepancy. The benchmark still checks the original inputs, and the
+first command below should fail on this stack.
+
+```sh
+python run-benchmark.py nemo --op subsampling --config tf32 --seed 2027 --check-only
+python benchmarks/nemo/repro/tf32_relu.py ref
+python benchmarks/nemo/repro/tf32_relu.py vtc
+```
+
 ### Packed depthwise convolution
 
 Reverse differentiates the original window and row lookup. The unused
@@ -331,12 +649,14 @@ before any contribution is committed. For a longer sequence, parallel
 deterministic reductions and reduced scratch per program could avoid
 both the serialized launches and large temporary allocations.
 
-All four comparison cases passed, including bitwise repeats. The ragged
+All four comparison cases passed, including bitwise repeats. On dev35 the ragged
 113-frame, 44-wide FP32 case used four generated launches and reached a
 maximum relative L2 error of 3.69e-7. Each program reserved 50,688 bytes
 of scratch and reported 432 spills. The default 13-frame case needed one
 launch and 8,576 bytes per program. The original used three launches in
-both cases. A separate 256-wide BF16 probe passed FP64 checks with a
+both cases. [Dev38](#masked-attention) cuts the ragged scratch to 16,896
+bytes and spills to 280 with a maximum relative L2 error of 3.57e-7.
+A separate 256-wide BF16 probe passed FP64 checks with a
 maximum relative L2 error of 0.00278.
 
 The two relevant upstream test classes passed 32 tests including dropout
@@ -360,7 +680,13 @@ Both modes differentiate the same projection, streamed vocabulary
 normalization and score selection. The public forward keeps its original
 log-sum-exp store. Reverse skips the store and recomputes the reduction,
 so the caller no longer retains this output. The optional saved-output
-path hit the same nested-loop pointer analysis error as CTC. A chunk
+path originally hit the same nested-loop pointer analysis error as CTC.
+With dev36, a trial retaining the forward log normalizer and marking
+it as a passive saved output passed the atomic, chunked, production and
+packed FP64 checks. Production still executed the dot loop and four
+reductions, needed 603,648 scratch bytes per program and reported
+308 spills versus 302 without the saved output. The caller keeps the
+existing replay and frees the forward normalizer. A chunk
 offset and a packed/dense switch let the original primal select rows for
 backward-only pruning. Unused rows are masked before replaying the dot.
 An explicit BF16 dot option preserves operand rounding when widening
@@ -393,16 +719,18 @@ Three opportunities stand out on the tested RTX 5090.
   initializes gradients explicitly and resets each autotuning trial.
   Separating the optimization from grid specialization could enable both.
 * Run `python benchmarks/nemo/repro/chunk_resources.py`. The first FP32
-  chunk tile (128, 32, 128 with four warps and four stages) requires
-  114,688 shared bytes in reverse, exceeding the 101,376-byte limit.
+  chunk tile (128, 32, 128 with four warps and four stages) needed
+  114,688 shared bytes in reverse on dev36, exceeding the 101,376-byte
+  limit. It now passes on dev38 with 57,344 shared bytes and 258 spills.
   The comparison uses the second (128, 64, 128 with four warps and three
-  stages) in both arms. This tile works but reports 4,826 spills versus
-  1,190 in the original. This is a scheduling and register pressure issue.
+  stages) in both arms. This tile works but reported 4,826 spills on
+  dev35, 4,464 on dev36 and 274 on dev38 versus 1,190 in the original.
+  Check these two configurations separately when studying register pressure.
 * Run `python run-benchmark.py nemo --op rnnt-joint --config production --check-only`.
-  Reverse used 603,648 bytes of global scratch per program and the phase
-  peaked at 8,630,784 additional bytes versus 5,095,424 originally.
-  Reusing the saved normalization and avoiding physical copies of
-  broadcast inputs could reduce the working set.
+  Dev35 through dev38 used 603,648 bytes of global scratch per program.
+  The backward phase peaked at 8,630,784 additional bytes versus
+  5,095,424 for NeMo. Explore replaying less of the normalization and
+  avoiding physical copies of broadcast inputs.
 
 ### Zero-sized inputs
 
@@ -427,9 +755,9 @@ pruning and mixed-precision projection stay aligned. It keeps NeMo's
 nonpositive log probability limit. The caller scatters packed KL seeds
 onto the lattice and makes the two halves of a chunk contiguous.
 
-Both KL targets must be detached. Passive aliases of the original
-projection inputs and the existing saved log normalizers define each
-target distribution. The replay evaluates the expected difference of
+Each KL direction treats its own target as constant. Use
+`vtc.stop_gradient` on that target's projected logits together with the
+saved log normalizer. The replay evaluates the expected difference of
 the logits against each detached target. It retains the normalization
 terms in each direction because cancellation of their sum in the
 symmetric **value** assumes that both distributions vary. This makes
@@ -444,13 +772,14 @@ only a KL cotangent. Another 57 model-level tests passed, including
 comparisons of training steps, validation, and two-pass pruning.
 
 Run `python run-benchmark.py nemo --op rnnt-joint-kl --config production --check-only`.
-The BF16 generated reverse reserved 596,736 bytes of global scratch per
+The initial BF16 generated reverse reserved 596,736 bytes of global scratch per
 program and the phase used 15,508,992 additional bytes versus 6,008,832
 for the original. The small FP32 chunked variant reported 4,686 spills
-versus 376. Possible compiler work includes eliminating redundant
-projections through passive aliases and scheduling the loop to reduce
-live tiles. A caller-side improvement would let the two halves of a chunk
-keep their original leading offsets, avoiding a temporary concatenation.
+versus 376. The new caller eliminates redundant target projections.
+With the dev38 compiler, the production scratch drops to 299,520 bytes
+per program and peak extra memory drops to 12,833,792 bytes. The FP32
+chunked case reports 28 spills. Letting the two halves of a chunk keep
+their original leading offsets would avoid a temporary concatenation.
 
 All six paired fixed-tile production tests passed as well. Like the
 six tests for the plain projection, they check every candidate that

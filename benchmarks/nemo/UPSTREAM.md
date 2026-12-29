@@ -86,5 +86,6 @@ discrepancy and the switch to FP64 for the production gradient at the
 same tolerance. The frozen checkout is unchanged. The log-probability
 collision regression is new in the fork. Use the separate reference
 diagnostics in the [runner instructions](README.md#reference-diagnostics)
-to reproduce both discrepancies. The fixed seed and CPU FP64 oracle are
-shared between the two checkouts.
+to reproduce both discrepancies and the longer FP32 RNN-T lattice
+diagnostic. The fixed seed and CPU FP64 oracle are shared between the
+two checkouts.
