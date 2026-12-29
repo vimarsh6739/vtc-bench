@@ -14,15 +14,15 @@ A split may itself serve as the derivative of a concat and vice versa. Each is c
 | Multi-launch backward | 13 | One primal compared with all its reference gradient work |
 | Full-precision training surrogate | 1 | FP8 GEMM (12), with separate output and gradient oracles |
 | Missing TLX support | 2 | TMA warp-specialized GEMMs (5, 6) |
-| Additional forward-only AD check | 1 | Ordinary SwiGLU (88), with no timing denominator |
-| Other forward-only entries | 3 | Row quantization (9), mask generation (28), TLX SwiGLU (87) |
+| Additional forward-only AD checks | 2 | Row quantization scale (9) and ordinary SwiGLU (88), with no timing denominator |
+| Other forward-only entries | 2 | Random mask generation (28) and TLX SwiGLU (87) |
 | Backward-only kernels | 21 | Handwritten derivative work |
 | Inline helpers | 28 | Inlined into callers |
 
 The 36 comparison candidates comprise 35 mathematical pullbacks and one
 training surrogate. Of the 35, 33 ran against FP64, including the direct
 launch of the dormant grid. IDs 5 and 6 need the unavailable TLX stack.
-ID 88 adds a separate VTC validation outside this denominator. No timing
+IDs 9 and 88 add VTC validations outside this denominator. No timing
 is assigned to a missing derivative. Each linked commit below belongs to
 the [fork branch](https://github.com/vimarsh6739/generative-recommenders/tree/vtc).
 See the [runner guide](README.md) for the validation protocol.
@@ -46,7 +46,7 @@ a compiler change to run the integrated case on the validation host.
 
 | Area | IDs | Observation and next check |
 |---|---|---|
-| [Passive casts](#fp8-side-outputs-and-training-precision) | 10, 11 | A dead FP8 side output crashes reverse compilation. Check whether the passive cast can be removed before AD. |
+| [Passive casts](#fp8-side-outputs-and-training-precision) | 9, 10, 11 | A dead FP8 side output crashes reverse compilation. Check whether the passive cast can be removed before AD. |
 | [Loop replay](#hstu-attention) | 22, 23 | Moving a guard into the loads eliminated over 1 MiB of scratch per program for 22. Investigate reloading immutable tiles through control flow and the persistent loop. |
 | [Loop bounds and scheduling](#matrix-product-constraints) | 1, 4, 41, 89 | A runtime K can exceed the tape offset range. A valid forward tile can require more shared memory than the GPU provides in reverse. |
 | [Pointer and descriptor activity](#persistent-gemm-investigation) | 4, 44, 73 | Host descriptors cannot carry activity. Device descriptor output omission works on dev33. A [loop](#validation-and-limitations) or [pointer selection](#jagged-tensor-api) can still keep an omitted output live. |
@@ -131,7 +131,7 @@ when interpreting correctness failures.
 
 | ID | Source | Role or callers |
 |---:|---|---|
-| 9 | [`_quantize_fp8_per_row_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L40) | Quantization only, no training pullback. Output pitch fixed in [`921aaf9`](https://github.com/vimarsh6739/generative-recommenders/commit/921aaf937eac2d0d035779e568b7fd1025354dc5). |
+| 9 | [`_quantize_fp8_per_row_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_fp8.py#L40) | Forward only. Scale VJP validated as `fp8-row-scale` ([`ba731b5`](https://github.com/vimarsh6739/generative-recommenders/commit/ba731b543d3fc614ea3556b7c4f89c795db27b95)). Discrete codes passive. Output pitch fixed in [`921aaf9`](https://github.com/vimarsh6739/generative-recommenders/commit/921aaf937eac2d0d035779e568b7fd1025354dc5). |
 | 28 | [`_generate_random_mask`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_hstu_linear.py#L109) | Passive randomness only |
 | 87 | [`_swiglu_fwd_tma_ws_persistent`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L125) | Forward only in the reference. TLX extension and datacenter Blackwell required. |
 | 88 | [`_swiglu_fwd_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_swiglu.py#L598) | Forward only in the reference. Supplemental VTC gradient tested as `swiglu` ([`61fe0c0`](https://github.com/vimarsh6739/generative-recommenders/commit/61fe0c093c1f0045e3f9acef8756de6ea92ae32e)). |
@@ -789,6 +789,33 @@ All five paired cases, including reconstruction of Y, passed. There is
 no direct upstream unit test for this definition.
 
 ### FP8 side outputs and training precision
+
+**9, supplementary scale VJP.** Upstream uses both outputs as passive
+quantization metadata. For a separate correctness check the fork exposes
+`triton_quantize_fp8_per_row_with_scale_grad`. It preserves the existing
+launcher and training semantics. Only the continuous scale receives a
+seed. The VTC reverse uses the same primal with the unused E4M3 cast
+and store specialized out. No straight-through gradient is assigned to
+the codes. Independent FP64 autograd differentiates the row-wise
+absolute maximum, clamped at 1e-12 and divided by 448. All three FP32
+cases passed including clipped rows, tied extrema and a transposed
+513-column input. Maximum relative L2 was 1.27e-7 or less. Fork tests
+also cover padded rows, an empty batch, BF16, FP16 and strided seeds.
+The reference uses the input pitch to store compact codes. A padded
+input can therefore write past the end. The fork uses the output pitch.
+We restrict shared comparisons to the safe layouts.
+
+With seed 42 the scale and its gradients also passed all three cases in
+BF16 and FP16. The strict passive code comparison in `default` and
+`transposed` flagged 3 and 29 BF16 bytes, and 1 and 4 FP16 bytes in
+each checkout. For example, −42 rounds through −42.000004 to −44
+instead of −40. Staging FP32 reciprocal and multiplication on the CPU
+predicted all 44,412 codes in those four cases. The same procedure for
+11 below accounts for 83,394 codes total per checkout.
+
+```sh
+python run-benchmark.py generative-recommenders --op fp8-row-scale --config all --check-only
+```
 
 **10 and 11.** The training contract sends a cotangent to the
 full-precision normalized or gated value. It treats row-wise FP8 codes

@@ -32,8 +32,10 @@ python benchmarks/generative-recommenders/summarize.py --require-suite \
 
 The `single` entries have a single handwritten Triton backward launch.
 The `multi` entries compare the full backward, including reductions or
-multiple PyTorch operations. The `check` entry, `swiglu`, has a forward-only
-reference. Check it with `--check-only`. Timed `--op all` explicitly skips it.
+multiple PyTorch operations. The `check` entries `swiglu` and `fp8-row-scale`
+have forward-only references. The latter differentiates the continuous
+scale and leaves the discrete bytes passive. Use `--check-only` for both.
+Timed `--op all` explicitly skips them.
 The full-precision FP8 training surrogate also has a separate contract label.
 
 Repeat `--op` or select a variant with `--config`. The first listed variant
@@ -78,7 +80,9 @@ and the process exits with status 1. Nonfinite values, shape errors,
 mutations and unexpected launches raise immediately. A timing run aborts
 on a failed check. For example the [position reduction](TRACKING.md#position-embeddings)
 in the frozen implementation fails with `--op position --dtype bfloat16 --check-only`
-while the VTC worker passes.
+while the VTC worker passes. The strict FP64 byte check also flags
+[E4M3FN rounding boundaries](TRACKING.md#fp8-side-outputs-and-training-precision)
+on both arms in some BF16 and FP16 row quantization and gated output cases.
 
 The default captures the backward only, after the real forward. `--mode step`
 captures forward plus backward. Both use a warmed CUDA graph and measure the

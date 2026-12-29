@@ -212,8 +212,8 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         return torch.empty_strided(t.shape, t.stride(), dtype=t.dtype, device="cuda").copy_(t)
 
     inputs = {k: to_cuda(v).requires_grad_(k in active) for k, v in case.tensors.items()}
-    # In the upstream checkout SwiGLU has only a forward. It can still
-    # check the primal and use the same input and seed fingerprints.
+    # The frozen SwiGLU and row quantizer have only a forward. Still
+    # check their primals and use the same input and seed fingerprints.
     differentiated = active if generated or spec.paired else ()
     leaves = tuple(inputs[k] for k in differentiated)
     oracle_inputs = {

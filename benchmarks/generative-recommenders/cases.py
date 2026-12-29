@@ -230,6 +230,11 @@ def make_case(op, config, dtype, seed, *, generated):
             active={"gate-only": ("gate",), "no-gate-grad": ("x", "up")}.get(config),
         )
 
+    if op == "fp8-row-scale":
+        from fp8_cases import fp8_scale
+
+        return fp8_scale(config, generated, rand, Case)
+
     if op == "fp8-addmm-surrogate":
         from fp8_cases import fp8_addmm
 

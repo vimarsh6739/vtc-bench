@@ -13,6 +13,34 @@ def quantize(y):
     return {"codes": codes.double(), "scale": scale}
 
 
+def fp8_scale(config, generated, rand, case):
+    # A gapped row layout has a known out-of-bounds store at the reference
+    # revision. A transposed input exercises its safe contiguous-copy path.
+    x = rand(513, 37).t() if config == "transposed" else rand(43, 75)
+    if config == "ties":
+        x[0].zero_()
+        x[1].fill_(1e-14)
+        x[2:, 0], x[2:, -1] = 8.0, -8.0
+    run = fp8.triton_quantize_fp8_per_row_with_scale_grad if generated else fp8.triton_quantize_fp8_per_row
+    extra = {}
+
+    def forward(x):
+        extra["codes"], scale = run(x)
+        return scale
+
+    def auxiliary(oracle):
+        if oracle is not None:
+            return {"codes": quantize(x.double())["codes"]}
+        return extra
+
+    return case(
+        dict(x=x),
+        forward,
+        lambda x: x.abs().amax(dim=1).clamp_min(1.0e-12) / 448.0,
+        auxiliary=auxiliary,
+    )
+
+
 def fp8_norm(config, rand, case):
     n, d = (63, 93) if config == "tail" else (71, 128)
     inputs = dict(

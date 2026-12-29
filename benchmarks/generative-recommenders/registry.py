@@ -217,6 +217,14 @@ OPS = {
         single=False,
         contract="forward-only-reference",
     ),
+    "fp8-row-scale": Op(
+        "triton/triton_fp8.py",
+        "_quantize_fp8_per_row_kernel",
+        (),
+        ("default", "transposed", "ties"),
+        single=False,
+        contract="forward-only-reference",
+    ),
     "fp8-layer-norm": Op(
         "triton/triton_fp8.py",
         "_layer_norm_fp8_quantize_kernel",

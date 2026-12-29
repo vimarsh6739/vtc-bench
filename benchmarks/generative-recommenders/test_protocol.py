@@ -49,7 +49,7 @@ class ProtocolTest(unittest.TestCase):
                 for config in spec.configs:
                     self.assertEqual(spec.single, len(spec.reference(config)) == 1)
                 if not spec.paired:
-                    self.assertEqual(name, "swiglu")
+                    self.assertIn(name, ("swiglu", "fp8-row-scale"))
                     self.assertEqual(spec.backward, ())
                 elif spec.contract != "vjp":
                     self.assertEqual(name, "fp8-addmm-surrogate")

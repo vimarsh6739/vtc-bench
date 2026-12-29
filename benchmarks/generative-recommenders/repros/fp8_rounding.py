@@ -8,36 +8,39 @@ import torch
 from torch.nn import functional as F
 
 
-def check(config, dtype, seed):
+def check(arm, op, config, dtype, seed):
     from cases import make_case
     from dropout import inline_mask
 
-    case = make_case("fp8-hstu-output", config, dtype, seed, generated=args.arm == "vtc")
+    case = make_case(op, config, dtype, seed, generated=arm == "vtc")
     inputs = case.tensors.values()
     values = [x.double() for x in inputs]
-    math = case.oracle(*values)
+    math = values[0] if op == "fp8-row-scale" else case.oracle(*values)
     exact = case.auxiliary((math,))["codes"].to(torch.float8_e4m3fn)
     case.forward(*(x.cuda() for x in inputs))
     actual = case.auxiliary(None)["codes"].cpu()
 
-    x, u, w, b = values
-    n, width = x.shape
-    gated = F.layer_norm(x, (width,), w, b, 1.0e-6)
-    gate = u.sigmoid() if config == "concat" else F.silu(u)
-    if config == "x":
-        combined = torch.cat([x, gated * gate], 1).float()
+    if op == "fp8-row-scale":
+        combined = math.float()
     else:
-        # Keep the same mathematical activation, then round in the order
-        # used for each FP32 divide on the validation GPU. The generated
-        # machine instructions use a reciprocal followed by a multiply.
-        keep = inline_mask((1 << 40) + seed, n, width, 3, 0.375, 3 * width, False, spacing=width)
-        activation = torch.cat([u, x, gated * gate], 1).float()
-        combined = torch.where(keep, activation * torch.tensor(0.625).reciprocal(), 0.0)
+        x, u, w, b = values
+        n, width = x.shape
+        gated = F.layer_norm(x, (width,), w, b, 1.0e-6)
+        gate = u.sigmoid() if config == "concat" else F.silu(u)
+        if config == "x":
+            combined = torch.cat([x, gated * gate], 1).float()
+        else:
+            # Keep the same mathematical activation, then round in the order
+            # used for each FP32 divide on the validation GPU. The generated
+            # machine instructions use a reciprocal followed by a multiply.
+            keep = inline_mask((1 << 40) + seed, n, width, 3, 0.375, 3 * width, False, spacing=width)
+            activation = torch.cat([u, x, gated * gate], 1).float()
+            combined = torch.where(keep, activation * torch.tensor(0.625).reciprocal(), 0.0)
     maximum = combined.abs().amax(1, keepdim=True).clamp_min(1.0e-12)
     scaled = combined * (maximum.reciprocal() * 448.0)
     predicted = scaled.to(torch.float8_e4m3fn)
     different = exact.view(torch.uint8) != actual.view(torch.uint8)
-    print(args.arm, config, dtype, "FP64 disagreements", int(different.sum()))
+    print(arm, op, config, dtype, "FP64 disagreements", int(different.sum()))
     for row, col in different.nonzero().tolist()[:12]:
         unrounded = 448.0 * math[row, col] / math[row].abs().max()
         print(
@@ -62,4 +65,7 @@ if __name__ == "__main__":
     path = Path(__file__).resolve()
     sys.path[:0] = [str(path.parents[1]), str(path.parents[3] / f"generative-recommenders-{args.arm}")]
     for config, dtype in (("concat", torch.bfloat16), ("replay", torch.bfloat16), ("x", torch.float16)):
-        check(config, dtype, args.seed)
+        check(args.arm, "fp8-hstu-output", config, dtype, args.seed)
+    for dtype in (torch.bfloat16, torch.float16):
+        for config in ("default", "transposed"):
+            check(args.arm, "fp8-row-scale", config, dtype, args.seed)
