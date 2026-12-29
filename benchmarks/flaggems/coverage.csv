@@ -1938,13 +1938,13 @@ ops/i0.py:30:i0_kernel,generic,entry,forward,single,validated,observed,ops/i0.py
 ops/i0.py:120:_i1_approx,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/i0.py:162:_i0_backward_kernel,generic,entry,backward,derivative,comparator,none,,i0,
 ops/i0_.py:28:i0_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/igamma.py:35:igamma_kernel,generic,entry,forward,single,candidate,unique,ops/igamma.py:182:_igamma_backward_kernel,,Only the input activity with a library derivative is comparable.
+ops/igamma.py:35:igamma_kernel,generic,entry,forward,single,validated,observed,ops/igamma.py:182:_igamma_backward_kernel,igamma,
 ops/igamma.py:151:_log_gamma_lanczos,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/igamma.py:182:_igamma_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/igamma.py:182:_igamma_backward_kernel,generic,entry,backward,derivative,comparator,none,,igamma,
 ops/igamma_.py:17:igamma_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/igammac.py:54:igammac_kernel,generic,entry,forward,single,candidate,unique,ops/igammac.py:970:_igammac_backward_kernel,,Only the input activity with a library derivative is comparable.
+ops/igammac.py:54:igammac_kernel,generic,entry,forward,single,validated,observed,ops/igammac.py:970:_igammac_backward_kernel,igammac,
 ops/igammac.py:939:_log_gamma_lanczos,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/igammac.py:970:_igammac_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/igammac.py:970:_igammac_backward_kernel,generic,entry,backward,derivative,comparator,none,,igammac,
 ops/igammac_.py:30:lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/igammac_.py:36:igammac_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/im2col.py:54:im2col_kernel,generic,entry,forward,single,validated,observed,ops/col2im.py:43:col2im_kernel,im2col,

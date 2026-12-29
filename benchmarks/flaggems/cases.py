@@ -4,6 +4,7 @@ if __package__:
     from .contracts import Case, JointJVP, autograd_case
     from . import (
         sparse_reductions,
+        special_functions,
         sparse,
         order_statistics,
         distances,
@@ -25,7 +26,7 @@ if __package__:
     )
 else:
     from contracts import Case, JointJVP, autograd_case
-    import sparse_reductions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
+    import sparse_reductions, special_functions, sparse, order_statistics, distances, geometry, nested, masks, indexing, diagonals, batchnorm, normalization, products, matrices, activation, reductions, losses, movement, pooling, arithmetic
 
 
 PACKED = ("swiglu", "geglu", "reglu")
@@ -66,6 +67,7 @@ WEIGHT_NORM = (
 )
 OPS = (
     *sparse_reductions.OPS,
+    *special_functions.OPS,
     *sparse.OPS,
     *order_statistics.OPS,
     *distances.OPS,
@@ -126,6 +128,7 @@ def make_case(op, config, dtype, generated):
 
     for family in (
         sparse_reductions,
+        special_functions,
         sparse,
         order_statistics,
         distances,

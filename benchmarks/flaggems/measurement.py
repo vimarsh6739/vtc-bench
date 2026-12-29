@@ -249,7 +249,12 @@ def evaluate(case, dtype, generated, seed, repeats):
         raise RuntimeError("Missing Triton primal")
     if fingerprint(args) != original:
         raise AssertionError("Forward modified an input")
-    errors = check(named(y_keys, ys), named(y_keys, expected_y), dtype)
+    oracle_y = (
+        expected_y
+        if case.primal_reference is None
+        else tensors(case.primal_reference(*ref))
+    )
+    errors = check(named(y_keys, ys), named(y_keys, oracle_y), dtype)
     rng = torch.Generator().manual_seed(seed + 1)
     seeds = tuple(
         torch.randn(ys[i].shape, generator=rng, dtype=torch.float32)
@@ -307,6 +312,9 @@ def evaluate(case, dtype, generated, seed, repeats):
     row = dict(
         inputs=fingerprint((*args, *seeds)),
         cotangent_scale=case.cotangent_scale,
+        primal_reference=(
+            case.primal_reference.__name__ if case.primal_reference else "autograd"
+        ),
         shapes={k: list(x.shape) for k, x in case.inputs.items()},
         types={k: str(x.dtype) for k, x in named(y_keys + g_keys, ys + grads).items()},
         active=case.active,

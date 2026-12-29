@@ -22,6 +22,9 @@ class Case:
     capture_graph: bool = True
     match_output_strides: bool = False
     cotangent_scale: float = 1.0
+    # A separate value oracle may be more accurate than the FP64
+    # autograd forward. Keep both comparisons independent of the GPU.
+    primal_reference: Callable | None = None
     phase = "backward"
 
 

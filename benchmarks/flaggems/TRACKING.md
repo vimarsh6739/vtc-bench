@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 554 FP32, 12 FP16, 2 BF16 and 18 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 430 one-to-one backward comparisons
+The current checkpoint contains 556 FP32, 12 FP16, 2 BF16 and 18 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 432 one-to-one backward comparisons
 are the primary group. 154 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 540 distinct differentiated
-definitions. These include 538 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 542 distinct differentiated
+definitions. These include 540 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 540 | Actual differentiated source exercised against FP64 |
-| comparator | 338 | Handwritten side of a validated comparison |
+| validated | 542 | Actual differentiated source exercised against FP64 |
+| comparator | 340 | Handwritten side of a validated comparison |
 | blocked | 24 | Reproduced a limitation on the actual primal |
-| candidate | 37 | Review queue of potential additional pairs |
-| separate | 22,326 | Other roles or blockers documented per definition |
+| candidate | 35 | Review queue of potential additional pairs |
+| separate | 22,324 | Other roles or blockers documented per definition |
 
-The provisional worklist of 601 includes 540 validated definitions and
+The provisional worklist of 601 includes 542 validated definitions and
 24 [reproduced blockers](blockers.csv). Of the
-37 leads, 2 look like direct pairs, 35 need launch accounting, 0
+35 leads, 0 look like direct pairs, 35 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2642,4 +2642,54 @@ python benchmarks/flaggems/reduction_probes.py split
 python run-benchmark.py flaggems --op sparse_sum_rows sparse_sum_dense sparse_sum_full sparse_sum_project --check-only
 python run-benchmark.py flaggems --op sparse_sum_rows_double sparse_sum_dense_double sparse_sum_full_double sparse_sum_project_double --config dense --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test__sparse_sum_backward.py tests/test_sparse_sum.py)
+```
+
+## Regularized incomplete gamma
+
+* Both kernels expose a generated autograd entry on finite positive
+  inputs, with `a` passive and `x` active. The explicit entries avoid
+  changing the separate endpoint convention of the original backward
+  primitives, which clamp zero to a positive floor. There is no fallback
+  in the VTC entries. The lower approximation computes in FP32. Test
+  the common positive domain and both original branches. The lower
+  kernel also passed FP16 and BF16 tails. The upper comparison covers
+  the additional large-shape expansion and equality at `x == a`.
+  The four upstream files reported 230 passes and three skips in
+  quick mode, including dedicated VTC tests.
+* `igamma` has a continued fraction loop inside a block-uniform skip.
+  Dev32 rejects its tape across `scf.yield`. Reverse evaluates both
+  branches with the original lane selection. Strong zero prevents
+  invalid intermediates in inactive terms from contributing NaNs.
+  Examples include `a=2, x=1` and `a=4.125, x=1000`.
+* `igammac` hits the unsupported external `__nv_log1pf` on the
+  asymptotic path. In reverse, factor the square of sigma out of the
+  original 31-term expansion before taking the signed square root.
+  This gives a smooth expression even at equality. The bound on the
+  active region is below 0.32 in absolute sigma. Reuse the forward
+  autotuner's selected launch. The tail chose 256 elements, four warps
+  and two stages for both directions on this machine.
+* The FP64 primal and VJP have different best references. At `a=x=32`
+  CPU PyTorch misses the 70-digit regularized upper integral by
+  3.27e-10 while FlagGems and SciPy agree within 6e-17. Use SciPy
+  for the primal and PyTorch autograd for derivatives. At
+  `a=0.125, x=0.2` with seed −1.5 the frozen FP64 VJP misses numerical
+  differentiation by 1.77e-8, while VTC and PyTorch are within 2e-16.
+  Inspect the reflected Lanczos calculation and constant precision.
+  On 613 values the frozen relative L2 error was 2.52e-9 in the gradient,
+  above the 1e-11 limit. Both VTC FP64 profiles passed. Keep FP64 in
+  the diagnostic, outside the headline comparisons and timing ratios.
+* Inspect reverse scratch and spills before future tuning. In one
+  FP32 tail run the lower and upper launches reported 737,520 and
+  230,400 scratch bytes respectively. The upper FP64 tail used
+  255 registers, 92 spills and 460,800 scratch bytes. These figures
+  depend on specialization and selected launch parameters.
+
+```sh
+python run-benchmark.py flaggems --op igamma igammac --check-only
+python run-benchmark.py flaggems --op igamma --dtype bf16 --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest --quick -q tests/test_igamma{,c,_backward,c_backward}.py)
+python benchmarks/flaggems/igammac_precision.py ref
+python benchmarks/flaggems/igammac_precision.py vtc
+python benchmarks/flaggems/conditional_probe.py branch
+python benchmarks/flaggems/reproduce.py log1p
 ```

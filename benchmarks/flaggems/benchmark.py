@@ -57,6 +57,7 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "igammac",
     "sparse_sum_project",
     "sparse_sum_full",
     "sparse_sum_dense",
