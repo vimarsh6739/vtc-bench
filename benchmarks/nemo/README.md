@@ -82,3 +82,11 @@ the increase in peak PyTorch CUDA memory allocated during a warmed,
 eager backward, above the live allocations just before that call. It
 includes returned gradients and temporary buffers, including scratch
 when allocated through PyTorch. It excludes CUDA driver allocations.
+
+The `rel-pos` cases include both positional factors, packed gaps and
+empty sequences. They use zero dropout for the dense FP64 oracle.
+NeMo's own tests separately reconstruct the exact dropout mask and
+exercise graph replay. The handwritten backward has three Triton calls
+plus GEMMs. The VTC arm has one generated call per query tile, plus
+the GEMMs. The runner checks both launch sequences and compares full
+backward phases. See [TRACKING.md](TRACKING.md) for the scheduling reason.

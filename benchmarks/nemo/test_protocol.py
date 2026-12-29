@@ -42,6 +42,17 @@ class TestProtocol(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             validate_launches(case, launches, False)
 
+    def test_ordered_reverse_dispatch(self):
+        case = SimpleNamespace(primal="_attn", reverse_count=lambda: 2)
+        launches = {"forward": [{"name": "_attn"}], "backward": [{"name": "revdiffe_attn"}] * 2}
+        validate_launches(case, launches, True)
+        launches["backward"].pop()
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, True)
+        launches["backward"].append({"name": "revdiffe_attn_other"})
+        with self.assertRaises(RuntimeError):
+            validate_launches(case, launches, True)
+
     def test_same_inputs_and_ratio_direction(self):
         def arm(times, seed=0):
             return {"signature": {"seed": seed}, "timings": {"backward": {"runs_us": {"phase": times}}}}

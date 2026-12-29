@@ -31,9 +31,9 @@ are additional work and must be accounted for separately.
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/0e6b572e320dae08ee89725d0ea89e02b75bee9a). One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/66663d580a8e16a28d583b103444029c7987e35e). Two launches. Overlapping windows and shared parameter reductions. |
 | packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8892d04834e92233ff8275b76e05738446a39ab4). Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Determinism is required. |
-| rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Testing. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
-| rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Pending. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
-| rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Pending. Same two schedules with paired teacher and student and detached KL targets. |
+| rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/e8605ba812ee463be8eb9f0f57149b620fca9878). Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
+| rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Testing. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
+| rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Testing. Same two schedules with paired teacher and student and detached KL targets. |
 
 `k2/rnnt_logprobs_triton.py` is a compatibility wrapper. The log-probability
 plus KL autograd function launches both underlying primals. The loss from
@@ -258,3 +258,38 @@ Peak additional PyTorch allocations were 1,622,528 versus 3,079,680 bytes
 respectively, and 176,128 versus 125,952 bytes in the smaller FP32 case.
 These exclude driver scratch. Look at spill pressure and deterministic
 scheduling of overlapping reductions before enlarging the windows.
+
+### Packed relative-position attention
+
+The forward still computes the position term with a batched GEMM and
+launches the original online softmax. A shape-derived bound on the ragged
+key loop permits scratch allocation. The quotient for a masked query
+uses denominator one to keep inactive lanes finite. A runtime query tile
+can replace the program index in reverse. No positional matrix or dropout
+mask is retained. The reverse reads the original seed for Philox, takes
+the saved log-sum-exp as passive, and differentiates Q, K, V and the
+position term. It replays the rounded inputs in FP32 to keep large
+cotangents finite before scaling. The two original batched GEMMs then
+propagate through the position factors.
+
+Keys and values are shared across query tiles. To retain deterministic
+accumulation, the caller launches the generated reverse once per query
+tile in order, with heads and utterances in parallel. No zero-on-entry
+promise applies across that sequence. The forward and reverse keep their
+original tile ladders and retry a smaller tile on a shared memory error
+before any contribution is committed. For a longer sequence, parallel
+deterministic reductions and reduced scratch per program could avoid
+both the serialized launches and large temporary allocations.
+
+All four comparison cases passed, including bitwise repeats. The ragged
+113-frame, 44-wide FP32 case used four generated launches and reached a
+maximum relative L2 error of 3.69e-7. Each program reserved 50,688 bytes
+of scratch and reported 432 spills. The default 13-frame case needed one
+launch and 8,576 bytes per program. The original used three launches in
+both cases. A separate 256-wide BF16 probe passed FP64 checks with a
+maximum relative L2 error of 0.00278.
+
+The two relevant upstream test classes passed 32 tests including dropout
+mask parity, CUDA graphs, non-current devices, tile retries and a production
+batch with more than 83,000 tokens. The 64-bit offset stress test skipped
+on the 32 GiB GPU because its test fixture requires 64 GiB.

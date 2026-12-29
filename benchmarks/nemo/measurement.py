@@ -65,8 +65,10 @@ def validate_launches(case, launches, generated):
     if forward != (case.primal,):
         raise RuntimeError(f"Unexpected forward dispatch {forward}")
     if generated:
-        if len(backward) != 1 or not backward[0].startswith("revdiffe") or case.primal not in backward[0]:
-            raise RuntimeError(f"Expected one VTC derivative of {case.primal}, got {backward}")
+        count = case.reverse_count() if getattr(case, "reverse_count", None) else 1
+        names = ("revdiffe" + case.primal,) * count
+        if backward != names:
+            raise RuntimeError(f"Expected {count} VTC reverse launches of {case.primal}, got {backward}")
     elif backward != case.backward:
         raise RuntimeError(f"Expected {case.backward}, got {backward}")
 

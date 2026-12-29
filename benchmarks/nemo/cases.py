@@ -12,6 +12,7 @@ CONFIGS = {
     "depthwise": ("fp32", "asymmetric", "bf16", "fp16"),
     "subsampling": ("fp32", "causal", "tf32", "bf16", "fp16"),
     "packed-depthwise": ("fp32", "causal", "bf16", "fp16", "width32"),
+    "rel-pos": ("fp32", "ragged", "bf16", "fp16"),
 }
 
 
@@ -34,6 +35,7 @@ class Case:
     tuners: dict = field(default_factory=dict)
     dyadic_seeds: bool = False
     deterministic: bool = False
+    reverse_count: Callable | None = None
 
 
 def configure_tuning(module, autotune):
@@ -376,6 +378,67 @@ def make_case(op, config, autotune=False):
             ("_window_kernel", "_filter_grad_kernel"),
             precision,
             deterministic=True,
+        )
+
+    if op == "rel-pos":
+        import triton
+        from nemo.collections.asr.parts.triton import rel_pos_attention as attention
+
+        n, d = (113, 44) if config == "ragged" else (13, 32)
+        if config in ("bf16", "fp16"):
+            n, d = 67, 64
+        heads = 2
+        scale = d**-0.5
+        total = 2 * n + 2
+        active = ("q", "k", "v", "pos_query", "pos_emb")
+        tensors = {
+            name: torch.randn(total if name != "pos_emb" else 2 * n - 1, heads, d).to(dtype)
+            for name in active
+        }
+        tensors.update(
+            starts=torch.tensor([0, n + 1, n + 1, 2 * n], dtype=torch.int32),
+            lengths=torch.tensor([n, 0, n // 2, 1], dtype=torch.int32),
+        )
+
+        def forward(q, k, v, pos_query, pos_emb, starts, lengths):
+            return attention.packed_rel_pos_attention(
+                q, k, v, pos_query, pos_emb, starts, lengths, n, scale=scale, check_lengths=False
+            )
+
+        def reference(q, k, v, pos_query, pos_emb, starts, lengths):
+            out = torch.zeros_like(q)
+            for start, length in zip(starts.tolist(), lengths.tolist(), strict=True):
+                if not length:
+                    continue
+                rows = slice(start, start + length)
+                index = torch.arange(length)
+                offsets = n - 1 + index[None, :] - index[:, None]
+                content = torch.einsum("ihd,jhd->hij", q[rows], k[rows])
+                position = torch.einsum("ihd,ijhd->hij", pos_query[rows], pos_emb[offsets])
+                scores = ((content + position) * scale).softmax(-1)
+                out[rows] = torch.einsum("hij,jhd->ihd", scores, v[rows])
+            return out
+
+        def reverse_count():
+            # The generated reverse schedules query tiles in order.
+            padded = attention._head_dim_block(d)
+            key = ("reverse", torch.cuda.current_device(), dtype, padded)
+            ladder = attention.BACKWARD_TILES if padded <= 64 else attention.BACKWARD_TILES_WIDE
+            tile = ladder[attention._tiles_in_use[key]][0]
+            return triton.cdiv(n, tile)
+
+        return Case(
+            tensors,
+            active,
+            ("out",),
+            forward,
+            reference,
+            {"scale": scale, "max_seqlen": n, "dropout_p": 0.0, "check_lengths": False},
+            "_forward_kernel",
+            ("_delta_kernel", "_dkv_kernel", "_dq_kernel"),
+            precision,
+            deterministic=True,
+            reverse_count=reverse_count,
         )
 
     raise ValueError(op)
