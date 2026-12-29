@@ -134,6 +134,49 @@ The code hash covers the native text section when `llvm-readobj` is available
 and the complete cubin otherwise. Correctness always reruns. Use `--retime`
 to replace a matching measurement. `--check-only` skips the timing cache.
 
+## Sinkhorn JVP performance
+
+On an RTX 5090, both kernels use the fixed 16 × 64 preset, four warps,
+three stages and grid (16, 9). The table gives warmed kernel times in µs
+for the 2D problems above with seed 42. Each VTC ratio uses the handwritten
+upstream kernel measured in the same run. Geometry preparation and the
+final cost sum are outside the measured kernel.
+
+| Kernel | VTC build | Upstream (µs) | VTC (µs) | VTC / upstream |
+| --- | --- | ---: | ---: | ---: |
+| [Update][sink-update] | dev29 | 7.968 | 12.384 | 1.554× |
+| Update | dev30 | 7.937 | 4.320 | 0.544× |
+| [Row cost][sink-cost] | dev29 | 7.425 | 10.816 | 1.457× |
+| Row cost | dev30 | 7.455 | 3.552 | 0.476× |
+
+[Dev30](https://github.com/EnzymeAD/vtc/commit/a5607c1c7ad1125ef8bd942e54dd88dbe30d8cff) uses two pre-AD
+rewrites under `fast_math=True`. The caller and primal sources stayed fixed.
+
+* [Expanding the two active coordinates](https://github.com/EnzymeAD/Enzyme-JAX/commit/a06e38aa20df36830f18c3078656b0ab693f1c3c)
+  removes all three 32-wide padded dots in the JVP. Both kernels go from
+  eight spills to zero. This change alone took update to 6.304 µs and cost
+  to 3.520 µs.
+* [Detaching the cancelling shifts](https://github.com/EnzymeAD/Enzyme-JAX/commit/cdfef9b59f0d576b4d63e4754f6cb85cde6932cd)
+  in the online log-sum-exp takes update from five reductions to three.
+  On its own it took 11.008 µs. Cost has no such recurrence.
+
+Reversing measurement order gave 0.542× for update and 0.472× for cost.
+Both sides passed the independent FP64 checks for seeds 42 and 47.
+Dot expansion can change FP32 rounding. These fixed-step tests do not
+measure how rounding affects convergence near a solver tolerance.
+Of 14 fixed-schedule JVPs, only these two changed native code from dev29.
+The other 12 were checked without retiming.
+
+The 16 × 64 preset was fastest for both sides across the three upstream
+tiles. In three separate autotuning runs, VTC cost selected 16 × 32 twice
+(4.608–4.640 µs) and 16 × 64 once (3.520 µs).
+
+```sh
+git submodule update --init -- DrainSinkhorn-ref DrainSinkhorn-vtc
+python run-benchmark.py jvp --op sink-update --retime
+python run-benchmark.py jvp --op sink-cost --retime
+```
+
 ## Verified setup
 
 On an RTX 5090 with VTC dev29 and Triton 3.9, seeds 42 and 47 passed all

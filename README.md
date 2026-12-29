@@ -30,7 +30,7 @@ python run-benchmark.py jvp --op qgdn-pre
 
 ## Artifact evaluation
 
-Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev29`](https://github.com/EnzymeAD/vtc/commit/80a360a1c07281b327948e0cc6f8e86e6c14a621), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
+Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev30`](https://github.com/EnzymeAD/vtc/commit/a5607c1c7ad1125ef8bd942e54dd88dbe30d8cff), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
 
 For an editable install with a sibling VTC checkout, install the [build prerequisites](https://github.com/EnzymeAD/vtc#install) and run from this repository's root.
 

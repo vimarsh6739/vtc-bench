@@ -71,8 +71,8 @@ python benchmarks/fla/loss_backward.py grpo
 For CE, `--combined` withholds the existing log-sum-exp (LSE) from the
 VTC backward. The default declares `saved_output_args=("lse",)` and
 passes `vtc.Const(lse)` when the forward LSE is available. The FLA
-reference always receives its LSE. With the
-[pinned VTC dev29](https://github.com/EnzymeAD/vtc/commit/80a360a1c07281b327948e0cc6f8e86e6c14a621),
+reference always receives its LSE. With
+[VTC dev29](https://github.com/EnzymeAD/vtc/commit/80a360a1c07281b327948e0cc6f8e86e6c14a621),
 combined reverse uses two row reductions. The saved LSE replaces the
 maximum and leaves one reduction. The CE forward and saved state
 stay unchanged.
