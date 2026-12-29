@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 695 FP32, 13 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 540 one-to-one backward comparisons
-are the primary group. 216 comparisons include more than one backward
+The current checkpoint contains 701 FP32, 13 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 545 one-to-one backward comparisons
+are the primary group. 217 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 599 distinct differentiated
-definitions. These include 597 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 600 distinct differentiated
+definitions. These include 598 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 599 | Actual differentiated source exercised against FP64 |
-| comparator | 400 | Handwritten side of a validated comparison |
+| validated | 600 | Actual differentiated source exercised against FP64 |
+| comparator | 403 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 8 | Review queue of potential additional pairs |
-| separate | 22,231 | Other roles or blockers documented per definition |
+| candidate | 7 | Review queue of potential additional pairs |
+| separate | 22,228 | Other roles or blockers documented per definition |
 
-The provisional worklist of 634 includes 599 validated definitions and
+The provisional worklist of 634 includes 600 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-8 leads, 0 look like direct pairs, 8 need launch accounting, 0
+7 leads, 0 look like direct pairs, 7 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3226,4 +3226,40 @@ python benchmarks/flaggems/exp_probe.py intrinsic --double
 python benchmarks/flaggems/squaring_probe.py  # unrecognized bound
 python benchmarks/flaggems/squaring_probe.py --integer-bound
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{exp,linalg_matrix_exp,linalg_matrix_exp_backward}.py)
+```
+
+### Ragged embedding bags
+
+The original weighted sum, unweighted sum, mean and maximum share one
+definition. The VTC call uses one program per feature tile with a private
+mapping, lengths and optional winner storage. The arbitrary-start ragged
+loop produced `Triton tape exceeds the scratch offset range`. A zero-based
+loop over the number of remaining indices bounded by the total count
+keeps the same indexing. The backward starts at already validated inputs.
+The original forward still handles malformed indices and offsets.
+
+The new dense node supports table-only, sample-only and joint activity.
+A separate sample-only case calls the original standalone API. It can
+differentiate at zero samples because the weighted sum is linear in them.
+With a sorted mapping and absent offsets the fork recovers boundaries
+using searchsorted. The unmodified dense helper is the timing reference
+for the table branch. It has neither the original table nor the offsets.
+The original sparse and frequency-scaled helpers remain separate contracts.
+Frequency weighting is an imposed gradient convention and sparse output
+needs a different representation. No derivative in these six cases calls
+either path. The auxiliary mapping, sizes and winners are compared exactly,
+including the first winning row in a tie, a padded bag and an empty bag.
+
+The checks passed FP32, FP16 and BF16 tails and dense FP32. The three
+upstream files passed 694 tests with 221 skips including vendor-specific
+and invalid-input coverage. Independent activity and mutation tests include
+FP64. Timing smokes covered maximum, the standalone sample rule and the
+two-launch comparator for joint activity. A future compiler investigation
+could reduce ragged scratch by using a per-bag trip bound instead of the
+global index count.
+
+```bash
+python run-benchmark.py flaggems --op embedding_bag_{sum,mean,max,weighted,sample,joint} --dtype bf16 --check-only
+python run-benchmark.py flaggems --op embedding_bag_max embedding_bag_sample embedding_bag_joint --replays 7
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_embedding_bag{,_per_sample_weights_backward,_dense_backward}.py)
 ```

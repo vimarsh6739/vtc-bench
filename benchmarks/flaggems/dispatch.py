@@ -74,6 +74,10 @@ def verify_dispatch(entry, row):
         ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
         if derivatives != ordered:
             raise RuntimeError(f"Wrong convolution backward order {derivatives}")
+    if row["op"].startswith("embedding_bag_") and not generated:
+        ordered = [k.rsplit(":", 1)[-1] for k in entry["handwritten"].split("|")]
+        if derivatives != ordered:
+            raise RuntimeError(f"Wrong embedding-bag activity {derivatives}")
     if row["op"] == "transpose2d_scatter":
         if forward != ["_conv_transpose2d_scatter_init_kernel", primal]:
             raise RuntimeError(
