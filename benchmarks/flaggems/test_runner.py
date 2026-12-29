@@ -199,3 +199,20 @@ def test_generated_postprocessing_must_match_declared_sequence():
         separate_postprocess([ad, *post[::-1]], sums)
     with pytest.raises(RuntimeError):
         separate_postprocess([ad, *post[:-1]], sums)
+
+
+def test_nonfinite_launch_constants_are_valid_json():
+    import json
+    from .measurement import scalar_metadata
+
+    values = scalar_metadata(
+        (1, False, 0.125, float("inf"), -float("inf"), float("nan"), object())
+    )
+    assert json.loads(json.dumps(values, allow_nan=False)) == [
+        1,
+        False,
+        0.125,
+        "inf",
+        "-inf",
+        "nan",
+    ]

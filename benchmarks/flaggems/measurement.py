@@ -1,6 +1,7 @@
 """Independent FP64 checks, launch accounting and warmed GPU timing."""
 
 from hashlib import sha256
+import math
 from statistics import median
 from unittest.mock import patch
 
@@ -56,6 +57,15 @@ def check(actual, expected, dtype):
     return errors
 
 
+def scalar_metadata(args):
+    """Preserve legitimate infinite norm orders in strict JSON."""
+    return [
+        str(x) if isinstance(x, float) and not math.isfinite(x) else x
+        for x in args
+        if isinstance(x, (int, float))
+    ]
+
+
 def observe(fn):
     from triton.compiler.compiler import CompiledKernel
 
@@ -70,7 +80,7 @@ def observe(fn):
             dict(
                 kernel=kernel.name,
                 grid=list(grid),
-                scalars=[x for x in args if isinstance(x, (int, float))],
+                scalars=scalar_metadata(args),
                 warps=meta.num_warps,
                 stages=meta.num_stages,
                 shared=meta.shared,

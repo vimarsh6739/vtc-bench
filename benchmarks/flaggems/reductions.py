@@ -30,7 +30,23 @@ LSE = (
     "logsumexp_strided",
     "logsumexp_multi",
 )
+VECTOR = (
+    "vector_l2",
+    "vector_l2_full",
+    "vector_max",
+    "vector_min",
+    "vector_max_full",
+    "vector_min_full",
+    "vector_l1",
+    "vector_l1_full",
+)
 OPS = (
+    *VECTOR,
+    "norm",
+    "norm_l1",
+    "norm_strided",
+    "norm_max",
+    "linalg_norm",
     *LSE,
     "special_logsumexp",
     "special_logsumexp_non_inner",
@@ -54,6 +70,90 @@ def make(op, config, rand, generated):
     from importlib import import_module
     import torch
 
+    if op == "linalg_norm":
+        mod = import_module("flag_gems.ops.linalg_norm")
+        if not generated:
+            from flag_gems.ops.vector_norm import linalg_vector_norm_backward as manual
+        x = rand(7, 13, 41) if config == "tail" else rand(16, 64, 128)
+        x[0] = 0
+
+        def backward(xs, ys, dy):
+            if generated:
+                return mod.linalg_norm_one_vjp(dy[0], xs[0], ys[0], 1)
+            return manual(dy[0], xs[0], ys[0], 1, 1)
+
+        return Case(
+            {"x": x},
+            ("x",),
+            lambda x: mod.linalg_norm(x, 1, 1),
+            lambda x: torch.linalg.norm(x, 1, 1),
+            backward,
+        )
+    if op in ("norm", "norm_l1", "norm_strided", "norm_max"):
+        mod = import_module("flag_gems.ops.norm")
+        shape = (7, 13, 41) if config == "tail" else (16, 64, 128)
+        p = 1 if op == "norm_l1" else (float("inf") if op == "norm_max" else 2)
+        dim = None if op == "norm" else ((0, 2) if op == "norm_strided" else 2)
+        x = rand(*shape)
+        if op == "norm_max":
+            x = x.clamp(-3, 3)
+            x[:, :, 0] = 4
+            x[::2, :, -1] = -4
+        else:
+            x[0] = 0
+
+        def forward(x):
+            return mod.norm(x, p, dim)
+
+        def gold(x):
+            return torch.linalg.vector_norm(x, p, dim)
+
+        if generated:
+            return Case(
+                {"x": x},
+                ("x",),
+                forward,
+                gold,
+                lambda xs, ys, dy: mod.norm_primal_vjp(dy[0], xs[0], ys[0], p, dim),
+                generated_launches=2,
+                replay_launches=1,
+            )
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            forward,
+            gold,
+            handwritten_launches=2 if op == "norm_max" else 1,
+        )
+    if op in VECTOR:
+        mod = import_module("flag_gems.ops.vector_norm")
+        fn = mod.vector_norm_vtc if generated else mod.linalg_vector_norm
+        p = {"l2": 2, "l1": 1, "max": float("inf"), "min": -float("inf")}[
+            op.split("_")[1]
+        ]
+        full = op.endswith("_full")
+        shape = (19, 73) if config == "tail" else (128, 256)
+        x = rand(*shape)
+        dim = None if full else 1
+        if p == float("inf"):
+            # Equal magnitudes, including unequal counts across tiles.
+            x = x.clamp(-3.5, 3.5)
+            x[:, 0] = 4
+            x[::2, -1] = -4
+        elif p == -float("inf"):
+            x = x.abs() + 0.5
+            x[:, 0] = 0.125
+            x[::2, -1] = -0.125
+        else:
+            x[0] = 0
+        return autograd_case(
+            {"x": x},
+            ("x",),
+            lambda x: fn(x, p, dim),
+            lambda x: torch.linalg.vector_norm(x, p, dim),
+            generated_launches=2 if full else 1,
+            replay_launches=int(full),
+        )
     if op.startswith("special_logsumexp"):
         mod = import_module("flag_gems.ops.special_logsumexp")
         shape = (11, 17, 41) if config == "tail" else (16, 32, 128)

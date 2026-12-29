@@ -2272,7 +2272,7 @@ ops/linalg_matrix_sqrth.py:255:_sqrth_div_kernel,generic,entry,backward,derivati
 ops/linalg_matrix_sqrth.py:269:_sqrth_project_kernel,generic,entry,forward,stage,separate,family,ops/linalg_matrix_sqrth.py:237:_sqrth_embed_kernel|ops/linalg_matrix_sqrth.py:255:_sqrth_div_kernel|ops/linalg_matrix_sqrth.py:299:_sqrth_backward_fused_kernel,,Manual backward solves in the eigenbasis.
 ops/linalg_matrix_sqrth.py:299:_sqrth_backward_fused_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/linalg_multi_dot.py:33:_multi_dot_mm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/linalg_norm.py:33:v_norm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/linalg_norm.py:33:v_norm_kernel,generic,entry,forward,unpaired,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,linalg_norm,
 ops/linalg_pinv.py:55:_jacobi_pinv_kernel,generic,entry,forward,factorization,separate,family,ops/linalg_pinv.py:548:_pinv_backward_fused_kernel|ops/linalg_pinv.py:627:_pinv_backward_bmm_kernel|ops/linalg_pinv.py:708:_pinv_backward_eye_minus_kernel,,Implicit derivative through a solver or factorization
 ops/linalg_pinv.py:209:_eye_init_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/linalg_pinv.py:234:_jacobi_round_kernel,generic,entry,forward,stage,separate,family,ops/linalg_pinv.py:548:_pinv_backward_fused_kernel|ops/linalg_pinv.py:627:_pinv_backward_bmm_kernel|ops/linalg_pinv.py:708:_pinv_backward_eye_minus_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
@@ -2735,11 +2735,11 @@ ops/nonzero_static.py:290:_nonzero_static_write_small_counts_kernel,generic,entr
 ops/nonzero_static.py:369:_nonzero_static_write_generic_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/norm.py:28:linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/norm.py:39:_empty_value,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
-ops/norm.py:45:_partials,generic,entry,forward,stage,separate,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/norm.py:78:_finish,generic,entry,forward,stage,separate,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/norm.py:162:_gradient,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/norm.py:226:_count_ties,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/norm.py:287:_l2,generic,entry,forward,single,candidate,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,,"Check launch, activities and independent math"
+ops/norm.py:45:_partials,generic,entry,forward,stage,validated,observed,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties|ops/norm.py:287:_l2,norm|norm_l1|norm_max|norm_strided,
+ops/norm.py:78:_finish,generic,entry,forward,stage,validated,observed,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties|ops/norm.py:287:_l2,norm|norm_l1|norm_max|norm_strided,
+ops/norm.py:162:_gradient,generic,entry,backward,derivative,comparator,none,,norm_l1|norm_max|norm_strided,
+ops/norm.py:226:_count_ties,generic,entry,backward,derivative,comparator,none,,norm_max,
+ops/norm.py:287:_l2,generic,entry,forward,single,candidate,family,ops/norm.py:162:_gradient|ops/norm.py:226:_count_ties,norm,"Check launch, activities and independent math"
 ops/norm_except_dim.py:27:_acc_inner_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/norm_except_dim.py:60:_acc_outer_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/norm_except_dim.py:90:_fused_inner_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3787,24 +3787,24 @@ ops/vdot.py:169:reduce_kernel,generic,entry,forward,stage,separate,family,ops/vd
 ops/vdot.py:188:dot_kernel_fp32,generic,entry,forward,single,candidate,explicit,ops/vdot_backward.py:57:_vdot_bwd_real_kernel,,"Check launch, activities and independent math"
 ops/vdot_backward.py:57:_vdot_bwd_real_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/vdot_backward.py:88:_vdot_bwd_complex_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/vector_norm.py:34:l2_norm_kernel,generic,entry,forward,single,candidate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Check launch, activities and independent math"
-ops/vector_norm.py:61:l2_norm_kernel_1,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vector_norm.py:80:l2_norm_kernel_2,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vector_norm.py:97:max_norm_kernel,generic,entry,forward,selection,candidate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/vector_norm.py:124:max_norm_kernel_1,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vector_norm.py:143:max_norm_kernel_2,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vector_norm.py:160:min_norm_kernel,generic,entry,forward,selection,candidate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Check ties, saved indices and exact subgradient semantics"
-ops/vector_norm.py:187:min_norm_kernel_1,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vector_norm.py:206:min_norm_kernel_2,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/vector_norm.py:34:l2_norm_kernel,generic,entry,forward,single,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l2,
+ops/vector_norm.py:61:l2_norm_kernel_1,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l2_full,
+ops/vector_norm.py:80:l2_norm_kernel_2,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l2_full,
+ops/vector_norm.py:97:max_norm_kernel,generic,entry,forward,selection,validated,observed,ops/vector_norm.py:428:_vnorm_backward_inf_kernel,vector_max,
+ops/vector_norm.py:124:max_norm_kernel_1,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:428:_vnorm_backward_inf_kernel,vector_max_full,
+ops/vector_norm.py:143:max_norm_kernel_2,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:428:_vnorm_backward_inf_kernel,vector_max_full,
+ops/vector_norm.py:160:min_norm_kernel,generic,entry,forward,selection,validated,observed,ops/vector_norm.py:428:_vnorm_backward_inf_kernel,vector_min,
+ops/vector_norm.py:187:min_norm_kernel_1,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:428:_vnorm_backward_inf_kernel,vector_min_full,
+ops/vector_norm.py:206:min_norm_kernel_2,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:428:_vnorm_backward_inf_kernel,vector_min_full,
 ops/vector_norm.py:223:l0_norm_kernel,generic,entry,forward,discrete,separate,host,@ops/vector_norm.py:610:_launch_vector_norm_backward|@ops/vector_norm.py:656:linalg_vector_norm_backward|@ops/vector_norm.py:700:backward,,Discrete inputs or outputs
 ops/vector_norm.py:250:l0_norm_kernel_1,generic,entry,forward,discrete,separate,host,@ops/vector_norm.py:610:_launch_vector_norm_backward|@ops/vector_norm.py:656:linalg_vector_norm_backward|@ops/vector_norm.py:700:backward,,Discrete inputs or outputs
 ops/vector_norm.py:270:l0_norm_kernel_2,generic,entry,forward,discrete,separate,host,@ops/vector_norm.py:610:_launch_vector_norm_backward|@ops/vector_norm.py:656:linalg_vector_norm_backward|@ops/vector_norm.py:700:backward,,Discrete inputs or outputs
-ops/vector_norm.py:287:v_norm_kernel,generic,entry,forward,single,candidate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Check launch, activities and independent math"
-ops/vector_norm.py:316:l1_norm_kernel_1,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/vector_norm.py:337:l1_norm_kernel_2,generic,entry,forward,stage,separate,family,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel|ops/vector_norm.py:428:_vnorm_backward_inf_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
+ops/vector_norm.py:287:v_norm_kernel,generic,entry,forward,single,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l1,
+ops/vector_norm.py:316:l1_norm_kernel_1,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l1_full,
+ops/vector_norm.py:337:l1_norm_kernel_2,generic,entry,forward,stage,validated,observed,ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,vector_l1_full,
 ops/vector_norm.py:352:_vnorm_sign,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/vector_norm.py:428:_vnorm_backward_inf_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/vector_norm.py:360:_vnorm_backward_elementwise_kernel,generic,entry,backward,derivative,comparator,none,,linalg_norm|vector_l1|vector_l1_full|vector_l2|vector_l2_full,
+ops/vector_norm.py:428:_vnorm_backward_inf_kernel,generic,entry,backward,derivative,comparator,none,,vector_max|vector_max_full|vector_min|vector_min_full,
 ops/view_as_complex_copy.py:43:_view_as_complex_copy_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/view_as_complex_copy.py:71:_view_as_complex_copy_strided_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/view_as_real_copy.py:43:_view_as_real_copy_contig_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

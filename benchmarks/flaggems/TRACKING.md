@@ -9,11 +9,11 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 226 FP32 and one FP16 tail comparisons. Both checkouts
-passed independent FP64 checks. The 195 one-to-one backward comparisons
-are the primary group. 30 comparisons include more than one backward
+The current checkpoint contains 239 FP32 and one FP16 tail comparisons. Both checkouts
+passed independent FP64 checks. The 200 one-to-one backward comparisons
+are the primary group. 38 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 229 distinct differentiated
+Counting shared primals once, the cases exercise 244 distinct differentiated
 definitions. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 229 | Actual differentiated source exercised against FP64 |
-| comparator | 166 | Handwritten side of a validated comparison |
+| validated | 244 | Actual differentiated source exercised against FP64 |
+| comparator | 170 | Handwritten side of a validated comparison |
 | blocked | 11 | Reproduced a limitation on the actual primal |
-| candidate | 225 | Review queue of potential additional pairs |
-| separate | 22,632 | Other roles or blockers documented per definition |
+| candidate | 221 | Review queue of potential additional pairs |
+| separate | 22,617 | Other roles or blockers documented per definition |
 
-The provisional worklist of 465 includes 229 validated definitions and
+The provisional worklist of 476 includes 244 validated definitions and
 11 [reproduced blockers](blockers.csv). Of the
-225 leads, 90 look like direct pairs, 98 need launch accounting, 37
+221 leads, 88 look like direct pairs, 98 need launch accounting, 35
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -991,4 +991,49 @@ python run-benchmark.py flaggems --op logsumexp --op logsumexp_multi --check-onl
 python run-benchmark.py flaggems --op cartesian_prod_generic --op flip --replays 7
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_logsumexp.py -k 'backward or vtc')
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_cartesian_prod.py tests/test_mul.py -k 'cartesian_prod or backward or vtc')
+```
+
+### Norms and reduction contracts
+
+The vector path retains FlagGems' row tuner or full two-stage reduction
+and the original compressed input and norm. `vector_norm_vtc` applies a
+generated VJP. Full reductions locally recompute their partials. The
+strided `norm_primal_vjp` handles the independent tensor reduction and
+`linalg_norm_one_vjp` covers the separate linalg unit-order kernel.
+The two-stage norm plan uses the square root for order 2 and strong
+zero propagation at the origin. Order 1 evaluates the identity power
+explicitly. Other general powers still encounter the external pow call.
+The new entries reject unsupported orders. The original APIs retain
+their existing configurations.
+
+The quick vector norm suite passed 324 tests. The eight vector cases
+also passed both checkouts at FP32 (tail and dense) and BF16 (tail).
+Five norm and linalg cases cover full, strided, unit and tied reductions.
+Infinite launch constants are recorded as strings to keep strict JSON.
+
+| Independent probe | Observed on dev32 | Implication |
+| --- | --- | --- |
+| `max_runtime` vs `max_static` | The runtime loop reports a memref.alloc scratch offset overflow. A static bound passes. | Reverse scratch planning. Specialize the loop bound in the affected primals. |
+| `abs_zero` vs `abs_guard` | All 32 gradients at zero disagree with the zero subgradient. Explicitly selecting zero there passes. | Caller choice of subgradient. Applied to absolute norms. |
+| `nested_ties` vs `flat_ties` | Three maxima at 0, 1 and 31 receive fractions 1/4, 1/4, 1/2 from nested maxima. The flat maximum gives 1/3 each. | Each local rule is consistent. Equal global ties require one reverse tile, currently limited to 65,536 values for extrema. A tie-count-aware reduction could extend this. |
+| `split` vs `gather` | Missing adjoint for tt.split. Two gathers pass. | Missing AD support for packed loads. |
+| `product`, `product_zero`, `product_zeros`, `scan`, `product_scan` | All agree with FP64, including one and two zero factors. | Use native reductions and scans before considering primal changes. |
+
+Run a failing probe individually to expose the exception or disagreement.
+
+```bash
+python benchmarks/flaggems/reduction_probes.py nested_ties
+python benchmarks/flaggems/reduction_probes.py flat_ties
+python run-benchmark.py flaggems --op vector_l2_full --op vector_max --op norm_strided --op linalg_norm --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_linalg_vector_norm_backward.py)
+```
+
+The separate norm, norm_backward and linalg_norm quick suites passed
+248 tests with 13 skips. Six SVD reference cases initially failed
+before dispatch because cuSolver could not resolve
+`cublasSetEnvironmentMode`. The following process-local selection of
+matching CUDA 12.9 libraries resolved those failures.
+
+```bash
+(cd flaggems-vtc && LD_PRELOAD=/usr/local/cuda-12.9/lib64/libcublasLt.so.12:/usr/local/cuda-12.9/lib64/libcublas.so.12 PYTHONPATH=src python -m pytest -q --quick tests/test_{norm,norm_backward,linalg_norm}.py)
 ```
