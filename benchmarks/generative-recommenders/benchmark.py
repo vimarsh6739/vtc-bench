@@ -136,6 +136,7 @@ def worker(arm, request, result):
                 arm == "vtc",
                 request["mode"],
                 request["repetitions"],
+                request.get("check_replays", False),
             )
             report["rows"].append(row)
     result.write_text(json.dumps(report, allow_nan=False))
@@ -172,6 +173,13 @@ def pair(ref, vtc, request):
             raise ValueError(f"{key} mismatch in outputs")
         if a.get("dispatch") != b.get("dispatch"):
             raise ValueError(f"{key} dispatch mismatch")
+        if request.get("check_replays") and a["contract"] != "forward-only-reference":
+            expected = {
+                "backward": {"backend": "cuda-graph", "count": 3},
+                "step": {"backend": "eager" if key[0] == "helion-split" else "cuda-graph", "count": 3},
+            }
+            if a.get("replays") != expected or b.get("replays") != expected:
+                raise ValueError(f"{key} incomplete or inconsistent replay checks")
         ratios = {}
         passed = not (a.get("validation_failures") or b.get("validation_failures"))
         if request["mode"] != "check":
@@ -199,6 +207,11 @@ def main():
     parser.add_argument("--dtype", choices=["float32", "float16", "bfloat16"], default="float32")
     parser.add_argument("--mode", choices=["backward", "step"], default="backward")
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument(
+        "--check-replays",
+        action="store_true",
+        help="also verify backward and step replays for each pair, implies --check-only",
+    )
     parser.add_argument("--repetitions", type=int, default=17)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -215,7 +228,7 @@ def main():
         pairs = select(args.op or ["jagged-reverse"], args.config)
     except ValueError as exc:
         parser.error(str(exc))
-    mode = "check" if args.check_only else args.mode
+    mode = "check" if args.check_only or args.check_replays else args.mode
     if mode != "check":
         unpaired = {op for op, _ in pairs if not OPS[op].paired}
         if unpaired:
@@ -225,6 +238,8 @@ def main():
             print(f"Skipping unpaired operators. {message}", file=sys.stderr)
             pairs = [(op, config) for op, config in pairs if op not in unpaired]
     request = dict(pairs=pairs, dtype=args.dtype, seed=args.seed, mode=mode, repetitions=args.repetitions)
+    if args.check_replays:
+        request["check_replays"] = True
     results = {}
     with tempfile.TemporaryDirectory() as tmp:
         for arm in ("ref", "vtc"):

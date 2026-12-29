@@ -153,6 +153,16 @@ class ProtocolTest(unittest.TestCase):
             vtc=arm,
             comparisons=pair(arm, arm, request),
         )
+        replay = dict(request, check_replays=True)
+        self.assertRaisesRegex(ValueError, "incomplete", pair, arm, arm, replay)
+        checked = dict(
+            arm,
+            rows=[
+                dict(row, replays={k: {"backend": "cuda-graph", "count": 3} for k in ("backward", "step")})
+            ],
+        )
+        self.assertRaisesRegex(ValueError, "incomplete", pair, arm, checked, replay)
+        self.assertTrue(pair(checked, checked, replay)[0]["passed"])
         self.assertIn("`jagged-reverse` | 1 | 0 | 0 | 0 | 0", summarize(report))
         self.assertRaises(ValueError, summarize, report, require_suite=True)
         self.assertRaises(ValueError, summarize, dict(report, passed=False))

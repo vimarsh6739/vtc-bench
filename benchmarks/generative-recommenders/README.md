@@ -84,6 +84,13 @@ while the VTC worker passes. The strict FP64 byte check also flags
 [E4M3FN rounding boundaries](TRACKING.md#fp8-side-outputs-and-training-precision)
 on both arms in some BF16 and FP16 row quantization and gated output cases.
 
+For an untimed check of both measurement paths, run
+`python run-benchmark.py generative-recommenders --op all --config all --check-replays`.
+This implies `--check-only` and verifies three backward and three full-step
+replays against FP64 for each paired case. The per-arm `replays` field
+records the count and backend. The two forward-only cases keep their
+regular mathematical checks.
+
 The default captures the backward only, after the real forward. `--mode step`
 captures forward plus backward. Both use a warmed CUDA graph and measure the
 median of three trial medians from CUDA profiler events. Each trial runs five

@@ -33,6 +33,26 @@ class MeasurementTest(unittest.TestCase):
         self.assertEqual(result["codes"]["l2"], 0)
         self.assertEqual(failures[0]["code_mismatches"], 1)
 
+    def test_replay_checks(self):
+        from unittest.mock import Mock, patch
+        from measurement import validate_replays
+
+        graph, call, check = Mock(), Mock(), Mock()
+        with patch("measurement.capture_graph", return_value=(graph, "result")) as capture:
+            self.assertEqual(validate_replays(call, check, "backward"), {"backend": "cuda-graph", "count": 3})
+            capture.assert_called_once_with(call)
+            self.assertEqual(graph.replay.call_count, 3)
+            self.assertEqual(check.call_count, 3)
+            check.assert_called_with("result", "backward-replay-3")
+            call.assert_not_called()
+            self.assertEqual(
+                validate_replays(call, check, "step", eager=True), {"backend": "eager", "count": 3}
+            )
+            self.assertEqual(call.call_count, 3)
+            self.assertEqual(check.call_count, 6)
+            capture.assert_called_once()
+            check.assert_called_with(call.return_value, "step-replay-3")
+
     def test_specialization(self):
         from measurement import specialization
 

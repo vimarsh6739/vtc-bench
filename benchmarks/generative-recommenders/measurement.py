@@ -96,13 +96,31 @@ def describe(kernel, grid, phase):
     )
 
 
+def capture_graph(call):
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+        captured = call()
+    return graph, captured
+
+
+def validate_replays(call, check, scope, *, eager=False):
+    """Exercise the same path used for timing, without collecting times."""
+    if not eager:
+        graph, result = capture_graph(call)
+    for i in range(3):
+        if eager:
+            result = call()
+        else:
+            graph.replay()
+        check(result, f"{scope}-replay-{i + 1}")
+    return {"backend": "eager" if eager else "cuda-graph", "count": 3}
+
+
 def measure(call, target, check, repetitions):
     """Record only replays. Separate the entire graph span from a single kernel."""
     from torch.profiler import ProfilerActivity, profile
 
-    graph = torch.cuda.CUDAGraph()
-    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
-        captured = call()
+    graph, captured = capture_graph(call)
     graph.replay()
     check(captured)
     samples = {"graph": []}
@@ -172,7 +190,7 @@ def measure_host_step(call, check, repetitions):
     )
 
 
-def evaluate(op, config, dtype, seed, generated, mode, repetitions):
+def evaluate(op, config, dtype, seed, generated, mode, repetitions, check_replays=False):
     if op in ("ln-dropout-rng", "ln-dropout"):
         from generative_recommenders.ops.triton import triton_hstu_linear as linear
 
@@ -183,7 +201,7 @@ def evaluate(op, config, dtype, seed, generated, mode, repetitions):
             patch.object(linear, "is_sm100_plus", return_value=packed),
             patch.object(linear, "COMPUTE_OUTPUT_LN_FAST_DROPOUT", config == "fast"),
         ):
-            result = _evaluate(op, config, dtype, seed, generated, mode, repetitions)
+            result = _evaluate(op, config, dtype, seed, generated, mode, repetitions, check_replays)
             result["dispatch"] = "packed-mask" if packed else "inline-rng"
             return result
     if op in ("tensor-concat", "tensor-split"):
@@ -192,13 +210,13 @@ def evaluate(op, config, dtype, seed, generated, mode, repetitions):
         from generative_recommenders.ops.triton import triton_jagged_tensors
 
         with patch.object(triton_jagged_tensors, "is_sm100_plus", return_value=False):
-            result = _evaluate(op, config, dtype, seed, generated, mode, repetitions)
+            result = _evaluate(op, config, dtype, seed, generated, mode, repetitions, check_replays)
             result["dispatch"] = "single-row"
             return result
-    return _evaluate(op, config, dtype, seed, generated, mode, repetitions)
+    return _evaluate(op, config, dtype, seed, generated, mode, repetitions, check_replays)
 
 
-def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
+def _evaluate(op, config, dtype, seed, generated, mode, repetitions, check_replays):
     spec = OPS[op]
     torch.manual_seed(seed)
     case = make_case(op, config, getattr(torch, dtype), seed, generated=generated)
@@ -326,13 +344,25 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions):
         },
         outputs={k: dict(shape=list(t.shape), dtype=str(t.dtype)) for k, t in actual.items()},
         errors=errors,
-        validation_failures=failures or [],
+        validation_failures=failures if failures is not None else [],
         launches=launches,
     )
+
+    def run_backward():
+        return backward(ys)
+
+    def run_step():
+        return backward(forward())
+
+    if check_replays and spec.paired:
+        row["replays"] = {
+            "backward": validate_replays(run_backward, check, "backward"),
+            "step": validate_replays(run_step, check, "step", eager=op == "helion-split"),
+        }
     if mode != "check":
         if not spec.paired:
             raise ValueError(f"{op} has no handwritten backward")
-        call = (lambda: backward(ys)) if mode == "backward" else (lambda: backward(forward()))
+        call = run_backward if mode == "backward" else run_step
         target = backward_names[0] if mode == "backward" and spec.single else None
         if op == "helion-split" and mode == "step":
             row.update(measure_host_step(call, check, repetitions))
