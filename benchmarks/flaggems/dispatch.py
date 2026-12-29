@@ -39,7 +39,7 @@ def verify_dispatch(entry, row):
         prefix = "revdiffe"
     if (
         row["op"].startswith(
-            ("csr_", "sparse_addmm_", "sampled_addmm_", "euclidean_dist")
+            ("matrix_exp_", "csr_", "sparse_addmm_", "sampled_addmm_", "euclidean_dist")
         )
         and not generated
     ):
@@ -308,6 +308,16 @@ def verify_dispatch(entry, row):
         if forward[: len(validation)] != validation:
             raise RuntimeError(f"Unexpected membership validation {forward}")
         forward = forward[len(validation) :]
+    if row["op"].startswith("matrix_exp_staged"):
+        schedule = ["_matrix_exp_norm_kernel", *primals]
+        if forward != schedule:
+            raise RuntimeError(f"Wrong matrix exponential schedule {forward}")
+        if generated and (
+            [definition(k) for k in row["recomputation"]] != schedule
+            or derivatives != [prefix + k for k in reversed(primals)]
+        ):
+            raise RuntimeError("Missing T18 replay or wrong matrix stage order")
+        return
     if len(primals) > 1:
         if forward != primals:
             raise RuntimeError(f"Wrong forward sequence {forward}")

@@ -870,7 +870,7 @@ ops/adaptive_max_pool3d_backward.py:35:adaptive_max_pool3d_backward_kernel,gener
 ops/add.py:35:add_func,generic,pointwise,forward,single,validated,observed,ops/add.py:67:_add_backward_kernel,add,
 ops/add.py:43:add_func_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
 ops/add.py:51:add_func_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/add.py:196:add_backward|@ops/add.py:215:backward,,Check scalar paths separately from the tensor autograd node.
-ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,comparator,none,,add,
+ops/add.py:67:_add_backward_kernel,generic,entry,backward,derivative,comparator,none,,add|matrix_exp_sum|matrix_exp_sum_double,
 ops/addbmm.py:31:_addbmm_kernel,generic,entry,forward,single,validated,observed,ops/addbmm.py:144:addbmm_backward_kernel,addbmm,
 ops/addbmm.py:144:addbmm_backward_kernel,generic,entry,backward,derivative,comparator,none,,addbmm,
 ops/addcdiv.py:31:_div_rn_fallback,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -1111,7 +1111,7 @@ ops/block_diag.py:32:block_diag_strided_kernel,generic,entry,forward,host,separa
 ops/block_diag.py:65:block_diag_varlen_uniform_kernel,generic,entry,forward,host,separate,host,@ops/block_diag.py:329:backward,,Slices of the incoming matrix are copied out by a host loop.
 ops/block_diag.py:98:block_diag_varlen_general_kernel,generic,entry,forward,host,separate,host,@ops/block_diag.py:329:backward,,Slices of the incoming matrix are copied out by a host loop.
 ops/bmm.py:32:_gradient_product,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/bmm.py:82:_matrix_gradients_kernel,generic,entry,backward,derivative,comparator,none,,bmm,
+ops/bmm.py:82:_matrix_gradients_kernel,generic,entry,backward,derivative,comparator,none,,bmm|matrix_exp_product|matrix_exp_product_double,
 ops/bmm.py:367:_bmm_zero_kernel,generic,entry,forward,auxiliary,separate,none,,,"Preparation, statistics or postprocessing"
 ops/bmm.py:393:bmm_kernel,generic,entry,forward,multiple,validated,observed,ops/bmm.py:82:_matrix_gradients_kernel,bmm|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right,
 ops/bmm_w8a8.py:18:channel_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -1602,7 +1602,7 @@ ops/euclidean_dist_backward.py:56:_rne,generic,helper,device,helper,separate,non
 ops/euclidean_dist_backward.py:62:_dot3,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/euclidean_dist_backward.py:76:_euclidean_dist_backward_dist_kernel,generic,entry,backward,derivative,comparator,none,,euclidean_dist|euclidean_dist_wide,
 ops/euclidean_dist_backward.py:137:_euclidean_dist_backward_grad_kernel,generic,entry,backward,derivative,comparator,none,,euclidean_dist|euclidean_dist_wide,
-ops/exp.py:28:exp_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/exp.py:28:exp_func,generic,pointwise,forward,unpaired,validated,observed,ops/linalg_matrix_exp.py:101:_matrix_exp_small_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,matrix_exp_scalar|matrix_exp_scalar_double,
 ops/exp2.py:27:exp2_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/expm1.py:29:expm1_func,generic,pointwise,forward,independent,validated,observed,ops/expm1.py:46:_expm1_backward_kernel,expm1,
 ops/expm1.py:34:_expm1_grad,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
@@ -2181,13 +2181,13 @@ ops/linalg_lu_solve.py:476:_xpu_lu_solve_kernel,generic,entry,forward,specialize
 ops/linalg_lu_solve_backward.py:67:_lu_solve_adjoint_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/linalg_lu_solve_backward.py:186:_lu_solve_packed_grad_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/linalg_matrix_exp.py:90:_t18_lincomb_row,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/linalg_matrix_exp.py:101:_matrix_exp_small_kernel,generic,entry,forward,multiple,candidate,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,,Account for the complete launch chain
-ops/linalg_matrix_exp.py:146:_matrix_exp_norm_kernel,generic,entry,forward,stage,separate,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel,generic,entry,forward,stage,separate,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel,generic,entry,forward,stage,separate,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel,generic,entry,forward,stage,separate,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel,generic,entry,forward,stage,separate,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/linalg_matrix_exp.py:101:_matrix_exp_small_kernel,generic,entry,forward,multiple,validated,observed,ops/linalg_matrix_exp.py:101:_matrix_exp_small_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,matrix_exp_scalar|matrix_exp_scalar_double|matrix_exp_small|matrix_exp_small_double,
+ops/linalg_matrix_exp.py:146:_matrix_exp_norm_kernel,generic,entry,forward,stage,comparator,unique,ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,matrix_exp_staged|matrix_exp_staged_double,
+ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel,generic,entry,forward,stage,validated,observed,ops/bmm.py:82:_matrix_gradients_kernel|ops/linalg_matrix_exp.py:146:_matrix_exp_norm_kernel|ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel|ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel|ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel|ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,matrix_exp_product|matrix_exp_product_double|matrix_exp_staged|matrix_exp_staged_double,
+ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel,generic,entry,forward,stage,validated,observed,ops/linalg_matrix_exp.py:146:_matrix_exp_norm_kernel|ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel|ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel|ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel|ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,matrix_exp_staged|matrix_exp_staged_double,
+ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel,generic,entry,forward,stage,validated,observed,ops/add.py:67:_add_backward_kernel|ops/linalg_matrix_exp.py:146:_matrix_exp_norm_kernel|ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel|ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel|ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel|ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,matrix_exp_staged|matrix_exp_staged_double|matrix_exp_sum|matrix_exp_sum_double,
+ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel,generic,entry,forward,stage,validated,observed,ops/linalg_matrix_exp.py:146:_matrix_exp_norm_kernel|ops/linalg_matrix_exp.py:179:_matrix_exp_bmm_kernel|ops/linalg_matrix_exp.py:240:_matrix_exp_lincomb_kernel|ops/linalg_matrix_exp.py:288:_matrix_exp_add_kernel|ops/linalg_matrix_exp.py:317:_matrix_exp_square_kernel|ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel|ops/matrix_exp_backward.py:103:_extract_kernel,matrix_exp_staged|matrix_exp_staged_double,
+ops/linalg_matrix_exp.py:395:_matrix_exp_backward_assemble_kernel,generic,entry,backward,derivative,comparator,none,,matrix_exp_scalar|matrix_exp_scalar_double|matrix_exp_small|matrix_exp_small_double|matrix_exp_staged|matrix_exp_staged_double,
 ops/linalg_matrix_norm.py:25:_fro_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/linalg_matrix_norm.py:129:_rank2_svals_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/linalg_matrix_norm.py:224:_abs_norm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -2451,7 +2451,7 @@ ops/masked_select_backward.py:145:_masked_select_backward_scatter_kernel,generic
 ops/matrix_exp_backward.py:31:_axpy_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/matrix_exp_backward.py:48:_scale_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/matrix_exp_backward.py:63:_assemble_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/matrix_exp_backward.py:103:_extract_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/matrix_exp_backward.py:103:_extract_kernel,generic,entry,backward,derivative,comparator,none,,matrix_exp_scalar|matrix_exp_scalar_double|matrix_exp_small|matrix_exp_small_double|matrix_exp_staged|matrix_exp_staged_double,
 ops/matrix_power.py:40:bmm_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/max.py:35:_maximum_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/max.py:40:_reduce_max_with_nan,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

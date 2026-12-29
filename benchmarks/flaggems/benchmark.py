@@ -27,6 +27,11 @@ DTYPES = {"fp64": "float64", "fp32": "float32", "fp16": "float16", "bf16": "bflo
 
 
 FP64_ONLY = {
+    "matrix_exp_staged_double",
+    "matrix_exp_sum_double",
+    "matrix_exp_product_double",
+    "matrix_exp_small_double",
+    "matrix_exp_scalar_double",
     "ormqr_right_double",
     "ormqr_left_double",
     "ormqr_replay_double",
@@ -83,6 +88,11 @@ LOW_PRECISION_ONLY = {
     *(k for k in OPS if k.startswith("hadamard_") and k.endswith("_native")),
 }
 FP32_ONLY = {
+    "matrix_exp_staged",
+    "matrix_exp_sum",
+    "matrix_exp_product",
+    "matrix_exp_small",
+    "matrix_exp_scalar",
     "ormqr_tile_right",
     "ormqr_tile_left",
     "ormqr_right",

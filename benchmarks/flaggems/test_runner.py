@@ -427,3 +427,22 @@ def test_scatter_initialization_and_residue_count():
     verify_dispatch(manifest()[row["op"]], row)
     with pytest.raises(RuntimeError):
         verify_dispatch(manifest()[row["op"]], dict(row, forward=row["forward"][1:]))
+
+
+def test_matrix_exp_replay_includes_integer_schedule():
+    entry = manifest()["matrix_exp_staged"]
+    primals = [launch(k.rsplit(":", 1)[1]) for k in entry["primal"].split("|")]
+    schedule = [launch("_matrix_exp_norm_kernel"), *primals]
+    row = dict(
+        op=entry["op"],
+        arm="vtc",
+        phase="backward",
+        forward=schedule,
+        recomputation=schedule,
+        derivative=[launch("revdiffe" + p["kernel"]) for p in reversed(primals)],
+    )
+    verify_dispatch(entry, row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, recomputation=primals))
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, derivative=row["derivative"][1:]))

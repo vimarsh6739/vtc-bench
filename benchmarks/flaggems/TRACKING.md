@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 690 FP32, 13 FP16, 2 BF16 and 43 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 536 one-to-one backward comparisons
-are the primary group. 210 comparisons include more than one backward
+The current checkpoint contains 695 FP32, 13 FP16, 2 BF16 and 48 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 540 one-to-one backward comparisons
+are the primary group. 216 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 593 distinct differentiated
-definitions. These include 591 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 599 distinct differentiated
+definitions. These include 597 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 593 | Actual differentiated source exercised against FP64 |
-| comparator | 397 | Handwritten side of a validated comparison |
+| validated | 599 | Actual differentiated source exercised against FP64 |
+| comparator | 400 | Handwritten side of a validated comparison |
 | blocked | 27 | Reproduced a limitation on the actual primal |
-| candidate | 9 | Review queue of potential additional pairs |
-| separate | 22,239 | Other roles or blockers documented per definition |
+| candidate | 8 | Review queue of potential additional pairs |
+| separate | 22,231 | Other roles or blockers documented per definition |
 
-The provisional worklist of 629 includes 593 validated definitions and
+The provisional worklist of 634 includes 599 validated definitions and
 27 [reproduced blockers](blockers.csv). Of the
-9 leads, 0 look like direct pairs, 9 need launch accounting, 0
+8 leads, 0 look like direct pairs, 8 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -3181,3 +3181,49 @@ The three-case timing smoke also passed for `ormqr_replay`,
 scratch use and serialized updates in the generated tiled reduction in
 the joint optimization pass. The tiled right call had a much larger gap
 than the fused call in this shared run. Recheck on an idle device first.
+
+### Matrix exponential
+
+The scalar route differentiates the pointwise `exp`. Native Triton
+double exponential preserves FP64 and avoids the missing reverse rule
+for `__nv_exp`. For orders 2 through 16 the entire scaling, degree-18
+polynomial and squaring loop form one kernel. The existing floating cap
+on the number of iterations did not survive conversion to an integer in
+VTC's bound analysis. Repeating the same bound after the cast fixed
+`'memref.alloc' op cannot prove a constant upper bound for Triton tape length`.
+The [probe](squaring_probe.py) uses just two squarings. Kernel metadata
+still shows 4 MiB (FP32) or 8 MiB (FP64) of scratch per matrix in the
+integrated pullback. The caller chunks batches at 16. Tighter bounds
+or recomputation of loop states could substantially reduce scratch.
+For both scalar and small cases the frozen comparator constructs a
+doubled matrix, exponentiates it and extracts the upper-right block.
+
+Above order 16 the exponent kernel selects an integer schedule. The
+differentiated steps are five products, a [five-output linear combination](https://github.com/vimarsh6739/FlagGems/commit/fc28571b4ea0f5bc8df8bda41029173ad7d61ce7),
+one sum and zero or more conditional squares. The node retains only the
+matrix. It replays the original stages within backward with a disjoint
+result for the in-place accumulator. The product and square expose the
+reduction extent as static. The 65×65 FP32 case required 114,688 bytes
+of shared memory for a reversed product on a device allowing 101,376.
+Using one pipeline stage for 64-wide reverse products and squares resolves
+that scheduling issue without changing the original forward metadata.
+
+The isolated product and sum cases use the existing BMM and add
+pullbacks on the corresponding unscaled two-input launches. For the
+full chain, one matrix takes the identity branch of the square, the other
+takes a product. The input scale and 0.01 cotangent multiplier keep the
+doubled reference matrix in the same one-step regime. The runner verifies
+all 11 handwritten launches, 9 replays and 8 generated launches. Host
+exponent reads require the eager `backward_gpu` timing scope. All ten
+comparisons passed in both shape sets. The fork passed 222 tests in
+the combined scalar and matrix-exponential files.
+
+```bash
+python run-benchmark.py flaggems --op matrix_exp_scalar matrix_exp_small matrix_exp_product matrix_exp_sum matrix_exp_staged --replays 7
+python run-benchmark.py flaggems --op matrix_exp_{scalar,small,product,sum,staged}_double --config dense --check-only
+python benchmarks/flaggems/exp_probe.py external --double  # missing external adjoint
+python benchmarks/flaggems/exp_probe.py intrinsic --double
+python benchmarks/flaggems/squaring_probe.py  # unrecognized bound
+python benchmarks/flaggems/squaring_probe.py --integer-bound
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{exp,linalg_matrix_exp,linalg_matrix_exp_backward}.py)
+```

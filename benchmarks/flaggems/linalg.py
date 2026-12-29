@@ -7,6 +7,16 @@ else:
 
 
 OPS = (
+    "matrix_exp_product",
+    "matrix_exp_sum",
+    "matrix_exp_staged",
+    "matrix_exp_product_double",
+    "matrix_exp_sum_double",
+    "matrix_exp_staged_double",
+    "matrix_exp_scalar",
+    "matrix_exp_scalar_double",
+    "matrix_exp_small",
+    "matrix_exp_small_double",
     "ormqr_replay",
     "ormqr_replay_double",
     "ormqr_left",
@@ -19,6 +29,9 @@ OPS = (
 
 
 def make(op, config, rand, generated):
+    if op.startswith("matrix_exp_"):
+        return _matrix_exp(op, config, rand, generated)
+
     return _ormqr(op, config, rand, generated)
 
 
@@ -105,3 +118,101 @@ def _ormqr(op, config, rand, generated):
 
         return Case(inputs, tuple(inputs), forward, reference, backward, **options)
     return autograd_case(inputs, tuple(inputs), forward, reference, **options)
+
+
+def _matrix_exp(op, config, rand, generated):
+    import torch
+    import flag_gems as fg
+
+    key = op.removeprefix("matrix_exp_").removesuffix("_double")
+    if key in ("product", "sum"):
+        return _matrix_stage(key, config, rand, generated)
+    if key == "staged":
+        n = 17 if config == "tail" else 32
+        x = rand(2, n, n) * (0.05 / n)
+        x[0].zero_()
+        # One batch member takes the identity branch in squaring.
+        # Keep the other strictly between theta and 2 theta.
+        x[1].diagonal().add_(1.5 if x.dtype == torch.float64 else 3.5)
+        return autograd_case(
+            dict(x=x),
+            ("x",),
+            fg.linalg_matrix_exp,
+            torch.linalg.matrix_exp,
+            handwritten_launches=11,
+            generated_launches=8,
+            replay_launches=9,
+            cotangent_scale=0.01,
+            capture_graph=False,
+            kernel_scope=False,
+        )
+
+    n = 1 if key == "scalar" else (5 if config == "tail" else 8)
+    x = rand(3 if config == "tail" else 8, n, n) / (n**0.5)
+    x[0].zero_()
+    x[1].mul_(1.5)
+    return autograd_case(
+        dict(x=x),
+        ("x",),
+        fg.linalg_matrix_exp,
+        torch.linalg.matrix_exp,
+        handwritten_launches=3,
+    )
+
+
+def _matrix_stage(key, config, rand, generated):
+    import torch
+    from importlib import import_module
+
+    m = import_module("flag_gems.ops.linalg_matrix_exp")
+    n = 17 if config == "tail" else 64
+    inputs = dict(a=rand(2, n, n), b=rand(2, n, n))
+    if key == "product":
+        oracle = torch.bmm
+    else:
+        oracle = torch.add
+
+    if generated:
+
+        def forward(a, b):
+            if key == "product":
+                return m._product(
+                    a, b, torch.zeros(2, dtype=torch.int32, device=a.device)
+                )
+            return m._sum_terms(a, b)
+
+        return autograd_case(inputs, tuple(inputs), forward, oracle)
+
+    from flag_gems.ops.bmm import matrix_gradients, matrix_plan
+    from flag_gems.ops.add import add_backward
+
+    def forward(a, b):
+        block = 32 if a.dtype == torch.float64 or n <= 32 else 64
+        grid = (len(a) * (n // block + int(n % block != 0)) ** 2,)
+        meta = dict(BLOCK_M=block, BLOCK_N=block, num_warps=4)
+        y = torch.empty_like(a)
+        if key == "product":
+            s = torch.zeros(2, dtype=torch.int32, device=a.device)
+            m._matrix_exp_bmm_kernel[grid](
+                a,
+                b,
+                a,
+                y,
+                s,
+                n,
+                SCALE_A=False,
+                SCALE_B=False,
+                HAS_ACC=False,
+                BLOCK_K=block,
+                **meta,
+            )
+        else:
+            m._matrix_exp_add_kernel[grid](a, b, y, n, **meta)
+        return y
+
+    def backward(xs, ys, dy):
+        if key == "product":
+            return matrix_gradients(matrix_plan(*xs, (True, True)), *xs, dy[0])[:2]
+        return add_backward(dy[0])
+
+    return Case(inputs, tuple(inputs), forward, oracle, backward)

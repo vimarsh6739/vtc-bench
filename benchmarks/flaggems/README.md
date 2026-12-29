@@ -103,7 +103,8 @@ which traces are accepted.
   one backward copies shape metadata from pageable host memory
   and cannot be graphed. This includes GPU copies and excludes host gaps.
   Masked selection also uses this scope because the original length check
-  reads a count on the host.
+  reads a count on the host. The staged matrix exponential reads integer
+  exponents to establish the number of squarings.
   Check `timing_mode` in the results before comparing across cases.
 * `forward_jvp` measures both value and tangent. FlagGems computes the value
   before its JVP consumes it. VTC computes both in one launch. These are
