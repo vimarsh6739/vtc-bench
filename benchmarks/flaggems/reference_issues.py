@@ -531,6 +531,59 @@ def fmod_multiples(fg):
         assert not torch.equal(got.cpu(), gold.float())
 
 
+def division_broadcast(fg):
+    """Compare the denominator reduction to FP64, rounded once to BF16."""
+    import torch
+
+    bad = []
+    for seed in [0, 1, 2, 3, 4, 5, 145]:
+        torch.manual_seed(seed)
+        a = torch.rand(8, 16, device=fg.device, dtype=torch.bfloat16) + 0.5
+        b = torch.rand(16, device=a.device, dtype=a.dtype) + 1.5
+        g = torch.randn_like(a)
+        ac, bc = (v.cpu().double().requires_grad_() for v in (a, b))
+        _, gold = torch.autograd.grad(torch.div(ac, bc), (ac, bc), g.cpu().double())
+        _, got = fg.div_backward(g, a, b)
+        low_a, low_b = (v.clone().requires_grad_() for v in (a, b))
+        _, native = torch.autograd.grad(low_a / low_b, (low_a, low_b), g)
+        target = gold.to(a.dtype)
+        bad.append(
+            (int((got.cpu() != target).sum()), int((native.cpu() != target).sum()))
+        )
+    print("BF16 divide, mismatches vs rounded double (FlagGems, torch)", bad)
+
+
+def division_launcher(fg):
+    """Reusing the frozen generic plan can bake in a previous unit stride."""
+    from importlib import import_module
+    import torch
+
+    m = import_module("flag_gems.ops.true_divide_")
+    a = torch.ones(67, 73, device=fg.device)
+    b = torch.arange(1.0, a.numel() + 1.0, device=fg.device).view(73, 67).t()
+
+    def run(y):
+        z = a.clone()
+        m._launch_generic(z, y, z.numel(), z.shape, z.stride(), y.shape, y.stride())
+        ref = a.cpu().double() / y.cpu().double()
+        return float((z.cpu().double() - ref).abs().max())
+
+    m._LAUNCH_STATE.clear()
+    first = run(b)
+    reused = run(b[:1])
+    m._LAUNCH_STATE.clear()
+    cold = run(b[:1])
+    print(
+        "division error with transposed, reused broadcast, cold broadcast",
+        first,
+        reused,
+        cold,
+    )
+    assert max(first, cold) < 1.0e-6
+    if hasattr(m, "generic_vjp"):
+        assert reused < 1.0e-6
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "flaggems-ref" / "src"))
@@ -557,3 +610,5 @@ if __name__ == "__main__":
     arcsinh_cancellation(flag_gems)
     ldexp_complex_exponent(flag_gems)
     fmod_multiples(flag_gems)
+    division_launcher(flag_gems)
+    division_broadcast(flag_gems)

@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 851 FP32, 27 FP16, 2 BF16 and 66 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 651 one-to-one backward comparisons
-are the primary group. 283 comparisons include more than one backward
+The current checkpoint contains 864 FP32, 27 FP16, 2 BF16 and 68 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 660 one-to-one backward comparisons
+are the primary group. 289 comparisons include more than one backward
 launch on at least one side. 10 comparisons include the forward and a seeded VJP together. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 730 distinct differentiated
-definitions. These include 728 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 743 distinct differentiated
+definitions. These include 741 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -68,20 +68,20 @@ definitions under Enflame. Backend-specific dispatch is tracked separately.
 
 [Coverage ledger](coverage.csv) joins every frozen source to the
 [manual review](reviews.csv) and the checked launches in
-[integrations.csv](integrations.csv). The review records 1,301 definitions
-in 473 generic and CUDA families with a possible derivative, host callback
+[integrations.csv](integrations.csv). The review records 1,309 definitions
+in 477 generic and CUDA families with a possible derivative, host callback
 or alias. All entries carry the frozen path and line even when a later
 patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 730 | Actual differentiated source exercised against FP64 |
-| comparator | 443 | Handwritten side of a validated comparison |
+| validated | 743 | Actual differentiated source exercised against FP64 |
+| comparator | 442 | Handwritten side of a validated comparison |
 | blocked | 37 | Reproduced a limitation on the actual primal |
 | candidate | 0 | Review queue of potential additional pairs |
-| separate | 22,055 | Other roles or blockers documented per definition |
+| separate | 22,043 | Other roles or blockers documented per definition |
 
-The reviewed comparison set of 767 includes 730 validated definitions,
+The reviewed comparison set of 780 includes 743 validated definitions,
 37 [reproduced blockers](blockers.csv) and 0 open candidates. It includes
 matching generic and CUDA entry points. Separately tracked stages, device
 helpers, unpaired entries and other backends can yield more comparisons
@@ -4191,4 +4191,81 @@ python run-benchmark.py flaggems --op fmod fmod_inplace fmod_st fmod_ts fmod_ts_
 for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.fmod_multiples(flag_gems)'; done
 python benchmarks/flaggems/quotient_probe.py normal
 python benchmarks/flaggems/quotient_probe.py exact
+```
+
+## Persistent division, partial triangular overwrites and incomplete gamma
+
+* Eight additional division definitions cover both out-of-place launches,
+  all four in-place kernels and the two pointwise scalar overloads.
+  The persistent loops with active tensor divisors initially failed to
+  bound the compiler's internal scratch ("cannot prove a constant upper
+  bound for Triton tape length"). Five kernels now retain per-program
+  counts in the forward and have a constexpr upper bound with a masked
+  partial wave for reverse. The runtime scalar needs no change. The
+  standalone runtime and static overwrite probes below exhibit this
+  loop limitation. Teaching reverse mode to bound grid-stride scratch
+  from the launch could remove the specialization. A forced two-program,
+  five-tile test checks a fully masked final iteration.
+* Equal shapes use the one-launch tensor VJP. The handwritten broadcast
+  callback expands a rank-zero tensor, computes both adjoints and
+  reduces one, even when it subsequently discards that result.
+  Both workers register the same primitives. The FP64 profiles leave
+  the three torch divides native because the registered kernels cast
+  to FP32 and miss the FP64 bound by up to 8.7e-8 relative L2.
+  All GPU work enters the comparison. The transposed in-place case
+  directly launches the generic kernel bypassed by the portable wrapper.
+* In the frozen raw launcher, changing the divisor from transposed to
+  broadcast could retain the old specialized unit stride. Maximum error
+  was 0.985 with cache reuse and 1.31e-10 on a cold launch. The
+  [fork fix](https://github.com/vimarsh6739/FlagGems/commit/53552ddd4)
+  includes the layout in both launcher keys. The regression now sees
+  1.31e-10 on either call. The frozen division files passed 497 tests
+  with 22 skips. The fork passed 529 with 22 skips and the previously
+  observed same-dtype BF16 broadcast failure. At seeds 0–5 and 145, all
+  112 reduced VTC divisor entries match the once-rounded FP64 oracle.
+  The frozen callback and BF16 torch each differ on 60 entries. The
+  additional 35 division tests passed, including individual activities,
+  broadcasts and expanded views.
+* The three in-place tril kernels store constants into a subset of
+  the matrix. Reverse starts with a populated shadow and private
+  storage of matching layout. The untouched entries pass through.
+  The flat strided route is a direct CUDA launch of the definition
+  normally selected on Ascend. 205 tests passed with two skips.
+* Both incomplete gamma overwrites use the original shape parameter
+  as a passive point and differentiate the second argument on the
+  positive finite domain. The upper-tail power series loses accuracy
+  at large arguments. Its paired range runs through 3.5. Lower gamma
+  uses strong zero to suppress an inactive singular continued fraction.
+  Its two active powers with exponent −1 are expressed as reciprocals
+  for reverse because __nv_powf has no rule. The public forward
+  retains the original calls. Twelve tests passed.
+* Both default shapes passed in each checkout for these 15 cases.
+  The eight standard division cases and three triangular updates also passed FP16 and BF16 tail. The
+  lower gamma case passed the two additional precisions.
+
+### Frozen target gradient race
+
+The dense multi_margin_mean comparison intermittently failed in a
+clean checkout. In the hand backward, a vector store clears the
+target slot before another store replaces it with a reduction. The
+stores can occur in different warps without ordering. In 96 repeats
+at 512 × 1024, p=2, the [probe](margin_store_probe.py) found 38
+mismatches across 23 rows. Every mismatch was a target zero.
+At 2048 × 256 both p=1 and p=2 exhibited the same failure. Counts
+depend on scheduling. The same kernel with one warp had zero
+mismatches across all tested shapes and both powers. The paired
+runner therefore issues the frozen JIT with one warp for these two
+cases, retaining its block size and grid. This launch choice affects
+the timing baseline. Both default shapes, FP16 and BF16 tail passed.
+No reference source was edited.
+
+```bash
+python run-benchmark.py flaggems --check-only --op true_divide_flat true_divide_general true_divide_inplace true_divide_inplace_generic true_divide_inplace_scalar true_divide_inplace_tensor div_ts div_st div_ts_double div_st_double
+python run-benchmark.py flaggems --check-only --op tril_inplace_tile tril_inplace_strided_tile tril_inplace_strided_flat igamma_inplace igammac_inplace
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{div,div_backward,divide,true_divide,igamma_,igammac_,tril,tril_backward,vtc_division,vtc_gamma_inplace,vtc_tril_inplace}.py)
+for arm in ref vtc; do PYTHONPATH=flaggems-$arm/src:benchmarks/flaggems python -c 'import flag_gems,reference_issues as r; r.division_launcher(flag_gems); r.division_broadcast(flag_gems)'; done
+python benchmarks/flaggems/overwrite_probe.py runtime
+python benchmarks/flaggems/overwrite_probe.py static
+python benchmarks/flaggems/margin_store_probe.py
+python run-benchmark.py flaggems --op multi_margin multi_margin_mean --config dense --check-only
 ```

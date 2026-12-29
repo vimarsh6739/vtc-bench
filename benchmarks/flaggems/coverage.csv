@@ -1536,9 +1536,9 @@ ops/div.py:216:_ascend_floor_divide_f16_tensors,generic,pointwise,forward,specia
 ops/div.py:221:_float_floordiv,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/div.py:253:real_divide_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/div.py:289:real_div_tensor,generic,pointwise,forward,single,validated,observed,ops/div_backward.py:73:_div_backward_kernel|ops/scatter_reduce.py:154:reduce_stats|ops/scatter_reduce.py:257:reduce_src,div|scatter_reduce_mean_2d|scatter_reduce_mean_nd,
-ops/div.py:306:real_div_tensor_scalar,generic,pointwise,forward,host,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
-ops/div.py:323:real_div_scalar_tensor,generic,pointwise,forward,host,separate,host,@ops/div_backward.py:146:div_backward|@ops/div_backward.py:225:backward,,True division dispatches to real_div_tensor in mode zero. The true_div_func wrappers are complex routes. The explicit handwritten VJP requires two tensors.
-ops/div_backward.py:73:_div_backward_kernel,generic,entry,backward,derivative,comparator,none,,div,
+ops/div.py:306:real_div_tensor_scalar,generic,pointwise,forward,host,validated,observed,ops/mul.py:235:mul_kernel|ops/neg.py:175:neg_func|ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2|ops/true_divide.py:88:_div_general_kernel,div_ts|div_ts_double,
+ops/div.py:323:real_div_scalar_tensor,generic,pointwise,forward,host,validated,observed,ops/mul.py:235:mul_kernel|ops/neg.py:175:neg_func|ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2|ops/true_divide.py:47:_div_flat_kernel|ops/true_divide.py:88:_div_general_kernel,div_st|div_st_double,
+ops/div_backward.py:73:_div_backward_kernel,generic,entry,backward,derivative,comparator,none,,div|true_divide_flat|true_divide_general|true_divide_inplace|true_divide_inplace_generic,
 ops/dot.py:31:dot_kernel,generic,entry,forward,single,validated,observed,ops/dot_backward.py:61:_dot_backward_kernel,dot,
 ops/dot.py:47:dot_kernel_1,generic,entry,forward,stage,validated,observed,ops/dot_backward.py:61:_dot_backward_kernel,dot_staged,
 ops/dot.py:63:dot_kernel_2,generic,entry,forward,stage,validated,observed,ops/dot_backward.py:61:_dot_backward_kernel,dot_staged,
@@ -1940,13 +1940,13 @@ ops/i0.py:162:_i0_backward_kernel,generic,entry,backward,derivative,comparator,n
 ops/i0_.py:28:i0_kernel_,generic,entry,forward,inplace,validated,observed,ops/i0.py:162:_i0_backward_kernel,i0_inplace,
 ops/igamma.py:35:igamma_kernel,generic,entry,forward,single,validated,observed,ops/igamma.py:182:_igamma_backward_kernel,igamma,
 ops/igamma.py:151:_log_gamma_lanczos,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/igamma.py:182:_igamma_backward_kernel,generic,entry,backward,derivative,comparator,none,,igamma,
-ops/igamma_.py:17:igamma_kernel_,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/igamma.py:182:_igamma_backward_kernel,generic,entry,backward,derivative,comparator,none,,igamma|igamma_inplace,
+ops/igamma_.py:17:igamma_kernel_,generic,entry,forward,inplace,validated,observed,ops/igamma.py:182:_igamma_backward_kernel,igamma_inplace,
 ops/igammac.py:54:igammac_kernel,generic,entry,forward,single,validated,observed,ops/igammac.py:970:_igammac_backward_kernel,igammac,
 ops/igammac.py:939:_log_gamma_lanczos,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/igammac.py:970:_igammac_backward_kernel,generic,entry,backward,derivative,comparator,none,,igammac,
+ops/igammac.py:970:_igammac_backward_kernel,generic,entry,backward,derivative,comparator,none,,igammac|igammac_inplace,
 ops/igammac_.py:30:lgamma,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/igammac_.py:36:igammac_func,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/igammac_.py:36:igammac_func,generic,pointwise,forward,inplace,validated,observed,ops/igammac.py:970:_igammac_backward_kernel,igammac_inplace,
 ops/im2col.py:54:im2col_kernel,generic,entry,forward,single,validated,observed,ops/col2im.py:43:col2im_kernel,dilated2d_1x1|dilated2d_double|dilated2d_taps|im2col,
 ops/index_add.py:457:_index_add_dense,generic,entry,forward,single,validated,observed,ops/index_select.py:58:_select_dense,index_add_bfloat|index_add_dense,
 ops/index_add.py:549:_index_add_cast_kernel,generic,entry,forward,multiple,validated,observed,ops/index_select.py:58:_select_dense,index_add_bfloat,
@@ -2580,7 +2580,7 @@ ops/msort.py:67:msort_kernel,generic,entry,forward,unpaired,separate,none,,,No p
 ops/mul.py:117:_widen_fp8,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:126:_store_mul_result,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/mul.py:200:_mul_contiguous_tile,generic,entry,forward,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,experimental_xlog1py|lerp_tensor|mul|xlog1py|zeta|zeta_double|zeta_strided|zeta_strided_double,
+ops/mul.py:235:mul_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,div_st|div_st_double|div_ts|div_ts_double|experimental_xlog1py|lerp_tensor|mul|true_divide_inplace_scalar|true_divide_inplace_tensor|xlog1py|zeta|zeta_double|zeta_strided|zeta_strided_double,
 ops/mul.py:275:mul_scalar_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,experimental_xlog1py_st|lerp_head|lerp_tail|mul_scalar|sampled_addmm_bias|sampled_addmm_bias_double|sampled_addmm_joint|sampled_addmm_joint_double|sampled_addmm_left|sampled_addmm_right|sub|sub_st|xlog1py_st,
 ops/mul.py:338:mul_broadcast_2d_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,mul_2d|zeta_strided|zeta_strided_double,
 ops/mul.py:384:mul_generic_nd_kernel,generic,entry,forward,single,validated,observed,ops/mul.py:699:_mul_backward_kernel,experimental_xlog1py_ts|mul_nd|xlog1py_ts,
@@ -2696,7 +2696,7 @@ ops/neg.py:34:_offset,generic,helper,device,helper,separate,none,,,Device subrou
 ops/neg.py:43:_flip_sign_bit,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/neg.py:61:_negative_value,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/neg.py:87:_negative_kernel,generic,entry,backward,derivative,comparator,none,,experimental_neg_inplace|neg,
-ops/neg.py:175:neg_func,generic,pointwise,forward,single,validated,observed,ops/neg.py:87:_negative_kernel,neg|zeta|zeta_double|zeta_strided|zeta_strided_double,
+ops/neg.py:175:neg_func,generic,pointwise,forward,single,validated,observed,ops/neg.py:87:_negative_kernel,div_st|div_st_double|div_ts|div_ts_double|neg|true_divide_inplace_scalar|true_divide_inplace_tensor|zeta|zeta_double|zeta_strided|zeta_strided_double,
 ops/negative.py:27:negative_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/nested_to_padded_tensor.py:30:_nested_to_padded_tensor_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/new_zeros.py:63:_zero_bytes,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
@@ -3485,8 +3485,8 @@ ops/sub.py:80:sub_complex_real_b_func,generic,pointwise,forward,complex,validate
 ops/sub.py:89:sub_complex_real_a_func,generic,pointwise,forward,complex,validated,observed,ops/mul.py:496:mul_complex_generic_nd_kernel,sub_real_complex,
 ops/sum.py:42:_sum_accumulate,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/sum.py:51:_sum_tile,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
-ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,
-ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,fill_tensor_value|hopper_fill_tensor|sum,
+ops/sum.py:61:sum_kernel_1,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,div_st|div_st_double|div_ts|div_ts_double|fill_tensor_value|hopper_fill_tensor|sum|true_divide_inplace_scalar|true_divide_inplace_tensor,
+ops/sum.py:87:sum_kernel_2,generic,entry,forward,stage,validated,observed,ops/sum.py:104:_sum_backward_kernel,div_st|div_st_double|div_ts|div_ts_double|fill_tensor_value|hopper_fill_tensor|sum|true_divide_inplace_scalar|true_divide_inplace_tensor,
 ops/sum.py:104:_sum_backward_kernel,generic,entry,backward,derivative,comparator,none,,sum|sum_inner|sum_multi|sum_non_inner,
 ops/sum.py:261:sum_dim_kernel_non_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,cross_broadcast|cross_complex_broadcast|experimental_rmsnorm|experimental_rmsnorm_loop|linear|linear_gemv|linear_split|linear_transpose|rms_norm|rms_norm_loop|sum_non_inner,
 ops/sum.py:319:sum_dim_kernel_inner,generic,entry,forward,single,validated,observed,ops/sum.py:104:_sum_backward_kernel,experimental_rmsnorm|experimental_rmsnorm_loop|rms_norm|rms_norm_loop|sum_inner,
@@ -3621,12 +3621,12 @@ ops/tril.py:77:_tril_rows_kernel,generic,entry,forward,single,validated,observed
 ops/tril.py:114:_tril_flat_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_flat,
 ops/tril.py:137:_tril_exact_row_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_exact_row,
 ops/tril.py:156:_tril_exact_diag0_tile_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_exact_diag0_tile,
-ops/tril.py:192:_tril_inplace_zero_tile_kernel,generic,entry,forward,inplace,separate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,In-place or aliasing semantics need review
-ops/tril.py:225:_tril_inplace_zero_strided_tile_kernel,generic,entry,forward,inplace,separate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,In-place or aliasing semantics need review
-ops/tril.py:285:_tril_inplace_zero_strided_flat_kernel,generic,entry,forward,inplace,separate,family,ops/tril_backward.py:43:_tril_backward_tile|ops/tril_backward.py:142:_tril_backward_kernel,,In-place or aliasing semantics need review
+ops/tril.py:192:_tril_inplace_zero_tile_kernel,generic,entry,forward,inplace,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_inplace_tile,
+ops/tril.py:225:_tril_inplace_zero_strided_tile_kernel,generic,entry,forward,inplace,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_inplace_strided_tile,
+ops/tril.py:285:_tril_inplace_zero_strided_flat_kernel,generic,entry,forward,inplace,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_inplace_strided_flat,
 ops/tril.py:332:_tril_strided_out_tile_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_strided_out_tile,
 ops/tril_backward.py:43:_tril_backward_tile,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/tril_backward.py:142:_tril_backward_kernel,generic,entry,backward,derivative,comparator,none,,tril_exact_diag0_tile|tril_exact_row|tril_flat|tril_rows|tril_strided_out_tile|tril_tile,
+ops/tril_backward.py:142:_tril_backward_kernel,generic,entry,backward,derivative,comparator,none,,tril_exact_diag0_tile|tril_exact_row|tril_flat|tril_inplace_strided_flat|tril_inplace_strided_tile|tril_inplace_tile|tril_rows|tril_strided_out_tile|tril_tile,
 ops/trilinear.py:50:trilinear_kernel,generic,entry,forward,multiple,validated,observed,ops/trilinear.py:160:_trilinear_backward_kernel,trilinear,
 ops/trilinear.py:69:_linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/trilinear.py:79:_trilinear_grad_one,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3646,12 +3646,12 @@ ops/triu.py:32:triu_kernel,generic,entry,forward,single,validated,observed,ops/t
 ops/triu.py:63:triu_batch_kernel,generic,entry,forward,single,validated,observed,ops/triu_backward.py:128:_triu_bwd_strided_kernel|ops/triu_backward.py:53:_triu_bwd_rows_kernel,triu_batch,
 ops/triu_backward.py:53:_triu_bwd_rows_kernel,generic,entry,backward,derivative,comparator,none,,triu|triu_batch,
 ops/triu_backward.py:128:_triu_bwd_strided_kernel,generic,entry,backward,derivative,comparator,none,,triu|triu_batch,
-ops/true_divide.py:47:_div_flat_kernel,generic,entry,forward,unpaired,comparator,none,,experimental_xlog1py|experimental_xlog1py_st|xlog1py|xlog1py_st,
-ops/true_divide.py:88:_div_general_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/true_divide_.py:43:_true_div_flat,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/true_divide_.py:65:_true_div_scalar,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/true_divide_.py:85:_true_div_stensor,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/true_divide_.py:106:_true_div_generic,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
+ops/true_divide.py:47:_div_flat_kernel,generic,entry,forward,single,validated,observed,ops/div_backward.py:73:_div_backward_kernel,div_st|experimental_xlog1py|experimental_xlog1py_st|true_divide_flat|xlog1py|xlog1py_st,
+ops/true_divide.py:88:_div_general_kernel,generic,entry,forward,single,validated,observed,ops/div_backward.py:73:_div_backward_kernel,div_st|div_ts|true_divide_general|true_divide_inplace_scalar|true_divide_inplace_tensor,
+ops/true_divide_.py:43:_true_div_flat,generic,entry,forward,inplace,validated,observed,ops/div_backward.py:73:_div_backward_kernel,true_divide_inplace,
+ops/true_divide_.py:65:_true_div_scalar,generic,entry,forward,inplace,validated,observed,ops/mul.py:235:mul_kernel|ops/neg.py:175:neg_func|ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2|ops/true_divide.py:88:_div_general_kernel,true_divide_inplace_scalar,
+ops/true_divide_.py:85:_true_div_stensor,generic,entry,forward,inplace,validated,observed,ops/mul.py:235:mul_kernel|ops/neg.py:175:neg_func|ops/sum.py:61:sum_kernel_1|ops/sum.py:87:sum_kernel_2|ops/true_divide.py:88:_div_general_kernel,true_divide_inplace_tensor,
+ops/true_divide_.py:106:_true_div_generic,generic,entry,forward,inplace,validated,observed,ops/div_backward.py:73:_div_backward_kernel,true_divide_inplace_generic,
 ops/trunc_.py:29:trunc_func,generic,pointwise,forward,single,validated,observed,ops/zeros.py:47:zeros_kernel,trunc,
 ops/unbind_copy.py:33:unbind_copy_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/underscore_sobol_engine_draw.py:25:sobol_engine_draw_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review

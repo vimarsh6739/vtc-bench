@@ -6,6 +6,8 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "igamma_inplace",
+    "igammac_inplace",
     "zeta",
     "zeta_double",
     "zeta_strided",
@@ -69,6 +71,30 @@ def make(op, config, rand, generated):
 
     if op.startswith("special_"):
         return _aliased(op, config, rand, generated)
+
+    if op in ("igamma_inplace", "igammac_inplace"):
+        name = op.removesuffix("_inplace")
+        m = import_module("flag_gems.ops." + name + "_")
+        count = 1391 if config == "tail" else 4096
+        a = 0.25 + 3 * rand(count).tanh().abs()
+        x = 0.2 + 3 * rand(count).tanh().abs()
+        a[:6] = a.new_tensor([2.0, 3.0, 1.0, 2.5, 0.5, 1.5])
+        x[:6] = x.new_tensor([1.0, 2.0, 2.0, 3.5, 0.8, 2.5])
+
+        def forward(a, x):
+            return getattr(m, name + "_")(a.clone(), x)
+
+        if generated:
+            fn = m.inplace_vjp
+        else:
+            fn = getattr(import_module("flag_gems.ops." + name), name + "_backward")
+        return Case(
+            dict(a=a, x=x),
+            ("x",),
+            forward,
+            getattr(torch, name),
+            lambda xs, ys, dy: fn(dy[0], *xs),
+        )
 
     if op.startswith("igamma"):
         name = op
