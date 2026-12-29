@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 # The first entry is the representative configuration.
 CONFIGS = {
+    "chunk-scan": ("default", "plain"),
     "chunk-state": ("default", "tail"),
     "chunk-cumsum": ("default", "no-bias"),
     "state-passing": ("default", "no-init"),
@@ -214,5 +215,63 @@ def make_case(op, config, dtype, generated):
             )
 
         return Case(data, oracle, chunk_state, ("_chunk_state_bwd_dx_kernel", "_chunk_state_bwd_db_kernel"))
+
+    if op == "chunk-scan":
+        from mamba_ssm.ops.triton import ssd_chunk_scan as mod
+
+        c, n, p = 64, 32, 32
+        steps = torch.rand(1, 4, 2, c)
+        data = {
+            "cb": rand(1, 2, 2, c, c) * 0.2,
+            "x": rand(1, 2 * c, 4, p),
+            "dt": steps,
+            "dA_cumsum": -(0.01 + 0.1 * steps).cumsum(-1),
+            "C": rand(1, 2 * c, 2, n) * 0.2,
+            "states": rand(1, 2, 4, p, n) * 0.2,
+        }
+        gated = config == "default"
+        if gated:
+            data.update(D=torch.randn(4, p), z=rand(1, 2 * c, 4, p))
+
+        def oracle(cb, x, dt, dA_cumsum, C, states, D=None, z=None):
+            a = dA_cumsum.transpose(1, 2)
+            coeff = (a.unsqueeze(-1) - a.unsqueeze(-2)).exp().tril()
+            weights = cb.repeat_interleave(2, dim=2) * coeff * dt.transpose(1, 2).unsqueeze(-2)
+            local = torch.einsum("bchij,bcjhp->bcihp", weights, x.reshape(1, 2, c, 4, p))
+            query = C.repeat_interleave(2, dim=2).reshape(1, 2, c, 4, n)
+            history = torch.einsum("bchi,bcihn,bchpn->bcihp", a.exp(), query, states)
+            out = (local + history).reshape_as(x)
+            return out if z is None else (out + x * D) * F.silu(z)
+
+        def forward(**kwargs):
+            out, hidden = mod._chunk_scan_fwd(**kwargs)
+            return out, (hidden,)
+
+        def backward(inputs, outputs, state, seeds):
+            (seed,) = seeds
+            (out_x,) = state
+            if generated:
+                grads = mod._chunk_scan_vjp(**inputs, dout=seed, out_x=out_x)
+                return tuple(
+                    g.to(v.dtype) for g, v in zip(grads[: len(inputs)], inputs.values(), strict=True)
+                )
+            # Same launches and reductions as ChunkScanFn.backward, stopping at CB.
+            cb, x, dt, a, query, prev = tuple(inputs.values())[:6]
+            D = inputs.get("D")
+            if gated:
+                dz, seed, dD, da = mod._chunk_scan_bwd_dz(x, inputs["z"], out_x, seed, c, D=D)
+            dprev = mod._chunk_scan_bwd_dstates(query, a, seed, dtype=prev.dtype)
+            dq = mod._chunk_scan_bwd_dC(prev, a, seed, ngroups=2).to(query.dtype)
+            dcb = mod._chunk_scan_bwd_dcb(x, dt, a, seed, ngroups=2).to(cb.dtype)
+            dx, ddt = mod._chunk_scan_bwd_dx(cb, x, dt, a, seed, D=D)
+            if gated:
+                da -= ddt * dt
+            else:
+                da, _ = mod._chunk_scan_bwd_ddAcs_unstable(x, dt, outputs[0], seed, ddt)
+            return (dcb, dx, ddt, da, dq, dprev) + ((dD, dz) if gated else ())
+
+        parts = ["dstates", "dc", "dcb", "dx"]
+        parts = ["dz", *parts] if gated else [*parts, "ddAcs_unstable"]
+        return Case(data, oracle, forward, tuple(f"_chunk_scan_bwd_{k}_kernel" for k in parts), backward)
 
     raise ValueError(op)

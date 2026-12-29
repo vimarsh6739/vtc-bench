@@ -26,7 +26,7 @@ are included below.
 | state-passing | ssd_state_passing.py | `_state_passing_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/5a42a0aa9) | Recurrent scan, two outputs, block reduction and optional state conversion |
 | chunk-cumsum | ssd_chunk_state.py | `_chunk_cumsum_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/2c1e86653) | Two outputs. SSD supplies a cotangent after reversing the prefix sum |
 | chunk-state | ssd_chunk_state.py | `_chunk_state_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/081cf2f5f) | Separate x and B kernels and an alternative stable decay reduction |
-| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | Pending | Multiple kernels for one scan. CB is a separate BMM primal |
+| chunk-scan | ssd_chunk_scan.py | `_chunk_scan_fwd_kernel` | [FP64 checked](https://github.com/vimarsh6739/mamba/commit/391ca47e4) | Multiple kernels for one scan. CB is a separate BMM primal |
 | angle-dt | mamba3/angle_dt.py | `angle_dt_fwd_kernel` | Pending | Packed or dense rotary angles, PTX tanh, recurrent prefix sum and optional final state |
 | segsum | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel` | Pending | Three log outputs. Two backward launches include exponentiation from the consumer |
 | segsum-varlen | mamba3/mamba3_mimo_utils.py | `dacs_segsum_kernel_varlen` | Pending | Distinct packed-sequence indexing and two backward launches |
@@ -144,6 +144,18 @@ are counted once. These are mappings, not additional training targets.
   in the tail. The public wrapper has no sequence IDs. A separate raw
   VJP test covers packed resets. Full and short final chunks passed
   against the FP64 contraction with nonuniform cotangents.
+- **Chunk scan** measures CB as its own input. Both workers return
+  gradients for CB, x, step, log prefix, C and previous states, plus
+  skip and gate when present. The reference follows `ChunkScanFn`
+  through five reverse launches, stopping before BMM. The public
+  wrapper on the fork composes the generated scan and BMM. Only
+  reverse uses full static chunk/state bounds, with original causal
+  and tail masks. For an FP32 gate it consumes the existing pre-gate
+  output. Narrower saved values cannot replace the FP32 accumulator
+  and use recomputation. Tests cover both wrapper paths and a packed
+  partial chunk with a per-head skip. The upstream determinism file's
+  32 kernel tests pass. Most call individual legacy SSD helpers, so
+  these do not verify determinism of the generated composite.
 
 ## Compiler observations
 
@@ -200,4 +212,38 @@ to bound or rematerialize intermediates for dynamic dot loops.
 ```sh
 python benchmarks/mamba/scaled_dot.py          # expected compilation error
 python benchmarks/mamba/scaled_dot.py --fixed  # passes
+```
+
+**Saved output with loop-carried pointers, chunk scan.** Passing the
+FP32 pre-gate buffer in `saved_output_args` fails with
+`saved-output-args requires known pointer accesses`. A 32×32 scaled
+product storing an accumulator and its square also fails with a fixed
+loop bound. An explicit `vtc.saved_value` annotation for the same
+accumulator passes. This appears to be a pointer analysis limitation.
+Only the full-precision saved value is used in the integration.
+
+```sh
+python benchmarks/mamba/saved_dot.py              # expected compilation error
+python benchmarks/mamba/saved_dot.py --annotated  # passes
+```
+
+## Upstream discrepancies
+
+**BF16 packed chunk state.** The complete upstream SSD file passes
+23/24 tests on both pins. `test_chunk_state_varlen[64-2-dtype2]`
+fails in forward, before any autodiff. One of 39,321,600 coordinates
+exceeded the original allclose bound. For sequence 70, head 46, feature 9,
+state 22, the packed result was −0.012434319 and the single-sequence
+result was −0.015921474. The direct FP64 reduction gives −0.014409185.
+The paired and individual layouts use different chunk boundaries.
+Rounding only scaled B to BF16 before each local dot and otherwise
+computing in FP64 predicts both observations within 3e−8. This
+explains the discrepancy on this machine. We kept the upstream check.
+
+```sh
+for arm in ref vtc; do
+  (cd mamba-$arm && TRITON_F32_DEFAULT=ieee NVIDIA_TF32_OVERRIDE=0 python -m pytest -q \
+    'tests/ops/triton/test_ssd.py::test_chunk_state_varlen[64-2-dtype2]')
+done
+python benchmarks/mamba/varlen_rounding.py
 ```
