@@ -6,6 +6,9 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "rrelu_eval",
+    "rrelu_sampled",
+    "rrelu_fused",
     "gru_cell",
     "gru_cell_bias",
     "gru_cell_large",
@@ -36,6 +39,8 @@ def make(op, config, rand, generated):
     import flag_gems as fg
     import torch
 
+    if op.startswith("rrelu_"):
+        return _rrelu(op, config, rand, generated)
     if op.startswith(("gru_cell", "lstm_cell")):
         gru = op.startswith("gru")
         bias = op.endswith(("bias", "large"))
@@ -230,3 +235,85 @@ def make(op, config, rand, generated):
             lambda xs, ys, dy: log_sigmoid_forward_backward(dy[0], xs[0], ys[1]),
         )
     raise KeyError(op)
+
+
+def _philox(n, block, seed, offset):
+    """Replay the four-word training sampler on CPU with integer arithmetic."""
+    import torch
+
+    programs = (n + block * 4 - 1) // (block * 4)
+    mask = (1 << 32) - 1
+    a = (torch.arange(programs * block, dtype=torch.long) + (offset & mask)) & mask
+    b, c, d = offset >> 32, 0, 0
+    k, l = seed & mask, (seed >> 32) & mask
+    for _ in range(10):
+        ac = a * 0xD2511F53
+        bd = c * 0xCD9E8D57
+        a, b, c, d = (
+            ((bd >> 32) ^ b ^ k) & mask,
+            bd & mask,
+            ((ac >> 32) ^ d ^ l) & mask,
+            ac & mask,
+        )
+        k, l = (k + 0x9E3779B9) & mask, (l + 0xBB67AE85) & mask
+    words = torch.stack(
+        [t.reshape(programs, block) for t in (a, b, c, d)], 1
+    ).flatten()[:n]
+    magnitude = torch.minimum(words, mask - words)
+    return magnitude.float() * 4.6566127342e-10
+
+
+def _rrelu(op, config, rand, generated):
+    from importlib import import_module
+    import torch
+
+    m = import_module("flag_gems.ops.rrelu_with_noise")
+    bwd = import_module("flag_gems.ops.rrelu_with_noise_backward")
+    n = 4113 if config == "tail" else 16384
+    x = rand(n)
+    x[::79] = 0
+    low, high = 0.125, 0.375
+    if op == "rrelu_eval":
+        return Case(
+            dict(x=x),
+            ("x",),
+            lambda a: m._rrelu_with_noise_eval(a, 0.25),
+            lambda a: torch.where(a > 0, a, a * 0.25),
+            lambda xs, ys, dy: (
+                bwd.rrelu_with_noise_backward(
+                    dy[0], xs[0], torch.empty_like(xs[0]), low, high, False
+                ),
+            ),
+        )
+    if op == "rrelu_fused":
+        seed = torch.initial_seed()
+        offset = 1236
+        kernel = m._rrelu_with_noise_train_kernel
+        block = kernel.values["BLOCK"]({"N": n})
+        draws = _philox(n, block, seed, offset).double() * (high - low) + low
+
+        def forward(t):
+            noise = torch.empty_like(t)
+            out = torch.empty_like(t)
+            kernel[((n + block * 4 - 1) // (block * 4),)](
+                t, noise, out, n, low, high, seed, offset
+            )
+            return out, noise
+
+        inputs = dict(x=x)
+    else:
+        draws = rand(n).sigmoid() * (high - low) + low
+        inputs = dict(x=x, draws=draws)
+        forward = m._rrelu_with_noise_train
+
+    def oracle(t, supplied=None):
+        slopes = draws if supplied is None else supplied
+        effective = torch.where(t <= 0, slopes.double(), 1.0)
+        return t * effective, effective
+
+    def backward(xs, ys, dy):
+        if op == "rrelu_sampled" and generated:
+            return (bwd._sampled(dy[0], ys[1]),)
+        return (bwd.rrelu_with_noise_backward(dy[0], xs[0], ys[1], low, high, True),)
+
+    return Case(inputs, ("x",), forward, oracle, backward)

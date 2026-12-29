@@ -2563,12 +2563,12 @@ ops/mm_streamk.py:401:classic_mm,generic,entry,forward,unpaired,separate,none,,,
 ops/mode.py:33:_mode_sort_histogram,generic,entry,forward,stage,separate,family,ops/mode.py:517:mode_backward_lastdim_kernel|ops/mode.py:546:mode_backward_lastdim_even_kernel|ops/mode.py:574:mode_backward_tile_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/mode.py:82:_mode_sort_histogram_by_bucket,generic,entry,forward,stage,separate,family,ops/mode.py:517:mode_backward_lastdim_kernel|ops/mode.py:546:mode_backward_lastdim_even_kernel|ops/mode.py:574:mode_backward_tile_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
 ops/mode.py:109:_mode_sort_sweep,generic,entry,forward,stage,separate,family,ops/mode.py:517:mode_backward_lastdim_kernel|ops/mode.py:546:mode_backward_lastdim_even_kernel|ops/mode.py:574:mode_backward_tile_kernel,,"Part of a larger algorithm, isolate the intermediate and cotangent"
-ops/mode.py:325:mode_kernel,generic,entry,forward,selection,candidate,family,ops/mode.py:517:mode_backward_lastdim_kernel|ops/mode.py:546:mode_backward_lastdim_even_kernel|ops/mode.py:574:mode_backward_tile_kernel,,"Check ties, saved indices and exact subgradient semantics"
+ops/mode.py:325:mode_kernel,generic,entry,forward,selection,validated,observed,ops/mode.py:517:mode_backward_lastdim_kernel|ops/mode.py:546:mode_backward_lastdim_even_kernel|ops/mode.py:574:mode_backward_tile_kernel,mode|mode_even|mode_inner,
 ops/mode.py:378:_mode_byte_count,generic,entry,forward,discrete,separate,host,@ops/mode.py:641:mode_backward|@ops/mode.py:725:backward,,Discrete inputs or outputs
 ops/mode.py:405:_mode_byte_select,generic,entry,forward,discrete,separate,host,@ops/mode.py:641:mode_backward|@ops/mode.py:725:backward,,Discrete inputs or outputs
-ops/mode.py:517:mode_backward_lastdim_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/mode.py:546:mode_backward_lastdim_even_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/mode.py:574:mode_backward_tile_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/mode.py:517:mode_backward_lastdim_kernel,generic,entry,backward,derivative,comparator,none,,mode,
+ops/mode.py:546:mode_backward_lastdim_even_kernel,generic,entry,backward,derivative,comparator,none,,mode_even,
+ops/mode.py:574:mode_backward_tile_kernel,generic,entry,backward,derivative,comparator,none,,mode_inner,
 ops/mse_loss.py:32:kernel_1,generic,entry,forward,stage,validated,observed,ops/mse_loss_backward.py:30:mse_loss_backward_kernel,mse_mean,
 ops/mse_loss.py:54:kernel_2,generic,entry,forward,stage,validated,observed,ops/mse_loss_backward.py:30:mse_loss_backward_kernel,mse_mean,
 ops/mse_loss.py:65:func,generic,pointwise,forward,single,validated,observed,ops/mse_loss_backward.py:30:mse_loss_backward_kernel,mse,
@@ -3044,11 +3044,11 @@ ops/rrelu.py:30:rrelu_forward,generic,pointwise,forward,unpaired,separate,none,,
 ops/rrelu.py:37:rrelu_with_noise_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rrelu_.py:35:rrelu_eval_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rrelu_.py:56:rrelu_train_kernel,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
-ops/rrelu_with_noise.py:54:_rrelu_with_noise_train,generic,pointwise,forward,random,separate,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,,Replay the exact random state and masks
-ops/rrelu_with_noise.py:70:_rrelu_with_noise_eval,generic,pointwise,forward,single,candidate,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,,"Check launch, activities and independent math"
+ops/rrelu_with_noise.py:54:_rrelu_with_noise_train,generic,pointwise,forward,random,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_sampled,
+ops/rrelu_with_noise.py:70:_rrelu_with_noise_eval,generic,pointwise,forward,single,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_eval,
 ops/rrelu_with_noise.py:75:_rrelu_with_noise_train_group,generic,entry,forward,random,separate,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,,Replay the exact random state and masks
-ops/rrelu_with_noise.py:89:_rrelu_with_noise_train_kernel,generic,entry,forward,random,separate,unique,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,,Replay the exact random state and masks
-ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/rrelu_with_noise.py:89:_rrelu_with_noise_train_kernel,generic,entry,forward,random,validated,observed,ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,rrelu_fused,
+ops/rrelu_with_noise_backward.py:28:rrelu_with_noise_backward_kernel,generic,entry,backward,derivative,comparator,none,,rrelu_eval|rrelu_fused|rrelu_sampled,
 ops/rrelu_with_noise_functional.py:36:rrelu_with_noise_forward,generic,pointwise,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/rsqrt.py:30:rsqrt_func,generic,pointwise,forward,independent,validated,observed,ops/rsqrt.py:36:rsqrt_backward_func,rsqrt,
 ops/rsqrt.py:36:rsqrt_backward_func,generic,pointwise,backward,derivative,comparator,none,,rsqrt,
@@ -3546,7 +3546,7 @@ ops/te_rmsnorm.py:292:rmsnorm_bwd_dx_kernel,generic,entry,backward,derivative,co
 ops/te_rmsnorm.py:373:rmsnorm_bwd_dgamma_kernel,generic,entry,backward,derivative,comparator,none,,te_rmsnorm|te_rmsnorm_loop,
 ops/te_rmsnorm.py:428:rmsnorm_bwd_dgamma_parallel_kernel,generic,entry,backward,derivative,comparator,none,,te_rmsnorm_tall,
 ops/te_rmsnorm.py:496:rmsnorm_bwd_dgamma_reduce_kernel,generic,entry,backward,derivative,comparator,none,,te_rmsnorm_tall,
-ops/tensordot.py:56:tensordot_mm_kernel,generic,entry,forward,multiple,candidate,reuse,ops/tensordot.py:56:tensordot_mm_kernel,,Transposed 2D products use the same matrix kernel.
+ops/tensordot.py:56:tensordot_mm_kernel,generic,entry,forward,multiple,validated,observed,ops/tensordot.py:56:tensordot_mm_kernel,tensordot|tensordot_left,
 ops/thnn_conv2d.py:28:_thnn_conv2d_igemm,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/thnn_conv2d.py:127:_thnn_conv2d_direct64,generic,entry,forward,unpaired,separate,none,,,No paired derivative identified by source review
 ops/thnn_differentiable_lstm_cell_backward.py:31:_lstm_cell_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
@@ -3627,10 +3627,10 @@ ops/tril.py:285:_tril_inplace_zero_strided_flat_kernel,generic,entry,forward,inp
 ops/tril.py:332:_tril_strided_out_tile_kernel,generic,entry,forward,single,validated,observed,ops/tril_backward.py:142:_tril_backward_kernel,tril_strided_out_tile,
 ops/tril_backward.py:43:_tril_backward_tile,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
 ops/tril_backward.py:142:_tril_backward_kernel,generic,entry,backward,derivative,comparator,none,,tril_exact_diag0_tile|tril_exact_row|tril_flat|tril_rows|tril_strided_out_tile|tril_tile,
-ops/trilinear.py:50:trilinear_kernel,generic,entry,forward,multiple,candidate,family,ops/trilinear.py:79:_trilinear_grad_one|ops/trilinear.py:160:_trilinear_backward_kernel,,Account for the complete launch chain
+ops/trilinear.py:50:trilinear_kernel,generic,entry,forward,multiple,validated,observed,ops/trilinear.py:160:_trilinear_backward_kernel,trilinear,
 ops/trilinear.py:69:_linear_offset,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/trilinear.py:79:_trilinear_grad_one,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
-ops/trilinear.py:160:_trilinear_backward_kernel,generic,entry,backward,derivative,separate,none,,,"Manual derivative, no further derivative identified"
+ops/trilinear.py:160:_trilinear_backward_kernel,generic,entry,backward,derivative,comparator,none,,trilinear,
 ops/triplet_margin_loss.py:47:_new_acc,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/triplet_margin_loss.py:59:_new_one,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison
 ops/triplet_margin_loss.py:68:_stats_sum,generic,helper,device,helper,separate,none,,,Device subroutine without a standalone comparison

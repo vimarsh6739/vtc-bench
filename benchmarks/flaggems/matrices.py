@@ -6,6 +6,9 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "tensordot",
+    "tensordot_left",
+    "trilinear",
     "linear",
     "linear_gemv",
     "linear_split",
@@ -29,6 +32,57 @@ def make(op, config, rand, generated):
     import torch
 
     rows, cols = (67, 73) if config == "tail" else (512, 1024)
+    if op.startswith("tensordot"):
+        m, i, j, n = (11, 3, 7, 19) if config == "tail" else (64, 4, 16, 64)
+        left = op == "tensordot_left"
+        axes = ([1, 2], [0, 1])
+        args = dict(x=rand(m, i, j), y=rand(i, j, n))
+        narrow = args["x"].dtype in (torch.float16, torch.bfloat16)
+        return autograd_case(
+            args,
+            ("x",) if left else ("x", "y"),
+            lambda x, y: fg.tensordot(x, y, *axes),
+            lambda x, y: torch.tensordot(x, y, dims=axes),
+            handwritten_launches=1 if left else 2,
+            preprocess=(
+                ("_copy_kernel_kernel_rank_3",) * 2 + ("_copy_kernel_kernel_rank_2",)
+                if narrow
+                else ()
+            ),
+            postprocess=(
+                ("_copy_kernel_kernel_rank_3",) * (1 if left else 2) if narrow else ()
+            ),
+        )
+    if op == "trilinear":
+        args = {k: rand(rows, cols) for k in ("x", "y", "z")}
+        if not generated:
+            from flag_gems.ops.trilinear import trilinear_backward
+
+            if __package__:
+                from .compat import explicit_tuples
+            else:
+                from compat import explicit_tuples
+            pullback = explicit_tuples(trilinear_backward, "_trilinear_backward_kernel")
+            return Case(
+                args,
+                tuple(args),
+                lambda a, b, c: fg._trilinear(a, b, c, [], [], [], []),
+                lambda a, b, c: a * b * c,
+                lambda xs, ys, dy: pullback(dy[0], *xs, [], [], [], []),
+            )
+        casts = (
+            ("_copy_kernel_kernel_rank_2",)
+            if args["x"].dtype in (torch.bfloat16, torch.float16)
+            else ()
+        )
+        return autograd_case(
+            args,
+            tuple(args),
+            lambda a, b, c: fg._trilinear(a, b, c, [], [], [], []),
+            lambda a, b, c: a * b * c,
+            preprocess=casts * 4,
+            postprocess=casts * 3,
+        )
     if op.startswith("linear"):
         m, k, n = (
             {

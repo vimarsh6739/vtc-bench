@@ -9,12 +9,12 @@ The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e4
 
 [Validated integrations](integrations.csv) gives each operator's exact source
 path, line, hand-written counterpart, full fork commit and any primal changes.
-The current checkpoint contains 492 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
-passed independent FP64 checks. The 383 one-to-one backward comparisons
-are the primary group. 126 comparisons include more than one backward
+The current checkpoint contains 501 FP32, 12 FP16, 2 BF16 and 5 FP64 tail comparisons. Both checkouts
+passed independent FP64 checks. The 391 one-to-one backward comparisons
+are the primary group. 127 comparisons include more than one backward
 launch on at least one side. Two GLU cases compare value and tangent jointly.
-Counting shared primals once, the cases exercise 478 distinct differentiated
-definitions. These include 476 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
+Counting shared primals once, the cases exercise 484 distinct differentiated
+definitions. These include 482 static definitions and 2 runtime templates. The long dot has two stages, and a weight-normalization path
 has three. Mean MSE and mean Smooth L1 also each use two stages.
 Nansum and nanmean each have a two-stage global route as well.
 Each of these full chains has one handwritten comparator.
@@ -75,15 +75,15 @@ patch deletes a manual definition.
 
 | Status | Definitions | Meaning |
 | --- | ---: | --- |
-| validated | 478 | Actual differentiated source exercised against FP64 |
-| comparator | 303 | Handwritten side of a validated comparison |
+| validated | 484 | Actual differentiated source exercised against FP64 |
+| comparator | 308 | Handwritten side of a validated comparison |
 | blocked | 19 | Reproduced a limitation on the actual primal |
-| candidate | 77 | Review queue of potential additional pairs |
-| separate | 22,388 | Other roles or blockers documented per definition |
+| candidate | 73 | Review queue of potential additional pairs |
+| separate | 22,381 | Other roles or blockers documented per definition |
 
-The provisional worklist of 574 includes 478 validated definitions and
+The provisional worklist of 576 includes 484 validated definitions and
 19 [reproduced blockers](blockers.csv). Of the
-77 leads, 32 look like direct pairs, 44 need launch accounting, 1
+73 leads, 31 look like direct pairs, 42 need launch accounting, 0
 have index or tie semantics and 0 need an independent entry point to
 respect the existing API. These counts are provisional until the real
 dispatch and differentiated ABI have been checked. A single definition
@@ -2128,4 +2128,65 @@ python benchmarks/flaggems/cumulative_probe.py vtc
 python run-benchmark.py flaggems --op cummax_part cummin_part cummax_part_abc cummin_part_abc --check-only
 python run-benchmark.py flaggems --op cummax_staged cummin_staged cummax_staged_abc cummin_staged_abc --check-only
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_cum{max,min}.py)
+```
+
+## Mode, trilinear products, contractions and randomized ReLU
+
+* **Mode** retains the radix sort and autotuned count. The last element
+  of the winning run gives a position in the original input. Use an
+  indexed load there, including in the saved-index specialization. The
+  direct VJP needs no original values once the position is fixed. CPU
+  PyTorch may select another occurrence of the same value. The oracle
+  takes the CPU modal value, finds its last original occurrence and
+  differentiates a gather. All three dispatches check positions exactly.
+  The full test file passed 340 with seven skips.
+* **Trilinear** compares the tiled product with all three operands active.
+  Pass the frozen kernel's shape tuples as explicit constexpr because
+  its helper reads `.value`. In the fork, preserve the forward tuning
+  and compose with the sum VJP when requested. For ordinary half inputs
+  the joint reverse uses FP32 through the contraction to avoid double
+  rounding. For expanded half inputs ATen contracts a native pair before
+  reducing. Use separate specializations of the same product, permuted
+  so the appropriate pair rounds first. These extra paths and a lazy
+  negative upstream view are covered by the 57 passing tests.
+* **Tensordot** keeps the adjacent contracted dimensions contiguous in
+  the benchmark. Compare one transposed primal per active operand to
+  one reverse. The two-input case is a full comparison. The left-only
+  case has one derivative launch per arm. Retain the primal tuner and
+  use a 32 by 32 by 32 reverse tile. Low precision operand packs, output
+  casts and the input permutations are part of backward. The three
+  activity tests passed.
+* **RReLU** includes the midpoint evaluation path, the two-output
+  pointwise training entry and the four-group RNG entry. For pointwise
+  training the public effective slopes already include ones, so a zero
+  point selects the sampled branch on every lane. The fused kernel
+  selects effective slopes and multiplies by them. Reuse these saved
+  slopes and skip the generator in reverse. An independent CPU Philox
+  replay at the CLI seed and offset 1236 checks both the output and
+  slopes. Together the two full test files passed 188 with 58 skips.
+
+All nine cases passed tail FP32, FP16 and BF16, and dense FP32. The
+direct-kernel timings separate the conversion launches from the pullback.
+
+### Reverse shared memory and scratch range
+
+On this RTX 5090 the 128 by 128 by 32 forward tile for the 11 by 21
+times 21 by 19 dot fits in 98,304 shared bytes. Reusing it for the
+joint reverse requests 180,224 bytes against a 101,376-byte limit.
+The standalone probe below reproduces both the failure and the passing
+32-wide case. This is a resource and scheduling issue. An independently
+bounded loop isolates it from a second issue in the reduced example.
+With the same small runtime K and no static bound, this simplified
+example reports `'memref.alloc' op Triton tape exceeds the scratch
+offset range` even for tile 32. This is a compiler bound-inference
+opportunity. The original tensordot kernel succeeds at tile 32 with
+its existing dynamic loop.
+
+```sh
+python benchmarks/flaggems/dot_resources.py 128   # reverse exceeds shared memory
+python benchmarks/flaggems/dot_resources.py 32
+python benchmarks/flaggems/dot_resources.py 32 --unbounded   # scratch offset diagnostic
+python run-benchmark.py flaggems --op mode mode_even mode_inner trilinear tensordot_left tensordot --check-only
+python run-benchmark.py flaggems --op rrelu_eval rrelu_sampled rrelu_fused --check-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q tests/test_{mode,trilinear,tensordot,rrelu_with_noise,rrelu_with_noise_backward}.py)
 ```

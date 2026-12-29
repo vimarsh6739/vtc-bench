@@ -6,6 +6,9 @@ else:
     from contracts import Case, autograd_case
 
 OPS = (
+    "mode",
+    "mode_even",
+    "mode_inner",
     "cummax_staged",
     "cummax_staged_abc",
     "cummin_staged",
@@ -41,6 +44,24 @@ def make(op, config, rand, generated):
     import torch
 
     tail = config == "tail"
+    if op.startswith("mode"):
+        mode = import_module("flag_gems.ops.mode").mode
+        n = (32 if tail else 128) if op == "mode_even" else (37 if tail else 127)
+        shape = (5, n, 7) if op == "mode_inner" else (19 if tail else 64, n)
+        x = (rand(*shape) * 3).round() + 0.0
+        keepdim = op != "mode"
+
+        def oracle(t):
+            # A CPU mode index need not follow a stable sort. Determine
+            # the modal value, then independently locate its last occurrence.
+            v = t.detach().mode(1, keepdim=True).values
+            idx = n - 1 - t.detach().eq(v).flip(1).long().argmax(1, keepdim=True)
+            selected = t.gather(1, idx)
+            return (selected, idx) if keepdim else (selected.squeeze(1), idx.squeeze(1))
+
+        return autograd_case(
+            dict(x=x), ("x",), lambda t: tuple(mode(t, 1, keepdim)), oracle
+        )
     if op.startswith(("cummax", "cummin")):
         name = op.split("_")[0]
         m = import_module("flag_gems.ops." + name)
