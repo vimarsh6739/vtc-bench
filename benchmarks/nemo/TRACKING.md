@@ -30,8 +30,8 @@ are additional work and must be accounted for separately.
 | ctc | `triton/ctc_loss.py:227` · `_alpha_kernel` | `_beta_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/8dc180793b237020c5a9f98283e4f64ecdc7f0da). One. Dynamic frame count and repeated labels. NeMo exposes a **logit** gradient for a log-probability input. |
 | subsampling | `triton/subsampling.py:149` · `_forward_kernel` | `_backward_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/0e6b572e320dae08ee89725d0ea89e02b75bee9a). One. Mel input is constant. Four trainable parameters, two packed tap layouts, and a PyTorch merge. |
 | depthwise | `triton/depthwise_conv.py:126` · `_forward_kernel` | `_input_grad_kernel`, `_weight_grad_kernel` | [Validated](https://github.com/vimarsh6739/Speech/commit/66663d580a8e16a28d583b103444029c7987e35e). Two launches. Overlapping windows and shared parameter reductions. |
-| packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Pending. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
-| rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Pending. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
+| packed-depthwise | `triton/packed_depthwise_conv.py:80` · `_window_kernel` | Same kernel with `FLIP=True`, then `_filter_grad_kernel` | Testing. Two launches plus a split reduction. Higher-order gradients reuse the custom ops. Check determinism. |
+| rel-pos | `triton/rel_pos_attention.py:627` · `_forward_kernel` | `_delta_kernel`, `_dkv_kernel`, `_dq_kernel` | Testing. Three launches plus positional GEMMs. Ragged key loop, dropout replay and FP32 position gradient. |
 | rnnt-joint | `turbo_transducer/rnnt_joint_fused_vocab_triton.py:137` · `_rnnt_joint_fused_vocab_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_bwd_grad_logits_triton_kernel` | Pending. One atomic launch or chunked logits plus GEMMs. Pruning, descriptor and precision modes. |
 | rnnt-joint-kl | `turbo_transducer/rnnt_joint_fused_vocab_consistency_triton.py:158` · `_rnnt_joint_fused_vocab_consistency_fwd_triton_kernel` | `_rnnt_joint_fused_vocab_consistency_bwd_triton_kernel` or `_rnnt_joint_fused_vocab_consistency_bwd_grad_logits_triton_kernel` | Pending. Same two schedules with paired teacher and student and detached KL targets. |
 
@@ -170,8 +170,12 @@ exit, and a shape-derived bound covers every possible frame count on
 a graph replay. The original forward still writes alpha. The combined
 reverse omits its writes and reads no saved alpha. The saved-output
 specialization rejected the nested class loop for 1,027 classes with
-`saved-output-args requires known pointer accesses`. The reverse uses
-a fresh zero buffer even for gaps and slack. A zero-width label array
+`saved-output-args requires known pointer accesses`. To reproduce this compiler limitation, run
+`python benchmarks/nemo/repro/saved_reduction.py`. A disjoint output
+and one class block pass. With two blocks, the nested loop over a
+read-only input triggers the pointer error. More precise alias analysis
+for pointer bases across loop boundaries could permit reuse. The reverse
+uses a fresh zero buffer even for gaps and slack. A zero-width label array
 gets a one-element unread placeholder because VTC cannot verify disjoint
 storage for an empty tensor and a borrowed output seed.
 
