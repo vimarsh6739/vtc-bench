@@ -25,6 +25,22 @@ every replay. Fills, casts and launch gaps are outside these times.
 The 1.697× FP32 [graph ratio](#full-backward) describes the whole
 caller. The difference between metrics includes more than the `dX` fill.
 
+**The FP32 ordering depends on the handwritten schedule.** We also ran
+`--op weighted-layer-norm --config large-n` in two clean checkouts at
+[the same revision](https://github.com/vimarsh6739/vtc-bench/commit/0fe35811c6fcbb3ea0de9c1817b9b02072a66a64)
+with identical inputs and seeds. The first checkout reused the schedule
+above. The second picked a different tile for
+`_weighted_layer_norm_bwd_large_n`. The handwritten parameter reduction
+kept its schedule. VTC used 32 rows and eight warps throughout.
+
+| Handwritten rows per tile | Warps | Handwritten (µs) | VTC (µs) | VTC / hand |
+|---:|---:|---:|---:|---:|
+| 16 | 4 | 6.112 | 5.856 | 0.958× |
+| 32 | 8 | 5.344 | 5.824–5.855 | 1.090–1.096× |
+
+Each schedule has two reports. Upstream autotuning remained enabled.
+Check the launch metadata before interpreting differences near parity.
+
 We repeated the comparison on all 23 optimized configurations in three
 precisions. The generated reverse beat the two handwritten launches in
 all 15 jagged BMM cases and 16 of 18 weighted LayerNorm cases. All 36
