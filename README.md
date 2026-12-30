@@ -1,7 +1,13 @@
-# VTC benchmarks
+# VTC benchmark archive
 
-[Private dashboard](https://vtc-bench.modal-2150.chatgpt.site) · [Download HTML and PNG](https://github.com/vimarsh6739/vtc-bench/actions/runs/52639157051/artifacts/18194837836)
+[Open the live H100 dashboard](https://vtc-bench.modal-2150.chatgpt.site/) · [Download the latest HTML, PNG and JSON](https://github.com/EnzymeAD/vtc/tree/benchmark-results) · [View CI runs](https://github.com/EnzymeAD/vtc/actions/workflows/benchmarks.yml)
 
-Open `index.html` offline. The figure labels the measured revision.
+The live series follows each push to `EnzymeAD/vtc` main. Its quick suite
+uses the latest `vtc-bench` main at the start of each job.
 
-![Speedups](speedups.png)
+The files on this branch preserve ten earlier studies with their original
+hardware and settings. Download `index.html` here to explore those studies
+offline. They are also available in the private dashboard's **Speedups → Run**
+menu. They are separate from the H100 time series.
+
+![Archived benchmark study](speedups.png)
