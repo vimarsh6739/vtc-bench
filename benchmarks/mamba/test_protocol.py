@@ -110,6 +110,15 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual({op for op, _ in selected}, set(OPERATORS) - set(skipped))
         self.assertTrue(flags.tune_kernels)
 
+    def test_large_keeps_the_triton_subset(self):
+        argv = ["mamba", "--op", "all", "--config", "all", "--large"]
+        with patch.object(sys, "argv", argv), patch.object(benchmark, "compare") as compare:
+            benchmark.main()
+        selected, flags, skipped = compare.call_args.args
+        self.assertTrue(flags.large)
+        self.assertEqual(set(skipped), {"siso", "angle-dt"})
+        self.assertEqual(len(selected), 22)
+
     def test_single_incompatible_precision_is_an_error(self):
         with (
             patch.object(sys, "argv", ["mamba", "--op", "siso", "--dtype", "fp32"]),

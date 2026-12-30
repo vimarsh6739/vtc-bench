@@ -206,6 +206,23 @@ kernels. A cached choice in the same worker may need no further trials.
 Use `backward_triton` for the final comparison. The timer and validation
 of the selected kernels are identical with and without the option.
 
+Use `--large` for a second sweep with more parallel work. This also
+selects the pure Triton subset. The two sizes have the same modes, FP64
+equations, checks and measurement boundaries. Keep their reports separate.
+
+| Operator | Larger inputs |
+| --- | --- |
+| SwiGLU and both norms | 2,048 rows. Layer norm widens to 1,024 columns. |
+| BMM | Two batches of 1,024 tokens, two groups, K of 64 |
+| State passing | Two batches, 16 chunks, eight heads, state dimension 4,096 |
+| Chunk cumsum | Two batches of 999 tokens, 16 heads |
+| Chunk state | Two batches of 1,024 or 999 tokens, four heads, two groups |
+| Chunk scan | One batch of 1,024 tokens, four heads, two groups |
+| Segment sums | 2,048 tokens, or 2,041 in the unaligned packed case |
+
+BMM, chunk cumsum, chunk state and chunk scan use 128-token chunks.
+Both scan and state use head and state dimensions of 64.
+
 The default output is `results/mamba.json`. Use a separate `--report`
 for each run. The JSON is updated atomically before every cold case.
 The `status` field is `running`, `complete` or `failed`. An interrupted

@@ -304,6 +304,7 @@ def run(arm, op, config, args):
         "op": op,
         "primal": OPERATORS[op][0],
         "config": config,
+        "large": args.large,
         "seed": args.seed,
         "dtype": dtype_name,
         "phase": args.phase,
@@ -332,7 +333,7 @@ def run(arm, op, config, args):
             from kernel_timing import kernel_timing
 
             stack.enter_context(kernel_timing(record))
-        case = make_case(op, config, dtype, arm == "vtc")
+        case = make_case(op, config, dtype, arm == "vtc", large=args.large)
         flags["seeds"] = (
             "outputs" if case.consumer is None else "exp(prefix), exp(suffix), transpose(exp(segments))"
         )
@@ -455,6 +456,7 @@ def main():
     select.add_argument("--list", action="store_true")
     select.add_argument("--coverage", action="store_true")
     select.add_argument("--op", choices=["all", *CONFIGS], default="swiglu")
+    parser.add_argument("--large", action="store_true", help="use larger shapes for the pure Triton subset")
     parser.add_argument("--no-inline-ptx", action="store_true", help="exclude angle-dt and siso")
     parser.add_argument(
         "--tune-kernels",
@@ -480,7 +482,7 @@ def main():
         return
     selected, skipped = [], {}
     for op in CONFIGS if args.op == "all" else (args.op,):
-        if args.no_inline_ptx and op in INLINE_PTX:
+        if (args.no_inline_ptx or args.large) and op in INLINE_PTX:
             reason = f"Original primal uses inline PTX ({INLINE_PTX[op]})"
             if args.op != "all":
                 parser.error(reason)

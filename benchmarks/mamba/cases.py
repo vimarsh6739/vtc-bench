@@ -36,7 +36,7 @@ class Case:
     consumer: Callable | None = None
 
 
-def make_case(op, config, dtype, generated):
+def make_case(op, config, dtype, generated, *, large=False):
     import torch
     from torch.nn import functional as F
 
@@ -50,7 +50,7 @@ def make_case(op, config, dtype, generated):
             x, y = xy.chunk(2, -1)
             return F.silu(x) * y
 
-        xy = rand(257, 2 * (512 if config == "default" else 129))
+        xy = rand(2048 if large else 257, 2 * (512 if config == "default" else 129))
         return Case({"xy": xy}, oracle, lambda xy: swiglu(xy), ("_swiglu_bwd_kernel",))
 
     if op == "gated-norm":
@@ -60,11 +60,11 @@ def make_case(op, config, dtype, generated):
         before = config != "pre-gate"
         rms = config != "no-gate"
         group = 64 if rms else width
-        data = {"x": rand(193, width), "weight": torch.randn(width)}
+        data = {"x": rand(2048 if large else 193, width), "weight": torch.randn(width)}
         if config != "pre-gate":
             data["bias"] = torch.randn(width)
         if config != "no-gate":
-            data["z"] = rand(193, width)
+            data["z"] = rand(*data["x"].shape)
 
         def oracle(x, weight, bias=None, z=None):
             u = x if before else x * F.silu(z)
@@ -84,7 +84,7 @@ def make_case(op, config, dtype, generated):
     if op == "layer-norm":
         from mamba_ssm.ops.triton.layer_norm import layer_norm_fn
 
-        shape = (131, 384)
+        shape = (2048, 1024) if large else (131, 384)
         data = {"x": rand(*shape), "weight": torch.randn(shape[-1])}
         parallel = config == "parallel"
         rms = config == "rms"
@@ -116,15 +116,16 @@ def make_case(op, config, dtype, generated):
     if op == "bmm":
         from mamba_ssm.ops.triton import ssd_bmm
 
-        chunk_size = 64
-        shape = (2, 103, 2, 48)
+        chunk_size = 128 if large else 64
+        shape = (2, 1024, 2, 64) if large else (2, 103, 2, 48)
+        count = (shape[1] + chunk_size - 1) // chunk_size
         data = {"a": rand(*shape), "b": rand(*shape)}
         both = config == "both"
 
         def oracle(a, b):
             def chunks(tensor):
-                padded = F.pad(tensor, (0, 0, 0, 0, 0, 2 * chunk_size - shape[1]))
-                return padded.reshape(2, 2, chunk_size, 2, 48).transpose(2, 3)
+                padded = F.pad(tensor, (0, 0, 0, 0, 0, count * chunk_size - shape[1]))
+                return padded.reshape(2, count, chunk_size, *shape[2:]).transpose(2, 3)
 
             return chunks(a) @ chunks(b).transpose(-1, -2)
 
@@ -153,9 +154,10 @@ def make_case(op, config, dtype, generated):
     if op == "state-passing":
         from mamba_ssm.ops.triton.ssd_state_passing import state_passing
 
-        data = {"states": rand(2, 7, 4, 257), "dA_chunk_cumsum": -torch.rand(2, 4, 7)}
+        count, heads, dim = (16, 8, 4096) if large else (7, 4, 257)
+        data = {"states": rand(2, count, heads, dim), "dA_chunk_cumsum": -torch.rand(2, heads, count)}
         if config != "no-init":
-            data["initial_states"] = rand(2, 4, 257)
+            data["initial_states"] = rand(2, heads, dim)
 
         def oracle(states, dA_chunk_cumsum, initial_states=None):
             current = torch.zeros_like(states[:, 0]) if initial_states is None else initial_states
@@ -170,19 +172,19 @@ def make_case(op, config, dtype, generated):
     if op == "chunk-cumsum":
         from mamba_ssm.ops.triton import ssd_chunk_state as mod
 
-        c = 64
+        c, count, heads = (128, 8, 16) if large else (64, 2, 5)
         softplus = config != "no-bias"
         limit = (0.125, 1.75)
-        data = {"dt": rand(2, 103, 5), "A": -torch.rand(5)}
+        data = {"dt": rand(2, count * c - 25, heads), "A": -torch.rand(heads)}
         if softplus:
-            data["dt_bias"] = torch.randn(5)
+            data["dt_bias"] = torch.randn(heads)
 
         def oracle(dt, A, dt_bias=None):
             if dt_bias is not None:
                 dt = dt + dt_bias
             if softplus:
                 dt = F.softplus(dt)
-            steps = F.pad(dt.clamp(*limit).transpose(1, 2), (0, 25)).reshape(2, 5, 2, c)
+            steps = F.pad(dt.clamp(*limit).transpose(1, 2), (0, 25)).reshape(2, heads, count, c)
             return (steps * A[None, :, None, None]).cumsum(-1), steps
 
         def forward(dt, A, dt_bias=None):
@@ -205,22 +207,23 @@ def make_case(op, config, dtype, generated):
     if op == "chunk-state":
         from mamba_ssm.ops.triton.ssd_chunk_state import chunk_state
 
-        length = 128 if config == "default" else 103
-        steps = torch.rand(2, 4, 2, 64)
+        count, c, n, p = (8, 128, 64, 64) if large else (2, 64, 32, 48)
+        length = count * c - (0 if config == "default" else 25)
+        steps = torch.rand(2, 4, count, c)
         data = {
-            "B": rand(2, length, 2, 32) * 0.2,
-            "x": rand(2, length, 4, 48),
+            "B": rand(2, length, 2, n) * 0.2,
+            "x": rand(2, length, 4, p),
             "dt": steps,
             "dA_cumsum": -(0.01 + steps * 0.1).cumsum(-1),
         }
 
         def oracle(B, x, dt, dA_cumsum):
-            padded = 2 * 64 - length
+            padded = count * c - length
             b = F.pad(B.repeat_interleave(2, dim=2), (0, 0, 0, 0, 0, padded))
             u = F.pad(x, (0, 0, 0, 0, 0, padded))
             factor = dt * (dA_cumsum[..., -1:] - dA_cumsum).exp()
             return torch.einsum(
-                "bhct,bcthp,bcthn->bchpn", factor, u.reshape(2, 2, 64, 4, 48), b.reshape(2, 2, 64, 4, 32)
+                "bhct,bcthp,bcthn->bchpn", factor, u.reshape(2, count, c, 4, p), b.reshape(2, count, c, 4, n)
             )
 
         return Case(data, oracle, chunk_state, ("_chunk_state_bwd_dx_kernel", "_chunk_state_bwd_db_kernel"))
@@ -228,26 +231,26 @@ def make_case(op, config, dtype, generated):
     if op == "chunk-scan":
         from mamba_ssm.ops.triton import ssd_chunk_scan as mod
 
-        c, n, p = 64, 32, 32
-        steps = torch.rand(1, 4, 2, c)
+        count, c, n, p = (8, 128, 64, 64) if large else (2, 64, 32, 32)
+        steps = torch.rand(1, 4, count, c)
         data = {
-            "cb": rand(1, 2, 2, c, c) * 0.2,
-            "x": rand(1, 2 * c, 4, p),
+            "cb": rand(1, count, 2, c, c) * 0.2,
+            "x": rand(1, count * c, 4, p),
             "dt": steps,
             "dA_cumsum": -(0.01 + 0.1 * steps).cumsum(-1),
-            "C": rand(1, 2 * c, 2, n) * 0.2,
-            "states": rand(1, 2, 4, p, n) * 0.2,
+            "C": rand(1, count * c, 2, n) * 0.2,
+            "states": rand(1, count, 4, p, n) * 0.2,
         }
         gated = config == "default"
         if gated:
-            data.update(D=torch.randn(4, p), z=rand(1, 2 * c, 4, p))
+            data.update(D=torch.randn(4, p), z=rand(1, count * c, 4, p))
 
         def oracle(cb, x, dt, dA_cumsum, C, states, D=None, z=None):
             a = dA_cumsum.transpose(1, 2)
             coeff = (a.unsqueeze(-1) - a.unsqueeze(-2)).exp().tril()
             weights = cb.repeat_interleave(2, dim=2) * coeff * dt.transpose(1, 2).unsqueeze(-2)
-            local = torch.einsum("bchij,bcjhp->bcihp", weights, x.reshape(1, 2, c, 4, p))
-            query = C.repeat_interleave(2, dim=2).reshape(1, 2, c, 4, n)
+            local = torch.einsum("bchij,bcjhp->bcihp", weights, x.reshape(1, count, c, 4, p))
+            query = C.repeat_interleave(2, dim=2).reshape(1, count, c, 4, n)
             history = torch.einsum("bchi,bcihn,bchpn->bcihp", a.exp(), query, states)
             out = (local + history).reshape_as(x)
             return out if z is None else (out + x * D) * F.silu(z)
@@ -302,7 +305,7 @@ def make_case(op, config, dtype, generated):
 
         c = 32 if config == "default" else 16
         # TileLang's accumulated decay and its Triton exp consumers use FP32.
-        data = {"da": -0.005 - torch.rand(2, 4, 3 * c) * 0.1}
+        data = {"da": -0.005 - torch.rand(2, 4, 2048 if large else 3 * c) * 0.1}
 
         def oracle(da):
             x = da.unflatten(-1, (-1, c))
@@ -337,6 +340,8 @@ def make_case(op, config, dtype, generated):
 
         c = 16
         bounds = (0, 13, 45, 68, 73) if config == "default" else (0, 32, 48)
+        if large:
+            bounds = (0, 253, 765, 1460, 2041) if config == "default" else (0, 512, 2048)
         data = {
             "da": -0.005 - torch.rand(1, 4, bounds[-1]) * 0.1,
             "cu_seqlens": torch.tensor(bounds, dtype=torch.int32),
