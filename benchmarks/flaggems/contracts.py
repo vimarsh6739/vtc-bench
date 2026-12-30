@@ -29,6 +29,8 @@ class Case:
     # A separate value oracle may be more accurate than the FP64
     # autograd forward. Keep both comparisons independent of the GPU.
     primal_reference: Callable | None = None
+    # A one-input diagonal Jacobian maps the incoming cotangent by JVP.
+    diagonal_jvp: bool = False
     phase = "backward"
 
 

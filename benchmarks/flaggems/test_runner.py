@@ -104,6 +104,32 @@ def test_dispatch_checks_both_arms_and_direction():
         verify_dispatch(manifest()["glu_jvp"], dict(joint, joint=row["derivative"]))
 
 
+def test_diagonal_product_is_one_backward_launch():
+    op = "special_gammainc"
+    entry = manifest()[op]
+    kernel = "special_gammainc_func_kernel_rank_1"
+    row = dict(
+        op=op,
+        arm="vtc",
+        phase="backward",
+        forward=[launch(kernel)],
+        derivative=[launch("fwddiffe" + kernel)],
+        diagonal_jvp=True,
+    )
+    verify_dispatch(entry, row)
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, arm="ref"))
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, dict(row, diagonal_jvp=False))
+    with pytest.raises(RuntimeError):
+        verify_dispatch(manifest()["glu"], dict(row, op="glu"))
+    old = dict(row, derivative=[launch("revdiffe" + kernel)])
+    with pytest.raises(RuntimeError):
+        verify_dispatch(entry, old)
+    del old["diagonal_jvp"]
+    verify_dispatch(entry, old)  # Archived combined-reverse measurements.
+
+
 def test_missing_or_extra_kernel_is_fatal():
     with pytest.raises(RuntimeError):
         verify_launches([], 1, True)

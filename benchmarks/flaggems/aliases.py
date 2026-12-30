@@ -66,7 +66,9 @@ def make(op, config, rand, generated):
                 return mod.primal_vjp(dy[0], *xs)
             return module("igamma").igamma_backward(dy[0], *xs)
 
-        return Case({"a": a, "x": x}, key, f, torch.special.gammainc, backward)
+        return Case(
+            {"a": a, "x": x}, key, f, torch.special.gammainc, backward, diagonal_jvp=True
+        )
     if name == "special_gammaln":
         # Include positive integer points and reflections away from poles.
         x = x.abs().tanh() * 6 + 0.375

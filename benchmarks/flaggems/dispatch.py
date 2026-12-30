@@ -61,6 +61,10 @@ def verify_dispatch(entry, row):
         forward = [definition(k) for k in row["forward"]]
         derivatives = [definition(k) for k in row["derivative"]]
         prefix = "revdiffe"
+        if row.get("diagonal_jvp"):
+            if not generated or row["op"] != "special_gammainc":
+                raise RuntimeError("Unexpected JVP for a backward comparison")
+            prefix = "fwddiffe"
     if (
         row["op"].startswith(
             (

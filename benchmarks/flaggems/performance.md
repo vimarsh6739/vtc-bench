@@ -161,6 +161,50 @@ The generated Triton kernel was the 25th event. The runner now isolates
 this case in its own process on each side. It still requires three
 complete traces with every event in the same order.
 
+## Caller choices after the compiler pilot
+
+[These caller changes](https://github.com/vimarsh6739/FlagGems/compare/ac66679aa99f3ddf105d1973cffccdcd1b010a47...9e915dfc1ef958ac33782e457efdc6e5a6719fe2)
+were timed on the same RTX 5090s. The two numbers
+in each cell are dense and tail microseconds. Each trial ran the same
+input through both checked workers. These trials compare one change at a
+time. The full-suite speedups come from the full sweeps.
+
+| Generated computation | Before | After | Change |
+|---|---:|---:|---|
+| Packed Cartesian product | 6.74 / 6.50 | 4.42 / 3.04 | One warp of 32 rows per packed pullback |
+| cuDNN large batch norm, sum of three derivatives | 12.80 / 20.27 | 11.54 / 13.66 | 256 elements per reverse apply, original statistics grid |
+| Incomplete gamma | 69.19 / 67.36 | 22.46 / 26.78 | Evaluate the diagonal transpose product with one VTC forward-mode launch |
+
+The first two comparisons use the compiler's new local gradient reductions
+on both sides. The gamma baseline comes from the full dev42 caller sweep.
+Gamma keeps the shape passive. The derivative with respect to the second
+operand is diagonal, so its JVP with the actual output cotangent computes
+the requested VJP. The runner keeps this in the backward category, charges
+the entire kernel including its primal store, and records
+`diagonal_jvp=true`. The two joint GLU JVPs still have their own category.
+
+For gamma, the rank-one primal has a compile-time choice for the Lentz
+continued fraction. The ordinary forward still evaluates `C * (1 / D)`.
+The FP32 derivative uses `1 + (C - D) * (1 / D)` in the same recurrence.
+Once C and D agree, the update is exactly one. This avoids accumulating
+reciprocal rounding errors for the rest of the 299 iterations. Both VTC modes
+retain strong-zero handling in AD. There is no additional backward kernel.
+The original reverse path remains in use for other input precision
+combinations.
+
+Two one-element inputs failed the FP32 relative norm limit with both the
+old reverse and a direct JVP of the original expression. The largest
+errors were 4.65e-6 and 5.13e-6 respectively. The centered expression
+passed 64 size and seed combinations with a worst relative error of
+6.01e-7. The two failing seeds are now upstream regression tests.
+The main timing cases passed twice per profile for seeds 42, 43 and 45.
+
+The extra Cartesian product test covers a partial warp with some passive
+operands. Its cancellation probe passed 64 repetitions. The two cuDNN
+test modules passed 229 cases with nine skips on both dev42 and the
+compiler candidate. The added layouts cover FP64 training and a spatial
+dimension of 291 in evaluation.
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)

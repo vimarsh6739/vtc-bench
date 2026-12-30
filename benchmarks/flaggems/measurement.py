@@ -390,6 +390,7 @@ def evaluate(case, dtype, generated, seed, repeats, *, kernel_only=False):
         reverse,
         case.generated_launches if generated else case.handwritten_launches,
         generated,
+        "fwddiffe" if case.diagonal_jvp else "revdiffe",
     )
     errors.update(check(named(g_keys, grads), expected, dtype))
     row = dict(
@@ -405,6 +406,7 @@ def evaluate(case, dtype, generated, seed, repeats, *, kernel_only=False):
         forward=primals,
         recomputation=recomputation,
         derivative=reverse,
+        diagonal_jvp=generated and case.diagonal_jvp,
         preprocess=preprocess,
         postprocess=postprocess,
         errors=errors,

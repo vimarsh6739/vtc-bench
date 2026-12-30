@@ -138,6 +138,10 @@ which traces are accepted.
   reads a count on the host. The staged matrix exponential reads integer
   exponents to establish the number of squarings.
   Check `timing_mode` in the results before comparing across cases.
+* `special_gammainc` has a diagonal Jacobian with respect to its only
+  active input. VTC uses one forward-mode launch for its pullback. The
+  generated result records `diagonal_jvp=true` and includes the entire
+  launch in the backward time. Historical runs used combined reverse.
 * `forward_backward` measures the primal and a seeded VJP together.
   Both workers start with the same inputs. This scope includes all
   device work, including gradient initialization, logit normalization,

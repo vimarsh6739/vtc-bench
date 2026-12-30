@@ -45,6 +45,19 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   passed all 2,018 pairs. Geometric mean speedups were 1.2255× dense
   and 1.2200× tail over the original generated single kernels.
 
+* The compiler pilot covered 385 cases per profile. The initial 770
+  comparisons exposed an intermittent FP32 scalar-bias failure, also
+  present on dev42. Repeated accumulation of 8,192 values in one global
+  address exceeded the 3e-6 FP64 relative L2 criterion on 9 of 200
+  identical dev42 launches. Supplying the launch's zero stride to
+  [the address analysis](https://github.com/EnzymeAD/Enzyme-JAX/commit/87109fb44d94d573700bb1bf9dd2891c91846e09)
+  reduces the tile before the shared update. Both profiles then passed
+  200 repetitions each. No error criterion changed.
+* [Three further caller changes](performance.md#caller-choices-after-the-compiler-pilot)
+  address packed Cartesian products, cuDNN batch norm, and the diagonal
+  incomplete-gamma pullback. The last uses forward AD for a VJP. The
+  source ledger still identifies the original integration commits.
+
 ### Frozen batch normalization and Triton thread locality
 
 The NVIDIA pullback of `batch_norm_no_update_kernel` on dev42 failed to
@@ -71,8 +84,10 @@ two gammainc recurrences, Enzyme reports that `memref.alloc` cannot prove
 a constant upper bound for the Triton tape length. This is a loop bound
 limitation. A small reverse tile hits the grid limit sooner. The caller
 now increases the tile at that limit and keeps one visit per program.
-The forward kernel, its numerical approximation and strong-zero policy
-are unchanged. To exercise the boundary, run the capped test below.
+The FP32 path now uses a diagonal JVP with a centered continued-fraction
+ratio. It keeps the same grid cap and avoids the reverse cache. Other
+precisions still use combined reverse. The ordinary forward retains the
+original ratio. To exercise the cap, run the test below.
 For the original failure, use a tile of 32 with 527 elements and a grid
 of eight, passing runtime `tiles_per_cta=3` and `one_tile_per_cta=False`
 to the generated reverse. Specializing the trip count at launch could
