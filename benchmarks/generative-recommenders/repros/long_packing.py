@@ -73,7 +73,7 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("concat", "split"))
     parser.add_argument("--batch", type=int, default=130, help="use 2 for a small verification")
     parser.add_argument("--multirow", action="store_true")
-    parser.add_argument("--fp32", action="store_true", help="single-row split needs over 40 GiB in FP32")
+    parser.add_argument("--fp32", action="store_true", help="test FP32 in place of BF16")
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "generative-recommenders-vtc"))
     from generative_recommenders.ops.triton import triton_jagged_tensors as tensor

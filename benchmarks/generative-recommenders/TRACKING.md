@@ -49,6 +49,55 @@ Both submodules are pinned. There are 34 paired definitions and two
 additional correctness-only definitions. The ordinary and persistent
 attention grids have separate registry entries and separate fork commits.
 
+### Split kernel scheduling
+
+The [eight split changes](https://github.com/vimarsh6739/generative-recommenders/compare/afcf7cf...efa178f2eef1c79ea1c519f87f8e6425ebf5b4ee) retain each
+Triton entry point and differentiate its forward definition. Each pair
+runs one reverse launch per side. The caller still honors
+`zeroed_grad_args` on every replay. No compiler, timer, reference pin or
+saved tensor changes were needed.
+
+On the earlier `afcf7cf` pin all 63 split comparisons issued atomic adds.
+At width 67 the 40 FP16 and BF16 kernels used 32-bit compare-and-swap
+loops. The [store diagnostic](repros/split_ownership.py) holds the input
+tiling constant and toggles the full-storage precondition for a direct
+store on dev38. It checks the gradient against FP64 autograd and times
+only the generated kernel.
+
+The new schedule assigns contiguous input rows to each program. For a
+packed row `i`, let `a[z+1]` be the end of the left segment in batch `z`,
+`b[z]` the start of the right segment, and `p` the right prefix length.
+The left segment ends at packed position `a[z+1] + b[z] + p`. The kernel
+counts left rows at the midpoint of row `i` using doubled integers.
+
+```text
+tag = max(0, max_z min(2 * (i - b[z] - p) + 1, 2 * a[z+1]))
+left_row = tag >> 1
+right_row = i - left_row
+use_left = (tag & 1) != 0
+```
+
+Within a left segment the count increases by one per row. In the gaps
+the previous segment caps the count. Earlier caps are smaller and later
+segments subtract more right rows. Only the left segments have an odd
+tag. This handles repeated offsets and prefix-only sequences without
+building a row map. The scan uses at most 128 offset pairs and requires
+fewer than 2³⁰ input rows so the doubled count fits int32. Element
+addressing uses 64-bit row products.
+
+The legacy and tensor APIs keep the sequence grid above those limits
+and on short FP32 grids (at most eight positions per sequence or 256
+padded rows). Helion retains its flattened sequence grid for uncovered
+trailing rows or a scan outside the bounds. The load-balanced kernel
+uses its tile search on long segments and can search larger batches
+without the scan. Large batches with widths divisible by 16 keep its
+original side-specific grid. Every schedule still uses VTC in reverse.
+
+The 22 fork split tests, 15 upstream split checks and the upstream
+concat/split tracing test passed. The fork tests include the scan cutoff,
+empty sides, partial tiles, a feature-loop boundary, strided offsets
+and overlapping or negated cotangents.
+
 ### Kernel timing
 
 [Both timing modes](README.md#measurement) run the original caller and
@@ -78,7 +127,7 @@ gradient relative L2 error against FP64 was 4.38e-7.
 
 The changes affect 41, 50, 51, 56, 57, 58 and 75. Each still runs
 one VTC-generated reverse kernel. Handwritten BMM and affine LayerNorm
-each use two launches. Only the five splits allow direct comparisons
+each use two launches. Among those seven operators, the five splits allow direct comparisons
 of one backward kernel per side. See the [matched dev38 results and commands](performance.md)
 for the before and after times, hardware counters and remaining gaps.
 
@@ -259,20 +308,20 @@ python run-benchmark.py generative-recommenders --op fp8-addmm-surrogate --confi
 | 44 | [`jagged_dense_broadcast_add_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L875) | `broadcast-add` | 45 + identity | tested ([`94d3e65`](https://github.com/vimarsh6739/generative-recommenders/commit/94d3e6504ee653cb45bfd4da50379e01c20b36be)) | Broadcast with per-segment reductions. |
 | 47 | [`concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1540) | `concat` | 50 | tested ([`5671cb8`](https://github.com/vimarsh6739/generative-recommenders/commit/5671cb8a13bc920a64125b1f3d33a85d8887d987)) | Single row, optional dense side or replace. |
 | 48 | [`concat_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1578) | `concat-prefix` | 51 | tested ([`feddf0a`](https://github.com/vimarsh6739/generative-recommenders/commit/feddf0a14b3a7311b74a8c900b7b66ca02149d6c)) | Move a prefix from B to the front. |
-| 50 | [`split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1689) | `split` | 47 | tested ([`98bd833`](https://github.com/vimarsh6739/generative-recommenders/commit/98bd8331cb18a2b9042bafa92c528c2b08661337)) | Two output seeds. |
-| 51 | [`split_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1725) | `split-prefix` | 48 | tested ([`16b86c1`](https://github.com/vimarsh6739/generative-recommenders/commit/16b86c19e8a3363f52e625ce72f28541cbb96130)) | Two seeds, prefix to B. |
+| 50 | [`split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1689) | `split` | 47 | tested ([`98bd833`](https://github.com/vimarsh6739/generative-recommenders/commit/98bd8331cb18a2b9042bafa92c528c2b08661337), packed [`3ab7ef0`](https://github.com/vimarsh6739/generative-recommenders/commit/3ab7ef0cfc95e1de7b375865fd8ff2e8bbadf167)) | Two seeds or an inactive left side. |
+| 51 | [`split_2D_jagged_jagged_w_prefix`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L1725) | `split-prefix` | 48 | tested ([`16b86c1`](https://github.com/vimarsh6739/generative-recommenders/commit/16b86c19e8a3363f52e625ce72f28541cbb96130), packed [`b5364e3`](https://github.com/vimarsh6739/generative-recommenders/commit/b5364e359bbe7bf1d519ae8f1474d6b65414c222)) | Right prefix and optional skip-left. |
 | 53 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2568) | `concat-multi` | 56 | tested ([`debf97c`](https://github.com/vimarsh6739/generative-recommenders/commit/debf97cca74044826728cecfac5700f884404ad4)) | Multirow schedule and replace. |
 | 54 | [`concat_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2614) | `concat-prefix-multi` | 57 | tested ([`76dc24c`](https://github.com/vimarsh6739/generative-recommenders/commit/76dc24c810d34e35ffd5344bd8f1c7fa8ba64815)) | Multirow schedule, prefix. |
-| 56 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2747) | `split-multi` | 53 | tested ([`8a6a14b`](https://github.com/vimarsh6739/generative-recommenders/commit/8a6a14b509013854942d32b464f889f0c40070d7)) | Multirow schedule, optional skip-left. |
-| 57 | [`split_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2791) | `split-prefix-multi` | 54 | tested ([`c76163b`](https://github.com/vimarsh6739/generative-recommenders/commit/c76163b418d4d0a2f44cd6f44071d94df10d75bb)) | Multirow schedule, prefix and optional skip-left. |
-| 58 | [`_helion_split_2d_jagged_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2839) | `helion-split` | 47 or 53 | tested ([`35bce4c`](https://github.com/vimarsh6739/generative-recommenders/commit/35bce4c7873296abfbca2ea53e493984eba53b91)) | Also used for Helion concat backward. |
+| 56 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2747) | `split-multi` | 53 | tested ([`8a6a14b`](https://github.com/vimarsh6739/generative-recommenders/commit/8a6a14b509013854942d32b464f889f0c40070d7), packed [`697ab86`](https://github.com/vimarsh6739/generative-recommenders/commit/697ab86e366517966167a38e5a6d733e28bd28c6)) | Multirow schedule, optional skip-left. |
+| 57 | [`split_2D_jagged_jagged_w_prefix_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2791) | `split-prefix-multi` | 54 | tested ([`c76163b`](https://github.com/vimarsh6739/generative-recommenders/commit/c76163b418d4d0a2f44cd6f44071d94df10d75bb), packed [`534708e`](https://github.com/vimarsh6739/generative-recommenders/commit/534708e3a77b092c8482ea8ce0ad329417ca7f3c)) | Multirow schedule, prefix and optional skip-left. |
+| 58 | [`_helion_split_2d_jagged_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged.py#L2839) | `helion-split` | 47 or 53 | tested ([`35bce4c`](https://github.com/vimarsh6739/generative-recommenders/commit/35bce4c7873296abfbca2ea53e493984eba53b91), packed [`d257f1a`](https://github.com/vimarsh6739/generative-recommenders/commit/d257f1a00945bfea5d7e1fa2e574c01ef21b3e0a)) | Also used for Helion concat backward. |
 | 62 | [`_concat_2D_jagged_jagged_lb_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L111) | `concat-lb` | 64 | tested ([`4af606f`](https://github.com/vimarsh6739/generative-recommenders/commit/4af606fd8f136b4d487181d9dac483534e9a0f34)) | Load balanced, optional replace. |
-| 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | tested ([`c940473`](https://github.com/vimarsh6739/generative-recommenders/commit/c940473fd40463c75169d2ed7240c114bda7c9a8)) | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
+| 64 | [`_concat_2D_jagged_jagged_lb_bwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_lb.py#L325) | `split-lb` | 62 | tested ([`c940473`](https://github.com/vimarsh6739/generative-recommenders/commit/c940473fd40463c75169d2ed7240c114bda7c9a8), packed [`efa178f`](https://github.com/vimarsh6739/generative-recommenders/commit/efa178f2eef1c79ea1c519f87f8e6425ebf5b4ee)) | Also a primal via triton_split_2D_jagged_jagged_lb_fwd. |
 | 67 | [`_jagged_reverse_kernel`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_reverse.py#L106) | `jagged-reverse` | 67 | tested ([`2c6170b`](https://github.com/vimarsh6739/generative-recommenders/commit/2c6170bbc2cbe317125849d29ec9da43e08a3c6f)) | Self inverse on mapped rows. Padding rows have zero derivative. |
 | 69 | [`concat_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L410) | `tensor-concat-multi` | 71 | tested ([`62f62b4`](https://github.com/vimarsh6739/generative-recommenders/commit/62f62b42d19c5b0b97f044f8b305152030da8853), tracing [`a5f53e4`](https://github.com/vimarsh6739/generative-recommenders/commit/a5f53e40b9476307cd68a96d8ee9b7bbae441eb8)) | Separate jagged_tensors implementation and launcher. |
-| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | tested ([`d55c1df`](https://github.com/vimarsh6739/generative-recommenders/commit/d55c1dfcfac7f85bd5c7daf5375facd8c86d3290), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067)) | Two outputs, optional skip-left. |
+| 71 | [`split_2D_jagged_multirow`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L538) | `tensor-split-multi` | 69 | tested ([`d55c1df`](https://github.com/vimarsh6739/generative-recommenders/commit/d55c1dfcfac7f85bd5c7daf5375facd8c86d3290), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067), packed [`54f7dab`](https://github.com/vimarsh6739/generative-recommenders/commit/54f7dab0159aa1aadf6abac4806d340efd4e5e2b)) | Two outputs, optional skip-left. |
 | 72 | [`_concat_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L579) | `tensor-concat` | 73 | tested ([`0d2b2a5`](https://github.com/vimarsh6739/generative-recommenders/commit/0d2b2a53e1f6323460b663456460c6b9f063ff60), tracing [`a5f53e4`](https://github.com/vimarsh6739/generative-recommenders/commit/a5f53e40b9476307cd68a96d8ee9b7bbae441eb8)) | Separate jagged_tensors single-row implementation. |
-| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested ([`93bc51f`](https://github.com/vimarsh6739/generative-recommenders/commit/93bc51f2574c51ebc4b97efa14e3cd3e0617116b), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067)) | Two outputs, explicit totals. |
+| 73 | [`_split_2D_jagged`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_jagged_tensors.py#L637) | `tensor-split` | 72 | tested ([`93bc51f`](https://github.com/vimarsh6739/generative-recommenders/commit/93bc51f2574c51ebc4b97efa14e3cd3e0617116b), tracing [`4343732`](https://github.com/vimarsh6739/generative-recommenders/commit/43437323cad177a96a83f8d845ad957b25bb4067), packed [`54c7bd7`](https://github.com/vimarsh6739/generative-recommenders/commit/54c7bd7460245638db0d4bad3917f6795aab3653)) | Two outputs, explicit totals. |
 | 74 | [`_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L113) | `layer-norm` | 76 | tested ([`225052b`](https://github.com/vimarsh6739/generative-recommenders/commit/225052b05ad84c7a82dc3dc7a244e9be5b38635e)) | No affine parameters. |
 | 75 | [`_weighted_layer_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L248) | `weighted-layer-norm` | 77 or 78 + 79 | tested ([`3229218`](https://github.com/vimarsh6739/generative-recommenders/commit/32292187ba4a61559b44e67cf5bef4cb50d7810c), accumulation [`532885f`](https://github.com/vimarsh6739/generative-recommenders/commit/532885f8a1823011ed2f673668f3739eeca13bd8), dev33 [`448f2fe`](https://github.com/vimarsh6739/generative-recommenders/commit/448f2fe9f263cef861f576b59f121fb2cea8caae)) | Swish is a specialization. Reductions and saved statistics. |
 | 80 | [`_weighted_rms_norm_fwd`](https://github.com/meta-recsys/generative-recommenders/blob/8f2707d403571aec909c347ebe8abce4f596eb98/generative_recommenders/ops/triton/triton_layer_norm.py#L1182) | `rms-norm` | 82 + 83 | tested ([`41609cd`](https://github.com/vimarsh6739/generative-recommenders/commit/41609cdf4e4febdda524aaa06e597a392042035c)) | SiLU and per-head striding are configurations. |
@@ -459,34 +508,25 @@ the same 47 or 53 as the primal and originally launched 58 for backward.
 [Commit `38f2098`](https://github.com/vimarsh6739/generative-recommenders/commit/38f209889ad62d3f081e8ff0805381f9c38f63d7) routes it to the corresponding generated reverse and
 tests both forward choices. This wrapper is not a new Triton definition.
 
-* **50, 51, 56, 57** retain the input and two offset arrays. On dev38
-  the original early return in the inline helper still fails to parse.
-  A structured branch around the stores works but prevents VTC from
-  proving the two output seeds read-only with dynamic base offsets.
-  [Helper 49](https://github.com/vimarsh6739/generative-recommenders/commit/b6b429bcc40d075848c45df0d4e322ca367e9326)
-  moves the row bound into the feature mask on the load and both stores.
-  [Helper 55](https://github.com/vimarsh6739/generative-recommenders/commit/99817377c5101d0d4c52914694613d540a88b79f)
-  already had row masks on every access, so we removed its redundant
-  outer branch. The multirow caller marks the omitted left side passive
-  under `SKIP_LEFT`. The copy tuner can group four rows into one program.
-  At width 67 this left each lane performing four scalar BF16 reductions.
-  [The reverse schedule](https://github.com/vimarsh6739/generative-recommenders/commit/86bd05ab339410e7a8f9bcd40edfe69e0e8be89c)
-  starts from the tuned tile. For FP16 and BF16 at up to 2,048 padded
-  rows it limits the work to 128 elements when a row fits and uses up
-  to four warps. Larger grids retain the original grouping.
-  The single-row primal still writes that side and receives a full
-  zero seed. Sparse, empty, prefix-only and shared-seed regressions,
-  the no-host-sync test and the compiled caller passed.
+* **50, 51, 56, 57** retain the input and the two offset arrays. The
+  [packed row schedule](#split-kernel-scheduling) gives exclusive input
+  ownership to each program. Both single-row and multirow calls omit
+  the left store under `SKIP_LEFT` and mark that destination passive.
+  The earlier [single-row masks](https://github.com/vimarsh6739/generative-recommenders/commit/b6b429bcc40d075848c45df0d4e322ca367e9326)
+  and [multirow masks](https://github.com/vimarsh6739/generative-recommenders/commit/99817377c5101d0d4c52914694613d540a88b79f)
+  still protect every access. The forward tuner is unchanged. On packed
+  grids, the reverse chooses rows per program by actual input length and
+  width. The [small-grid limit](https://github.com/vimarsh6739/generative-recommenders/commit/86bd05ab339410e7a8f9bcd40edfe69e0e8be89c)
+  still bounds scalar atomic work on the narrow padded path.
   `python benchmarks/generative-recommenders/repros/split_seeds.py`
-  checks both forms against FP64 without library imports. The generated
-  kernel reports no read-only seeds for the branch and both A and B
-  for the masks. The opportunity is a compiler proof through the branch.
-  Aliases or alignment can still require a private seed copy at launch.
-* **64** is the split primal behind the load-balanced wrapper. Despite the
-  name ending in `_bwd`, this is a gather with two output arrays. The
-  generated reverse writes a single zero-initialized input gradient. The
-  tile-search case makes each side longer than four candidate tiles per
-  batch in both directions.
+  compares masking with a branch. The generated kernel reports no
+  read-only seeds for the branch and both A and B for the masks.
+  Aliases or alignment can still require a private copy at launch.
+* **64** is the split primal behind the load-balanced wrapper. Its
+  packed tile searches the combined sequence boundaries. The tile-search
+  case makes both inputs longer than four candidate tiles per batch.
+  The output-side schedule still handles explicit concat backward and
+  replacement. The split reverse writes one zero-initialized gradient.
 * **Empty tensors, caller contract**. A null storage pointer in *any*
   argument can prevent VTC from proving that a no-need output is disjoint.
   In the fork a masked-out empty side has a private non-null placeholder
@@ -495,43 +535,29 @@ tests both forward choices. This wrapper is not a new Triton definition.
   [Commit `7ce32d8`](https://github.com/vimarsh6739/generative-recommenders/commit/7ce32d8ed0127663b05541efb1d39330a546de08) checks all three concat schedules. From the fork run
   `python -m pytest generative_recommenders/ops/tests/vtc_jagged_test.py`.
 
-* **58** differentiates the checked-in Helion-generated Triton kernel.
-  [The dev38 update](https://github.com/vimarsh6739/generative-recommenders/commit/c72bb584da2988f4b02f0f1ec45da0464efce74c)
-  keeps the original dtype-specific forward tiles and bounds the two
-  live gradient tiles in reverse. An early exit for an empty tile
-  replaces the equivalent conditional around the copy. VTC can then
-  prove both output seeds read-only for a single feature iteration.
-  The omitted left output is passive under `SKIP_LEFT`. The reverse
-  retains the forward geometry if retiling would exceed CUDA grid-x.
-  [Small FP16 and BF16 grids](https://github.com/vimarsh6739/generative-recommenders/commit/ffcd527b1aa96235cc3adfaab55fad6e06a5710d)
-  use the same 128-element bound as the multirow split. At width 67
-  this gives one scalar reduction per lane instead of two.
-  All five upstream Helion regressions (16 subtests) and both fork
-  tests passed. They include shared cotangent storage, irregular
-  lengths and a 1,025-column row. The runner selects single-row concat for
-  the reference backward. The public forward synchronizes on the last two
-  offsets. This is outside backward timing.
+* **58** differentiates the Helion-generated Triton entry point. Both
+  destinations now share one masked input load per feature tile.
+  The flat program ID normally indexes packed input tiles. The
+  [earlier sequence schedule](https://github.com/vimarsh6739/generative-recommenders/commit/c72bb584da2988f4b02f0f1ec45da0464efce74c)
+  still supports large batches and trailing storage. The public forward
+  reads two final offsets on the host, outside backward timing. All
+  five upstream Helion checks and the fork tests passed, including shared
+  cotangent storage, empty sequences and 2,049-column rows.
 
 ### Jagged tensor API
 
-* **69, 71, 72, 73** use the unmodified primal definitions. Both explicit
-  multirow APIs and architecture-selected launches use the generated
-  reverse. Both VJPs use the same custom-op boundary as the original
-  forward so fake tracing never binds fictitious addresses. The wrapper
-  saves the dispatch choice. Multirow reverse looks up the tile by the
-  forward tuning key at execution, including after a cold trace.
-  All four upstream 20-example randomized methods and 11
-  paired FP64 comparisons passed. The runner pins single-row dispatch
-  for 72 and 73 and checks both source and name. 69 and 71 have the same
-  names as 53 and 56 in a different file.
-* **73, output elimination**. One instruction stores through a runtime
-  selection of two destinations. The generated derivative retains a
-  use of the destination pointers and VTC rejects no-need activity.
-  The fork keeps both private primal outputs and clones both seeds for
-  this call using ordinary `Duplicated`. No forward intermediates are
-  added. The optimization opportunity is to propagate no-need output
-  information through a merge of disjoint pointers to avoid the extra
-  storage. The standalone test checks both branches.
+* **69, 71, 72, 73** use the original custom-op boundary and save the
+  dispatch choice for their generated reverse. Fake tracing never binds
+  fictitious addresses. The runner pins single-row dispatch for 72 and
+  73 and checks both source and name. The names of 69 and 71 also occur
+  in a different file as 53 and 56. The concat primals are unchanged.
+  The two splits use the [packed schedule](#split-kernel-scheduling).
+* **73, output elimination.** The original runtime selection between
+  destination pointers required private primal outputs and cloned seeds.
+  Separate masked stores now let VTC omit both primal outputs and
+  borrow disjoint, aligned seeds via `DuplicatedNoNeed.from_seed`.
+  The following standalone test still exercises the original pointer
+  selection.
 
 ```sh
 python benchmarks/generative-recommenders/repros/selected_store.py --omit  # expected RequiredPrimal
@@ -544,15 +570,16 @@ suffix. Each element is written once. On dev33 the generated kernel
 omits `Out`, but the compiler does not establish a read-only seed.
 `DuplicatedNoNeed.from_seed` then makes a private copy before launch
 even for aligned, contiguous, disjoint cotangents. The ID 72 case
-borrows the same kind of seed. In ID 71 the right-hand seed has the
-same limitation while the left-hand seed is read-only. This is visible
-in `vtc_readonly_seeds` and `vtc_unused_outputs` in the runner JSON.
+borrows the same kind of seed. Previously, ID 71 had the same limitation
+on its right-hand seed. Its prefix and suffix now use a single masked
+store, so both seeds are candidates for borrowing. See `vtc_readonly_seeds`
+and `vtc_unused_outputs` in the runner JSON.
 
 The standalone probe uses two disjoint masks and the same pointer.
 The original form reports no read-only seeds. With a value selection
 and a single store it reports `Out`. Both gradients match PyTorch
 exactly and both calls preserve the seed. Investigate proving the
-stores disjoint before AD. The upstream multirow primal is unchanged.
+stores disjoint before AD. The multirow concat primal is unchanged.
 
 ```sh
 python benchmarks/generative-recommenders/repros/masked_stores.py
@@ -569,13 +596,19 @@ against FP64 PyTorch autograd, with exact comparisons and random
 cotangents. After checking outputs the script retains the autograd edges
 and releases the output storage. Use `--batch 2` for a small test.
 
-Two cases exceeded the 31.36 GiB device capacity. The ID 69 FP32 check
-used 32.51 GiB, including the private seed copy. The ID 73 FP32 check
-used 40.63 GiB, including private seeds and output storage. The unchanged
-upstream large concat test also passed at 32.51 GiB. That test checks
-execution only. The [validation-only allocator](README.md#storage-tests-above-device-capacity)
-uses CUDA managed memory on this host for those three calls. There is
-no such allocator in the paired runner.
+On the previous pin, the ID 73 FP32 check peaked at 40.63 GiB with
+private seeds and outputs. With separate masked destinations it peaked
+at 24.90 GiB. Both checks used the same dev38 environment and
+[validation-only allocator](README.md#storage-tests-above-device-capacity).
+The new check also passed with native GPU memory. Both split APIs
+passed with the default allocator for 128 and 130 sequences in FP32 and
+BF16, including all 2,147,850,752 and 2,181,410,816 elements respectively.
+These two grids exercise packed and padded row addressing on opposite
+sides of the scan bound.
+
+For concat, the earlier ID 69 FP32 check and the unchanged upstream
+large test both used 32.51 GiB, above the device capacity. Those calls
+used managed memory. The paired runner always uses the normal allocator.
 
 ```sh
 p=benchmarks/generative-recommenders/repros
@@ -584,9 +617,11 @@ for op in concat split; do
   python "$p/long_packing.py" "$op" --multirow
 done
 python "$p/long_packing.py" concat --fp32
+python "$p/long_packing.py" split --fp32
 python "$p/long_packing.py" split --multirow --fp32
 export CUDA_HOME=/usr/local/cuda-12.9
 python "$p/managed.py" "$p/long_packing.py" concat --multirow --fp32
+# Compare peak allocation on this pin and the earlier afcf7cf pin.
 python "$p/managed.py" "$p/long_packing.py" split --fp32
 ```
 
