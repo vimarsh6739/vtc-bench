@@ -2,8 +2,12 @@
 
 Reference [flagos-ai/FlagGems at eac28f879](https://github.com/flagos-ai/FlagGems/tree/eac28f87909f6412523c8d78fed3888f9e035b56).
 The two submodules share [the fork](https://github.com/vimarsh6739/FlagGems/tree/vtc).
-Changes are staged on [integrate/flaggems](https://github.com/vimarsh6739/vtc-bench/tree/integrate/flaggems).
-The compiler baseline is [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e412ddd5d7c96813331fc5f243e957b9c423).
+The initial integration used [VTC dev32](https://github.com/EnzymeAD/vtc/tree/4285e412ddd5d7c96813331fc5f243e957b9c423).
+
+## Optimization progress
+
+The [dev42 baseline](performance.md) records 2,018 validated pairs before
+caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh6739/vtc-bench/tree/optimize/flaggems).
 
 ## Validated scope
 
@@ -90,7 +94,7 @@ activity set does not create another definition.
 
 The host has RTX 5090 GPUs. The upstream import reports no device-specific
 specialization for this model. Check the actual dispatch before including a
-vendor implementation. Compiler work and performance tuning are out of scope.
+vendor implementation. Compiler work and performance tuning were deferred during integration.
 
 ## Repository-wide scan
 

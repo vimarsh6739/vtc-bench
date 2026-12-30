@@ -1,0 +1,72 @@
+# FlagGems kernel performance
+
+## Baseline before FlagGems optimization
+
+[All 2,018 paired times and input hashes](measurements/dev42.csv) cover the
+1,009 named cases at their default dtypes on both profiles, with seed 42.
+Both checkouts passed the runner's independent checks for every case.
+The 692 one-to-one configurations per profile represent 553 distinct
+primal definitions. The complete suite exercises 776 differentiated
+definitions. Statistics weight each configuration equally.
+
+| Single backward kernel | Dense | Tail |
+|---|---:|---:|
+| Cases | 692 | 692 |
+| Median VTC / handwritten | 1.215× | 1.245× |
+| Geometric mean | 1.459× | 1.469× |
+| Faster | 185 | 203 |
+| Tied | 16 | 13 |
+| At most 1.2× handwritten | 341 | 325 |
+| Over 2× handwritten | 179 | 163 |
+| Sum of VTC medians, µs | 9,993.94 | 7,684.95 |
+
+The sums count one invocation of each configuration. They help rank
+potential time savings and do not model a training workload.
+The seven Hadamard variants alone account for 4,011.52 µs dense and
+3,961.86 µs tail.
+
+| Other kernel scopes | Cases per profile | Dense median VTC / handwritten | Tail median |
+|---|---:|---:|---:|
+| Multiple launches or other required work | 305 | 0.968× | 0.907× |
+| Joint forward and VJP | 10 | 1.428× | 1.535× |
+| Joint forward and JVP | 2 | 0.741× | 0.571× |
+
+The multiple-launch row measures the kernels declared as derivatives
+on each side. Different algorithms can require different preprocessing,
+replay or reduction outside that boundary. Use this row for diagnosis only.
+The joint rows include the Triton launches required to produce the value
+as well. See [timing scopes](README.md#timing-scopes).
+
+## Reproduce
+
+* [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
+  with enzyme-ad `0.0.10+vtc.7a299890a.716ea82b7`.
+* [Reference](https://github.com/flagos-ai/FlagGems/commit/eac28f87909f6412523c8d78fed3888f9e035b56)
+  and [original VTC implementation](https://github.com/vimarsh6739/FlagGems/commit/3f9abc3650e4363332aa5e4d868cf49fd1ef9e11).
+* CPython 3.13.13, PyTorch `2.12.0a0+git0d62256`, Triton
+  `3.9.0+git5155a9a3`, CUDA 12.9, driver 575.57.08. Each profile used
+  one RTX 5090 for both arms. Clock frequencies were not locked.
+  The two separate processes took turns on the same device. The original
+  tuning policies were enabled. Three trials of 31 warmed replays each
+  contribute the central 17 replays to the trial medians. Ratios use
+  the median of three trials. Setup and compilation are excluded.
+* The first run used [13f9a89](https://github.com/vimarsh6739/vtc-bench/commit/13f9a898f534f10047cbaae2d9e3411a14f40f6e).
+  An inconsistent dense `embedding_renorm_flags` capture was rejected and
+  both arms were rerun in fresh processes. The original multi-axis
+  logsumexp backward copies sizes and strides from host memory. Reruns
+  used the eager mode on both arms after [d6f7474](https://github.com/vimarsh6739/vtc-bench/commit/d6f747452730a59d9155c98cca32bf821118803a).
+  All three reruns use the same kernel selection, seeds and tolerances.
+  The commands below include those runner changes.
+
+```sh
+git checkout --detach edd67ea867195b05ce56aea3fe05ee77ef57d1e4
+git submodule update --init -- flaggems-ref flaggems-vtc
+python -m pip install -r benchmarks/flaggems/requirements.txt
+export TRITON_CACHE_AUTOTUNING=1
+for profile in dense tail; do
+    export TRITON_CACHE_DIR="$PWD/results/cache/$profile/triton"
+    export FLAGGEMS_CACHE_DIR="$PWD/results/cache/$profile/flags"
+    python run-benchmark.py flaggems --op all --config "$profile" \
+        --seed 42 --replays 31 --kernel-only --output "results/$profile.json"
+done
+```

@@ -1,6 +1,6 @@
 # FlagGems
 
-[Inventory and open issues](TRACKING.md) · [Operator to source and fork commit](integrations.csv)
+[Performance](performance.md) · [Inventory and open issues](TRACKING.md) · [Operator to source and fork commit](integrations.csv)
 
 The [validation snapshot](validation.csv) records a seed, input digest,
 timing scope and worst normalized errors against FP64 for each of the
