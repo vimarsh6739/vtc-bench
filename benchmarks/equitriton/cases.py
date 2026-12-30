@@ -103,6 +103,15 @@ def inventory():
             if code.count(expr) != 1:
                 raise ValueError("Review the order-eight correction")
             source = ast.parse(code.replace(expr, "VAR11 = VAR15 * VAR15")).body[0]
+        if key[1] in {f"{ordinal}_order_fwd" for ordinal in ORDINALS[4:]}:
+            # The fork forms high powers in at least FP32. Match the precise
+            # guard, casts and position, retaining the full comparison below.
+            index, = (i for i, stmt in enumerate(source.body) if ast.unparse(stmt).startswith("z = tl.load("))
+            promotion = ast.parse(
+                "if x.dtype == tl.float16 or x.dtype == tl.bfloat16:\n"
+                "    x, y, z = x.to(tl.float32), y.to(tl.float32), z.to(tl.float32)"
+            )
+            source.body.insert(index + 1, promotion.body[0])
         if ast.dump(source) != ast.dump(generated[key]):
             raise ValueError(f"Unexpected primal edit in {key}")
     return len(reference), len(forwards), len(backwards)

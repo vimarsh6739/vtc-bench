@@ -72,8 +72,10 @@ separate output pointer for every nonconstant component through that order.
   preservation. Cumulative order two now retains the existing padding mask
   on its context like the other orders.
 - The coverage audit checks the syntax trees of all 16 forward definitions.
-  Fifteen are unchanged. The one expression corrected below is the only
-  permitted primal difference. All 15 handwritten backwards are absent in
+  For direct orders 4–10 the fork promotes FP16 and BF16 coordinates to
+  FP32 after loading them, then rounds at the original stores. The audit
+  checks the exact guard and casts along with the order-eight correction
+  below. All 15 handwritten backwards are absent in
   the fork. The runner observes each generated launch independently.
 
 ## Frozen source discrepancies

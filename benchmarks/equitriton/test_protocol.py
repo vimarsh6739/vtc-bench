@@ -46,6 +46,17 @@ class Inventory(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "extra.ipynb"):
                 definitions(path)
 
+    def test_rejects_other_precision_changes(self):
+        if not all((ROOT / f"equitriton-{arm}/src").is_dir() for arm in ("ref", "vtc")):
+            self.skipTest("initialize both EquiTriton submodules")
+        reference, generated = (definitions(ROOT / f"equitriton-{arm}") for arm in ("ref", "vtc"))
+        kernel = generated["src/equitriton/sph_harm/direct/y_5.py", "fifth_order_fwd"]
+        guard, = (stmt for stmt in kernel.body if hasattr(stmt, "test"))
+        guard.body[0].value.elts[0].args[0].attr = "float64"
+        with patch(f"{inventory.__module__}.definitions", side_effect=[reference, generated]):
+            with self.assertRaisesRegex(ValueError, "Unexpected primal edit.*fifth_order_fwd"):
+                inventory()
+
 
 class Oracle(unittest.TestCase):
     def test_homogeneous_polynomials(self):

@@ -111,13 +111,13 @@ python run-benchmark.py mamba --op swiglu --check-only
 ## Artifact evaluation
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt)
-pins [VTC `0.1.0.dev41`](https://github.com/EnzymeAD/vtc/commit/385f6d9ccf8018214bf1cb79c8fdaeaba68524f6)
-and requires the matching [Triton-enabled Enzyme build](https://github.com/EnzymeAD/Enzyme-JAX/commit/8358344de9cdcf5c20805e11047889f58d117ad7).
+pins [VTC `0.1.0.dev42`](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
+and requires the matching [Triton-enabled Enzyme build](https://github.com/EnzymeAD/Enzyme-JAX/commit/06b0275d831b5fb484285ba7f2d47d1acd1078e2).
 With both wheels in one directory, run
 `python -m pip install --find-links /path/to/wheels -r requirements.txt`.
 
 For an editable install, use a sibling VTC checkout at the pinned commit,
-install the [build prerequisites](https://github.com/EnzymeAD/vtc/blob/385f6d9ccf8018214bf1cb79c8fdaeaba68524f6/README.md#install)
+install the [build prerequisites](https://github.com/EnzymeAD/vtc/blob/3e402f6ac9f59481149d6f083aba7dbf9ac9038a/README.md#install)
 and run from this repository's root.
 
 ```sh
