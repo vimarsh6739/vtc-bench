@@ -118,6 +118,11 @@ an incompatible precision for one operator is an error.
   isolates a read beyond the logical input length in the original dense forward.
 * `bmm` activates only the second factor by default. `both` compares
   the two one-sided upstream launches with one generated pullback.
+  For the large one-sided FP16 and BF16 cases, every candidate covers
+  the whole reduction. It can write the requested dtype directly after
+  the FP32 dot. Residual additions, private partial sums and wider output
+  buffers keep the FP32 intermediate. The forward and saved tensors stay
+  the same.
   An [additional causal check](TRACKING.md#causal-chunk-bmm)
   verifies the lower triangle, which the original docstring reverses.
   `chunk-scan` takes the CB product as an input and returns its
