@@ -293,7 +293,10 @@ python run-benchmark.py generative-recommenders --op fp8-addmm-surrogate --confi
 
 The original validation used a shared RTX 5090 (SM120), VTC dev33 and
 the [corresponding Enzyme wheel](README.md#reproducing-the-validation-environment).
-The targeted updates use the suite's dev38 pin on the same hardware.
+The targeted updates use the suite's dev38 pin on the same GPU model.
+All seven reverse kernels still come from VTC. These revisions keep
+the original forward autotuners. The new tile bounds apply only to the
+generated reverse. They require no compiler changes.
 We repeated the standalone compiler probes when the suite moved from dev32 to dev33.
 Run the commands below from the benchmark root after [setup](README.md).
 
@@ -406,8 +409,13 @@ tests both forward choices. This wrapper is not a new Triton definition.
   moves the row bound into the feature mask on the load and both stores.
   [Helper 55](https://github.com/vimarsh6739/generative-recommenders/commit/99817377c5101d0d4c52914694613d540a88b79f)
   already had row masks on every access, so we removed its redundant
-  outer branch. The multirow caller retains the tile selected by forward
-  autotuning and marks the omitted left side passive under `SKIP_LEFT`.
+  outer branch. The multirow caller marks the omitted left side passive
+  under `SKIP_LEFT`. The copy tuner can group four rows into one program.
+  At width 67 this left each lane performing four scalar BF16 reductions.
+  [The reverse schedule](https://github.com/vimarsh6739/generative-recommenders/commit/86bd05ab339410e7a8f9bcd40edfe69e0e8be89c)
+  starts from the tuned tile. For FP16 and BF16 at up to 2,048 padded
+  rows it limits the work to 128 elements when a row fits and uses up
+  to four warps. Larger grids retain the original grouping.
   The single-row primal still writes that side and receives a full
   zero seed. Sparse, empty, prefix-only and shared-seed regressions,
   the no-host-sync test and the compiled caller passed.
@@ -437,6 +445,9 @@ tests both forward choices. This wrapper is not a new Triton definition.
   prove both output seeds read-only for a single feature iteration.
   The omitted left output is passive under `SKIP_LEFT`. The reverse
   retains the forward geometry if retiling would exceed CUDA grid-x.
+  [Small FP16 and BF16 grids](https://github.com/vimarsh6739/generative-recommenders/commit/ffcd527b1aa96235cc3adfaab55fad6e06a5710d)
+  use the same 128-element bound as the multirow split. At width 67
+  this gives one scalar reduction per lane instead of two.
   All five upstream Helion regressions (16 subtests) and both fork
   tests passed. They include shared cotangent storage, irregular
   lengths and a 1,025-column row. The runner selects single-row concat for
@@ -752,6 +763,10 @@ python "$p" native-exp
   original candidate. Saved statistics, Swish and the accumulation
   rules below are unchanged. The two public backward variants share
   this implementation. The 4,200,000 × 512 storage test passed.
+  [The affine parameter pair](https://github.com/vimarsh6739/generative-recommenders/commit/afcf7cfced7b6bf1a2935b09d855e0f80f0d171e)
+  uses grouped PyTorch operations for small conversions and fills.
+  The activation gradient stays on its own full-grid initialization.
+  Both FP64 accumulation and the returned parameter dtypes are unchanged.
 * **80** uses native division for SiLU. The original RMS forward
   signature remains intact, including the per-head case. The shared
   weight shadow is zeroed once. Later heads use a VTC launcher declaring
@@ -821,6 +836,16 @@ and passes the original logical strides. Arbitrary gapped views are
 materialized once. The public gradients return in their input types.
 The generated derivative still accumulates through the K loop. No
 caller-managed tape or separate derivative was introduced.
+
+[Small BMM gradients](https://github.com/vimarsh6739/generative-recommenders/commit/c08428273ba204c0c410c7f16ebbec52c896c32e)
+use PyTorch `_foreach_zero_` for initialization and `_foreach_copy_` for
+homogeneous conversions. Each buffer still owns its entire allocation.
+A single PyTorch multi-tensor launch can underutilize the GPU for a large
+matrix. Groups with any member above 16,384 elements retain independent
+fills and casts. Mixed conversions also retain the original per-output
+casts. Layout checks cover gapped, transposed, expanded and shared inputs.
+The randomized test, storage tests and per-sequence FP64 autograd check
+at 130 × 32768 × 512 passed with the grouped path enabled.
 
 **Broadcast precision on dev38.** A wide gradient destination alone
 can leave a narrow tile reduction. In the reproducer the cotangents in
