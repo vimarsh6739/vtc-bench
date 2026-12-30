@@ -200,9 +200,13 @@ python run-benchmark.py mamba --op all --config all --no-inline-ptx --tune-kerne
 replaces the timing callback in both isolated workers. Each candidate
 runs with its normal hooks and buffer resets. Only the named CUDA kernel
 counts toward its score, using the middle 17 of 29 graph replays.
-The worker bypasses Triton's on-disk timing cache for this mode.
+The worker bypasses Triton's on-disk timing cache and gives each named
+case a fresh in-memory tuning cache. In particular, a tail can retune
+even when the library key omits sequence length. Subsequent calls
+within the case reuse the choice, including the measured replays.
 `autotune_trials` records the measured candidates, including forward
-kernels. A cached choice in the same worker may need no further trials.
+kernels. Omit the option to reproduce the library timing policy and
+normal reuse across cases within each arm.
 Use `backward_triton` for the final comparison. The timer and validation
 of the selected kernels are identical with and without the option.
 

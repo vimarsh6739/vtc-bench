@@ -308,7 +308,7 @@ def run(arm, op, config, args):
         "seed": args.seed,
         "dtype": dtype_name,
         "phase": args.phase,
-        "tuning": "kernel" if args.tune_kernels else "library",
+        "tuning": "kernel-per-case" if args.tune_kernels else "library",
         # Packed segment indexing reads CUDA offsets on the host.
         "replay": "eager" if op == "segsum-varlen" else "graph",
     }

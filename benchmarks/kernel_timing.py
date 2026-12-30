@@ -64,9 +64,22 @@ def kernel_timing(record=None):
     """Scope the override to an isolated worker and bypass prior timing caches."""
     from triton.runtime.autotuner import Autotuner
 
-    # Both the handwritten Autotuner and VTC's derived search call do_bench.
-    # Their ordinary config keys omit the timing policy. Keep the in-process
-    # cache, but avoid reading or writing measurements from other policies.
+    # A key may omit the sequence length or other dimensions affecting
+    # register pressure. Keep repeated launches warm within this case only.
+    # VTC makes a new search object per invocation, sharing its cache dict.
+    # Hold a strong reference to each original to prevent recycling its id.
+    caches = {}
+    original_run = Autotuner.run
+
+    def run(self, *args, **kwargs):
+        cache = self.cache
+        self.cache = caches.setdefault(id(cache), (cache, {}))[1]
+        try:
+            return original_run(self, *args, **kwargs)
+        finally:
+            self.cache = cache
+
+    # The disk cache also omits the timing policy.
     def measure(self, tuning_key, configs, bench_fn):
         bench_fn()
         return False
@@ -75,6 +88,7 @@ def kernel_timing(record=None):
         return score(call, quantiles, record=record)
 
     with (
+        patch.object(Autotuner, "run", run),
         patch.object(Autotuner, "do_bench", property(lambda self: time_candidate)),
         patch.object(Autotuner, "check_disk_cache", measure),
     ):

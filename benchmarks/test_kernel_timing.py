@@ -45,6 +45,30 @@ class KernelTimingTest(unittest.TestCase):
             self.assertEqual(capture.call_count, count)
 
     @unittest.skipUnless(find_spec("triton"), "needs Triton")
+    def test_only_reuse_choices_inside_one_case(self):
+        from triton.runtime.autotuner import Autotuner
+
+        def choose(tuner, tile):
+            if tile is None:
+                raise ValueError("invalid tile")
+            return tuner.cache.setdefault("same_key", tile)
+
+        cache = {"same_key": 128}
+        a, b = SimpleNamespace(cache=cache), SimpleNamespace(cache=cache)
+        with patch.object(Autotuner, "run", choose):
+            with kernel_timing():
+                self.assertEqual(Autotuner.run(a, 64), 64)
+                self.assertEqual(Autotuner.run(b, 32), 64)
+                self.assertEqual(Autotuner.run(SimpleNamespace(cache={}), 32), 32)
+            with kernel_timing():
+                self.assertEqual(Autotuner.run(b, 16), 16)
+                with self.assertRaises(ValueError):
+                    Autotuner.run(a, None)
+            self.assertIs(a.cache, cache)
+            self.assertIs(b.cache, cache)
+            self.assertEqual(Autotuner.run(a, 16), 128)
+
+    @unittest.skipUnless(find_spec("triton"), "needs Triton")
     def test_isolated_worker_only(self):
         from triton.runtime.autotuner import Autotuner
 
