@@ -37,6 +37,23 @@ replay or reduction outside that boundary. Use this row for diagnosis only.
 The joint rows include the Triton launches required to produce the value
 as well. See [timing scopes](README.md#timing-scopes).
 
+## Caller changes
+
+The [first changes](https://github.com/vimarsh6739/FlagGems/compare/3f9abc365...756f704f8)
+restore the original split and join stages and give division reverse
+kernels smaller tiles. The previous division schedules spilled on all
+six dense cases. The in-place tensor and scalar cases were already faster
+than their handwritten counterparts. Both still benefited from shrinking
+the tile. Two independent paired runs per case at seed 42 passed on
+both profiles. Times below are medians of those two runs in µs.
+
+| Case | Dense before | Dense after | Tail before | Tail after |
+|---|---:|---:|---:|---:|
+| Hadamard 2D native | 1420.556 | 1.200 | 1405.742 | 1.152 |
+| Hadamard 2D FP32 | 1548.268 | 1.377 | 1523.791 | 1.296 |
+| In-place general division | 671.847 | 1.776 | 56.801 | 1.328 |
+| In-place scalar tensor division | 116.641 | 1.312 | 5.248 | 1.183 |
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)

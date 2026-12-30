@@ -9,6 +9,14 @@ The initial integration used [VTC dev32](https://github.com/EnzymeAD/vtc/tree/42
 The [dev42 baseline](performance.md) records 2,018 validated pairs before
 caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh6739/vtc-bench/tree/optimize/flaggems).
 
+* Division now uses small reverse tiles while retaining the persistent
+  forward. This removes spills from the six flat, general and in-place
+  cases. The activity tests cap each grid at two programs to force
+  multiple iterations and a fully masked final tile.
+* Hadamard now differentiates the unmodified upstream kernels directly.
+  All thirteen division and Hadamard cases passed two timed repeats on
+  both profiles. See [the timing notes](performance.md#caller-changes).
+
 ## Validated scope
 
 [Validated integrations](integrations.csv) gives each operator's exact source
@@ -1143,17 +1151,16 @@ python run-benchmark.py flaggems --op prod_full --op prod_training --op cumsum_a
 The seven standard kernels use the same source for the forward and the
 handwritten symmetric transform in backward. A common launch helper keeps
 the original selection by width, rows and dtype. The new
-`hadamard_transform_vtc` entry calls the same primal. In the specialization
-used for autodiff each lane gathers its XOR partner and computes the same
-sum or difference. This replaces split and join in the primal butterfly.
-The independent reproductions show missing reverse rules for both TTIR
-operations. A native transpose rule for this permutation could eliminate
-the gather workaround. No tape is needed. The padded case uses the same
+`hadamard_transform_vtc` entry calls the same primal. On dev32, autodiff used an
+equivalent XOR gather because split and join lacked reverse rules.
+Both independent probes pass on dev42. The fork now uses the original
+split and join in all seven kernels, eliminating the dense gather
+adjoint. No tape is needed. The padded case uses the same
 zero extension and result slice in the generated path.
 
 Both benchmark shapes passed against dense FP64 Sylvester matrices at
-the native dispatch dtypes. All 35 upstream quick tests passed, including
-the padded width 137. The mixed-radix 3, 5 and 7 kernels are separate
+the native dispatch dtypes. The original 35 quick tests passed. Three
+additional pullbacks cover padded BF16, native BF16 and width 2,048. The mixed-radix 3, 5 and 7 kernels are separate
 raw forward APIs. They do not pass through the standard custom autograd
 function. Their original inventory label overstated backward coverage.
 
