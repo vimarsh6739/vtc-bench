@@ -94,6 +94,29 @@ A warmed invocation must launch the expected Triton kernel exactly once.
 The generated name must match `revdiffe<primal>`. Only the PyTorch
 control permits zero Triton kernels in the frozen worker.
 
+The default `--schedule original` reproduces the archived geometry on
+both sides. Each packed program processes 64 rows, but the original
+helper launches one program per row. Split kernels round their grid
+up to a power of two. Two optional reverse schedules remove that padding.
+
+* `--schedule compact` launches exactly enough programs to cover the
+  rows with the original block sizes and warps on both sides.
+* `--schedule tuned` uses Triton's autotuner independently for each
+  raw backward. Both arms search the same 12 block-size and warp pairs.
+  All hooks and zero fills still run. Only the kernel's CUDA activity
+  contributes to the score. Reports include the trials and validate the
+  selected grid, constants and warps against each arm's winner.
+  `quantiles_us` stores Triton's comparison key in order of median,
+  20th and 80th percentiles. A null value denotes an unavailable configuration. Inputs, seed, untuned
+  constants and the forward launches stay fixed.
+
+```sh
+for schedule in original compact tuned; do
+  python run-benchmark.py equitriton --single-kernel --rows 131072 \
+    --schedule "$schedule" --report "results/equitriton-$schedule.json"
+done
+```
+
 The runner captures a CUDA graph, warms it five times per trial and
 profiles 59 replays. It requires identical GPU activity sequences. It
 takes the median duration of the named kernel in the middle 17 replays

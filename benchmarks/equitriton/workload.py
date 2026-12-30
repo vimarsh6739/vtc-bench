@@ -62,8 +62,6 @@ def oracle(case, coords, cotangent):
 
 class Workload:
     def __init__(self, case, generated, rows, dtype, seed):
-        from equitriton.utils import calculate_lastdim_num_blocks
-
         self.case, self.generated = case, generated
         rng = torch.Generator().manual_seed(seed)
         xyz = (torch.rand(rows, 3, generator=rng, dtype=torch.float64) * 2 - 1).to(dtype)
@@ -78,6 +76,7 @@ class Workload:
         self.split = case.family == "cumulative"
         self.flags = {"zeroed": True} if generated else {}
         self.diagnostics = {}
+        self.launch_options = {}
         self.fwd = getattr(module, case.stem + "_fwd")
         if not self.special:
             self.bwd = getattr(module, case.stem + "_bwd")
@@ -89,7 +88,9 @@ class Workload:
             self.args = (case.block, rows)
         else:
             self.inputs = (xyz.cuda(),)
-            self.grid = (calculate_lastdim_num_blocks(self.inputs[0], case.block),)
+            # Preserve the archived packed grid for both arms, even when
+            # a newer binding fixes its excess programs.
+            self.grid = (rows,)
             self.outputs = (torch.full_like(dy, float("nan"), device="cuda"),)
             self.seeds = (dy.cuda(),)
             self.args = (case.block, xyz.numel(), dy.numel())
@@ -121,6 +122,12 @@ class Workload:
             self.expected[:, 8] += 17**0.5 * (y**7 - y**8)
         self.check_inputs()
 
+    def set_launch(self, block, warps, stages):
+        """Change only the raw reverse geometry, leaving the forward fixed."""
+        self.grid = (triton.cdiv(len(self.xyz), block),)
+        self.args = (block, *self.args[1:])
+        self.launch_options = {"num_warps": warps, "num_stages": stages}
+
     def check_inputs(self):
         if fingerprint(self.inputs + self.seeds) != self.fingerprint:
             raise AssertionError("Modified coordinates or incoming cotangent")
@@ -145,7 +152,9 @@ class Workload:
             # same cotangent to the correct argument without device work.
             seeds = (*seeds[:5], seeds[6], seeds[5], *seeds[7:])
         flags = {} if prefilled else self.flags
-        return self.bwd[self.grid](*self.inputs, *self.grads, *seeds, *self.args, **flags)
+        return self.bwd[self.grid](
+            *self.inputs, *self.grads, *seeds, *self.args, **flags, **self.launch_options
+        )
 
     def gradient(self):
         return torch.stack(self.grads, 1) if self.split else self.grads[0]

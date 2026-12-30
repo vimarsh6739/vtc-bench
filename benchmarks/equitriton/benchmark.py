@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import multiprocessing
 import os
 import platform
@@ -27,6 +28,12 @@ DTYPES = {"fp32": "float32", "fp64": "float64", "fp16": "float16", "bf16": "bflo
 TRIALS = 3
 REPLAYS = 59
 TRIM = 21
+# The two arms search exactly the same schedules. Include both original
+# block sizes with four warps. There is no software-pipelined loop.
+SCHEDULES = (
+    (32, 1), (64, 1), (64, 2), (64, 4), (128, 1), (128, 2),
+    (128, 4), (256, 2), (256, 4), (256, 8), (512, 4), (512, 8),
+)
 
 
 def git(directory, *args):
@@ -154,7 +161,38 @@ def environment():
     )
 
 
-def run(arm, op, rows, dtype, seed, check_only, check_columns):
+def tune(work):
+    """Search the actual raw backward on each arm with Triton's autotuner."""
+    import triton
+    from kernel_timing import score
+
+    class Candidate:
+        # The packed, split and generated kernels have different call
+        # signatures. Reuse the checked binding for every candidate.
+        arg_names = ()
+        fn = staticmethod(type(work).backward)
+
+        def run(self, block, num_warps, num_stages, **kwargs):
+            work.set_launch(block, num_warps, num_stages)
+            return work.backward()
+
+    configs = [triton.Config({"block": b}, num_warps=w, num_stages=3) for b, w in SCHEDULES]
+    search = triton.autotune(configs=configs, key=[], do_bench=score)(Candidate())
+    # One fresh search per (checkout, operator, rows, dtype). The timing
+    # policy and the workload wrapper have no shared on-disk cache key.
+    search.cache_results = False
+    search.run()
+    return [
+        {
+            "block": cfg.kwargs["block"],
+            "warps": cfg.num_warps,
+            "quantiles_us": [time * 1000 for time in times] if math.isfinite(times[0]) else None,
+        }
+        for cfg, times in search.configs_timings.items()
+    ]
+
+
+def run(arm, op, rows, dtype, seed, check_only, check_columns, schedule="original"):
     checkout = ROOT / f"equitriton-{arm}"
     src = checkout / "src"
     if str(src) not in sys.path:
@@ -176,6 +214,11 @@ def run(arm, op, rows, dtype, seed, check_only, check_columns):
     precision = getattr(torch, DTYPES[dtype])
     with torch.cuda.stream(torch.cuda.Stream()):
         work = Workload(CASES[op], arm == "vtc", rows, precision, seed)
+        trials = []
+        if schedule == "compact":
+            work.set_launch(work.case.block, 4, 3)
+        elif schedule == "tuned":
+            trials = tune(work)
         errors = work.validate(check_columns)
         kernel = inspect_launch(work)
         # Check the original seed again immediately after the zero and optional one-hot calls.
@@ -187,6 +230,9 @@ def run(arm, op, rows, dtype, seed, check_only, check_columns):
             inputs_sha256=work.fingerprint,
             output_sha256=work.forward_digest,
             grid=list(work.grid),
+            schedule=schedule,
+            rows=rows,
+            autotune_trials=trials,
             constexpr=list(work.args),
             backward=kernel,
             errors=errors,
@@ -201,15 +247,52 @@ def run(arm, op, rows, dtype, seed, check_only, check_columns):
     return result
 
 
+def check_tuned(row):
+    trials = row["autotune_trials"]
+    if tuple((t["block"], t["warps"]) for t in trials) != SCHEDULES:
+        raise ValueError("Unexpected tuning search space")
+    valid = [trial for trial in trials if trial["quantiles_us"] is not None]
+    for trial in valid:
+        median_us, low, high = trial["quantiles_us"]
+        if not 0 < low <= median_us <= high < math.inf:
+            raise ValueError("Invalid candidate durations")
+    if not valid:
+        raise ValueError("No eligible candidates")
+    # Triton breaks median ties on the 20th and then 80th percentile.
+    best = min(valid, key=lambda t: t["quantiles_us"])
+    block = best["block"]
+    grid = [(row["rows"] + block - 1) // block]
+    launch = row["backward"]
+    if (
+        row["constexpr"][0] != block
+        or row["grid"] != grid
+        or launch["grid"] != grid
+        or launch["warps"] != best["warps"]
+        or launch["stages"] != 3
+    ):
+        raise ValueError("Selected kernel differs from the tuning result")
+
+
 def pair(case, ref, generated):
-    for key in ("environment", "inputs_sha256", "grid", "constexpr", "limits"):
+    if ref.get("schedule") != generated.get("schedule") or ref.get("rows") != generated.get("rows"):
+        raise ValueError("Mismatched schedule or row count")
+    tuned = ref.get("schedule") == "tuned"
+    if tuned:
+        check_tuned(ref)
+        check_tuned(generated)
+        if ref["constexpr"][1:] != generated["constexpr"][1:]:
+            raise ValueError("Mismatched non-tuned constants")
+    shared = ("environment", "inputs_sha256", "limits")
+    if not tuned:
+        shared += ("grid", "constexpr")
+    for key in shared:
         if ref[key] != generated[key]:
             raise ValueError(f"{case.name}: mismatched {key}")
     if case.name == "direct-8" and "frozen_y_vs_e3nn" not in ref["diagnostics"]:
         raise ValueError("Missing frozen order-eight observation")
     if case.name != "direct-8" and ref["output_sha256"] != generated["output_sha256"]:
         raise ValueError(f"{case.name}: primal changed across checkouts")
-    if case.name != "cumulative-1":
+    if not tuned and case.name != "cumulative-1":
         for key in ("grid", "warps", "stages"):
             if ref["backward"][key] != generated["backward"][key]:
                 raise ValueError(f"{case.name}: mismatched launch {key}")
@@ -249,6 +332,7 @@ def compare(ops, args):
         seed=args.seed,
         dtype=args.dtype,
         shape=[args.rows, 3],
+        schedule=args.schedule,
         timing=dict(
             unit="us",
             trials=TRIALS,
@@ -277,7 +361,7 @@ def compare(ops, args):
                 try:
                     skip_timing = args.check_only or (arm == "vtc" and not entry.get("ref", {}).get("passed"))
                     result = worker.submit(
-                        run, arm, op, args.rows, args.dtype, args.seed, skip_timing, args.check_columns
+                        run, arm, op, args.rows, args.dtype, args.seed, skip_timing, args.check_columns, args.schedule
                     ).result()
                     entry[arm] = result
                     worst = max(v["l2"] for v in result["errors"].values())
@@ -317,6 +401,12 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--op", action="append", choices=[*CASES, "all"], help="repeat for a subset")
     selection.add_argument("--single-kernel", action="store_true", help="all nontrivial single Triton pairs")
+    parser.add_argument(
+        "--schedule",
+        choices=("original", "compact", "tuned"),
+        default="original",
+        help="archived grid, exact row coverage, or independent Triton tuning of both VJPs",
+    )
     parser.add_argument("--rows", type=int, default=4099, help="number of (x, y, z) inputs")
     parser.add_argument("--dtype", choices=DTYPES, default="fp32")
     parser.add_argument("--seed", type=int, default=42)
@@ -344,6 +434,8 @@ def main():
     ops = args.op or ["direct-2"]
     if args.single_kernel or "all" in ops:
         ops = [name for name, case in CASES.items() if not args.single_kernel or not case.control]
+    if args.schedule != "original" and any(CASES[op].control for op in ops):
+        parser.error("Compact and tuned schedules cover single kernels only. Use --single-kernel.")
     return compare(ops, args)
 
 

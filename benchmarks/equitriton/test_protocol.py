@@ -153,6 +153,46 @@ class Dispatch(unittest.TestCase):
         observed = dict(hand, diagnostics={"frozen_y_vs_e3nn": {"l2": 0.1}})
         self.assertEqual(pair(CASES["direct-8"], observed, corrected), 1.5)
 
+    def test_independently_selected_tiles(self):
+        def row(block, warps):
+            grid = [(4099 + block - 1) // block]
+            return dict(
+                environment="gpu",
+                passed=True,
+                schedule="tuned",
+                inputs_sha256="x",
+                output_sha256="y",
+                rows=4099,
+                limits=(3e-6, 1e-5),
+                constexpr=[block, 12297, 20495, 0, 5],
+                grid=grid,
+                backward=dict(grid=grid, warps=warps, stages=3),
+                autotune_trials=[
+                    {
+                        "block": b,
+                        "warps": w,
+                        "quantiles_us": [1.0, 0.9, 1.1] if (b, w) == (block, warps) else [1.0, 1.0, 1.2],
+                    }
+                    for b, w in benchmark.SCHEDULES
+                ],
+            )
+
+        ref, vjp = row(32, 1), row(128, 4)
+        pair, case = benchmark.pair, CASES["direct-2"]
+        self.assertIsNone(pair(case, ref, vjp))
+        for bad in (
+            dict(vjp, schedule="compact"),
+            dict(vjp, rows=4098),
+            dict(vjp, grid=[33, 1]),
+            dict(vjp, constexpr=[128, 12297, 20495, 0, 6]),
+            dict(vjp, backward=dict(vjp["backward"], warps=1)),
+            dict(vjp, autotune_trials=vjp["autotune_trials"][1:]),
+            dict(vjp, autotune_trials=ref["autotune_trials"]),
+            dict(vjp, autotune_trials=[dict(t, quantiles_us=None) for t in vjp["autotune_trials"]]),
+        ):
+            with self.assertRaises(ValueError):
+                pair(case, ref, bad)
+
 
 def event(name, duration):
     return SimpleNamespace(name=name, time_range=SimpleNamespace(elapsed_us=lambda: duration))
