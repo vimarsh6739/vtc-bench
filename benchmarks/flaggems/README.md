@@ -154,6 +154,26 @@ which traces are accepted.
 * The profiler requires CUDA activity tracing. Run timing on an otherwise
   idle GPU. Smoke tests during integration verify the protocol only.
 
+### Compare two kernel-only runs
+
+Keep the reference pin, shapes, dtype, seed, GPU and replay count the same.
+Generate reports on both revisions with the first command. Supply the files
+for each revision to the second command. Each selection can include both
+profiles or repeated independent runs.
+
+```sh
+python run-benchmark.py flaggems --op swiglu --kernel-only --config dense --output swiglu.json
+python benchmarks/flaggems/compare_runs.py --before before/swiglu.json --after after/swiglu.json --csv changes.csv
+```
+
+The CSV orders cases by microseconds saved in VTC. The speedup is the median
+VTC time before the change divided by the median VTC time after it. A value
+above one means the generated kernel got faster. The two ratios to handwritten
+code are listed separately because independent autotuning can change the
+reference time. Reports with skipped or unpaired cases, dirty submodules,
+mismatched inputs, or inconsistent timing scopes fail the comparison.
+Summaries give each named case equal weight within its profile and scope.
+
 To run upstream tests directly from the fork, use its `src` as PYTHONPATH
 and isolate the code cache from the reference checkout.
 

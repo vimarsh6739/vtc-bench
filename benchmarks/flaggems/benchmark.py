@@ -544,7 +544,7 @@ def run_case(pool, op, arm, args):
         return row
 
 
-def compare(ref, vtc):
+def compare(ref, vtc, *, verbose=True):
     for key in (
         "op",
         "phase",
@@ -577,9 +577,10 @@ def compare(ref, vtc):
                 continue
             a, b = median(values), median(vtc["runs_us"][scope])
             ratios[scope] = b / a
-            print(
-                f"{ref['op']} {scope}: FlagGems {a:.3f} us, VTC {b:.3f} us, VTC / FlagGems {b/a:.3f}x"
-            )
+            if verbose:
+                print(
+                    f"{ref['op']} {scope}: FlagGems {a:.3f} us, VTC {b:.3f} us, VTC / FlagGems {b/a:.3f}x"
+                )
     return ratios
 
 
