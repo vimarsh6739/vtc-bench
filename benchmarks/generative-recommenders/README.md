@@ -4,8 +4,14 @@ The [tracker](TRACKING.md) accounts for all 89 frozen upstream Triton
 definitions. The runner covers 34 paired definitions and two additional
 AD checks across 128 configurations. The [correctness results](TRACKING.md#correctness-results)
 include the strict mixed-precision failures and the independent FP64 checks.
-The [FP32 validation report](VALIDATION.md) lists per-operator errors,
+The [original FP32 validation report](VALIDATION.md) lists per-operator errors,
 scratch memory and the exact commits used for the full replay checks.
+
+The [dev38 validation](VALIDATION-dev38.md) covers all 128 FP32 cases.
+The runner times kernel execution and excludes caller initialization.
+The [weighted LayerNorm results](performance.md#weighted-layernorm-without-caller-setup)
+show the difference between kernel timings and the full graph times in
+the earlier caller study.
 
 ## Setup
 
@@ -37,8 +43,8 @@ python benchmarks/generative-recommenders/summarize.py --require-suite \
 ```
 
 The `single` entries have a single handwritten Triton backward launch.
-The `multi` entries compare the full backward, including reductions or
-multiple PyTorch operations. The `check` entries `swiglu` and `fp8-row-scale`
+For `multi` entries the handwritten derivative uses multiple launches
+or PyTorch operations. The `check` entries `swiglu` and `fp8-row-scale`
 have forward-only references. The latter differentiates the continuous
 scale and leaves the discrete bytes passive. Use `--check-only` for both.
 Timed `--op all` explicitly skips them.
@@ -102,19 +108,40 @@ replays against FP64 for each paired case. The per-arm `replays` field
 records the count and backend. The two forward-only definitions keep their
 regular mathematical checks.
 
-The default captures the backward only, after the real forward. `--mode step`
-captures forward plus backward. Both use a warmed CUDA graph and measure the
-median of three trial medians from CUDA profiler events. Each trial runs five
-warmups and 17 measured replays by default. Compilation, tuning, the oracle
-and Python launch overhead are excluded. The graph span includes gradient
-initialization, reductions, copies and any extra launches. For a single
-backward pair the runner also reports the isolated kernel event, excluding
-setup. A returned identity gradient may be a view on the handwritten side.
-The ratio is VTC time divided by handwritten time. Lower is faster.
+The default times the backward after a real forward. The ratio is VTC
+time divided by handwritten time. Lower is faster.
 
-The Helion split API reads two GPU offsets on the host during its forward.
-Its step measurement uses warmed eager CUDA events, includes those waits
-and is labeled `eager-cuda-events`. Its backward remains graph-captured.
+| Scope | Device events timed per replay |
+|---|---|
+| `kernel` | One backward kernel on each side |
+| `backward_kernels` | All handwritten derivative launches versus one generated reverse |
+| `step_kernels` | Registered Triton forward launches, including the RNG kernel if present, plus the derivative launches |
+
+Each replay executes the entire caller. The caller still prepares zeroed
+gradient buffers before every launch that requires them. The runner times
+only the verified kernel events on each side. This excludes caller fills,
+seed copies, casts, synchronization and gaps between kernels. It also
+excludes the two preparatory sorts in the handwritten `position` forward.
+Any work inside a kernel counts. For the four addmm variants with an ATen backward,
+the reference uses the complete reduction and GEMM event sequence,
+including library-internal work. Those references allocate no gradient
+buffers that the caller has to initialize.
+
+The JSON records the full event order in `events` and the zero-based
+positions included in the time in `timed_event_indices`. The runner
+checks names and multiplicity against the warmed Triton launches, sums
+durations within each replay, then takes the median of three trial medians.
+Each trial has five warmups and 17 measured replays by default. For CUDA
+graphs the profiler starts before the last warmup. Its launch ID separates
+it from measured replays if CUPTI misses the first event at startup.
+A missing launch or inconsistent event sequence in the measured replays
+invalidates the run. Compilation, tuning and the oracle run outside timing.
+
+Both modes use a warmed CUDA graph (`cuda-graph-kernel-events`) except for
+`helion-split --mode step`. Its forward reads two GPU offsets on the host,
+so the runner profiles eager launches (`eager-kernel-events`) and counts
+the same kernel events. Neither mode measures end-to-end latency.
+
 The jagged tensor single-row cases select that route on all architectures.
 Multirow cases use the explicit multirow API. Launch checks include the
 source file because these names recur in two different modules.
@@ -123,10 +150,8 @@ off on SM90+ hardware supporting TMA. `aot-addmm` uses the AOT kernel's
 explicit IEEE mode. The regular training default enables TF32. See the
 [precision and dispatch notes](TRACKING.md#dense-addmm).
 
-The following smoke runs exercised both measurement modes with seven
-replays per trial. The first prints isolated kernel and graph ratios for
-the single-backward comparisons, plus the full graph ratio for weighted
-LayerNorm. The second includes the eager Helion split path.
+These smoke commands cover single and multi-launch derivatives, plus
+graph and eager execution of forward and backward together.
 
 ```sh
 python run-benchmark.py generative-recommenders --op jagged-reverse \
@@ -135,11 +160,39 @@ python run-benchmark.py generative-recommenders --mode step --op jagged-reverse 
     --op helion-split --repetitions 7
 ```
 
+## Comparing two revisions
+
+Use clean benchmark and submodule checkouts with the same frozen
+reference, software stack, case selection and timing settings. Save
+an equal number of reports per case to two separate directories.
+From the newer benchmark checkout run
+
+```sh
+python benchmarks/generative-recommenders/compare.py \
+    --before before/*.json --after after/*.json > comparison.csv
+```
+
+The script verifies the pins, both paired arms, numerical checks,
+input and cotangent fingerprints, layouts, scopes and trial medians.
+It reports separate medians over complete runs. `speedup` is old
+VTC time divided by new VTC time. `vtc_over_ref` is new VTC time
+divided by the matching handwritten time. Check both reference
+columns and the schedule and binary flags before attributing small
+changes to the integration. A cubin hash can change with debug paths.
+The `mode` column keeps forward-plus-backward timings separate.
+The comparison rejects a mix of current and historical timers. Use
+the same timing code on both revisions.
+
 ## Reproducing the validation environment
 
-The primary run used Python 3.13.13, CUDA 12.9, PyTorch
+The [original validation](VALIDATION.md) used Python 3.13.13, CUDA 12.9, PyTorch
 `2.12.0a0+git0d62256`, Triton `3.9.0+git5155a9a3`, VTC
 `0.1.0.dev33` and `enzyme-ad==0.0.10+vtc.fae117104.716ea82b7`.
+The optimized checkout uses the [suite pin](../../requirements.txt),
+VTC `0.1.0.dev38` and `enzyme-ad==0.0.10+vtc.8541ed3ef.716ea82b7`.
+The new jagged BMM uses the public FP32 gradient buffers for narrow
+inputs. Use the original revisions linked in the validation report
+when reproducing dev33 measurements.
 Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
 JSON includes package versions, GPU UUID, driver, Python, revision IDs,
 dirty flags, input and seed fingerprints, error norms and launch metadata.

@@ -41,6 +41,23 @@ def revision(repo, sha):
     return f"[`{sha[:9]}`](https://github.com/{repo}/commit/{sha})"
 
 
+def validate_outputs(row, request, requested):
+    """Check that every requested output and gradient has passed its numeric limits."""
+    gradients = {key for key in row["outputs"] if key.startswith("d_")}
+    if "y0" not in row["outputs"] or gradients != {"d_" + name for name in requested}:
+        raise ValueError(f"Missing primal or gradient in {row['op']}")
+    if row["seed"] != request["seed"] or row["dtype"] != request["dtype"]:
+        raise ValueError("Inconsistent seed or dtype")
+    if not row["errors"] or row["errors"].keys() != row["outputs"].keys():
+        raise ValueError("Missing output metrics")
+    for key, error in row["errors"].items():
+        for metric, limit in zip(("l2", "linf"), error["limits"], strict=True):
+            if not (math.isfinite(error[metric]) and 0 <= error[metric] <= limit):
+                raise ValueError(f"Failed {key} {metric} in {row['op']}")
+        if error.get("code_mismatches"):
+            raise ValueError("FP8 code mismatch")
+
+
 def summarize(report, *, require_suite=False):
     request = report["request"]
     ref, vtc = report["ref"], report["vtc"]
@@ -70,19 +87,7 @@ def summarize(report, *, require_suite=False):
             raise ValueError("Report differs from this registry")
         for row in (a, b):
             requested = row["active"] if row is b or spec.paired else ()
-            gradients = {key for key in row["outputs"] if key.startswith("d_")}
-            if "y0" not in row["outputs"] or gradients != {"d_" + name for name in requested}:
-                raise ValueError(f"Missing primal or gradient in {row['op']}")
-            if row["seed"] != request["seed"] or row["dtype"] != request["dtype"]:
-                raise ValueError("Inconsistent seed or dtype")
-            if not row["errors"] or row["errors"].keys() != row["outputs"].keys():
-                raise ValueError("Missing output metrics")
-            for key, error in row["errors"].items():
-                for metric, limit in zip(("l2", "linf"), error["limits"], strict=True):
-                    if not (math.isfinite(error[metric]) and 0 <= error[metric] <= limit):
-                        raise ValueError(f"Failed {key} {metric} in {row['op']}")
-                if error.get("code_mismatches"):
-                    raise ValueError("FP8 code mismatch")
+            validate_outputs(row, request, requested)
         groups[scope(spec)][a["op"]].append((a, b))
 
     stack = vtc["stack"]
