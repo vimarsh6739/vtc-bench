@@ -2,12 +2,14 @@
 
 import json
 import os
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import ci
+import runner_jobs
 from build import merge
 from source import MODULES, git, restore, rev, snapshot
 from test_dashboard import run
@@ -57,10 +59,90 @@ class GitSource(unittest.TestCase):
 
 
 class Trigger(unittest.TestCase):
+    def test_runner_rejects_another_job_before_checkout(self):
+        with TemporaryDirectory() as tmp:
+            event = Path(tmp, "event.json")
+            event.write_text(json.dumps({"repository": {"private": True}}))
+            script = runner_jobs.job_hook(("d" * 40, "25", "2"))
+            env = {
+                "PATH": os.environ["PATH"],
+                "GITHUB_REPOSITORY": ci.REPO,
+                "GITHUB_WORKFLOW_REF": ci.WORKFLOW,
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_SHA": "d" * 40,
+                "GITHUB_RUN_ID": "25",
+                "GITHUB_RUN_ATTEMPT": "2",
+                "GITHUB_EVENT_NAME": "push",
+                "GITHUB_JOB": "measure",
+                "GITHUB_EVENT_PATH": str(event),
+            }
+
+            def allowed(**changes):
+                assigned = subprocess.run(["sh", "-c", script], env={**env, **changes}, check=False)
+                return assigned.returncode == 0
+
+            self.assertTrue(allowed())
+            self.assertTrue(allowed(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_JOB="check-publisher"))
+            self.assertTrue(allowed(GITHUB_JOB="publish"))
+            for var in set(env) - {"PATH", "GITHUB_EVENT_PATH"}:
+                with self.subTest(var=var):
+                    self.assertFalse(allowed(**{var: "other"}))
+            event.write_text(json.dumps({"repository": {"private": False}}))
+            self.assertFalse(allowed())
+
+    def test_private_cpu_approval_must_match_main_and_run_attempt(self):
+        run = {
+            "repository": {"full_name": "EnzymeAD/vtc", "id": 1491807832, "private": True},
+            "event": "workflow_dispatch",
+            "id": 25,
+            "run_attempt": 2,
+            "head_sha": "d" * 40,
+            "head_branch": "main",
+            "path": ".github/workflows/benchmarks.yml",
+            "name": "VTC benchmarks",
+        }
+        self.assertEqual(runner_jobs.identity(run), ("d" * 40, "25", "2"))
+        with patch("runner_jobs.github") as github:
+            github.return_value = {"workflow_runs": []}
+            self.assertIsNone(runner_jobs.queued_run())
+            github.return_value = {
+                "workflow_runs": [
+                    dict(run, id=30, created_at="2026-12-29"),
+                    dict(run, created_at="2026-12-28"),
+                ]
+            }
+            self.assertEqual(runner_jobs.queued_run(), 25)
+        for changed in (
+            {"repository": dict(run["repository"], private=False)},
+            {"event": "pull_request"},
+            {"head_branch": "scratch"},
+            {"path": ".github/workflows/unrelated.yml"},
+            {"run_attempt": "x"},
+            {"id": 0},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                runner_jobs.identity({**run, **changed})
+        job = {
+            "name": "measure",
+            "status": "queued",
+            "run_id": 25,
+            "head_sha": "d" * 40,
+            "labels": ["vtc-modal-private"],
+        }
+        with patch("runner_jobs.github") as github:
+            github.return_value = {"jobs": [job, dict(job, status="skipped")]}
+            self.assertEqual(runner_jobs.pending(run), [job])
+            github.assert_called_once_with("actions/runs/25/attempts/2/jobs")
+            for changed in ({"labels": ["ubuntu-latest"]}, {"head_sha": "e" * 40}, {"name": "other"}):
+                github.return_value = {"jobs": [{**job, **changed}]}
+                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                    runner_jobs.pending(run)
+
     def test_auth_only_matches_issuer_response_without_submitting_a_job(self):
         env = {"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "24", "GITHUB_RUN_ATTEMPT": "1"}
         answer = {"sha": env["GITHUB_SHA"], "run_id": "24", "attempt": "1"}
         with (
+            patch("builtins.print"),
             patch.dict(os.environ, env),
             patch("sys.argv", ["ci.py", "--compiler", "vtc", "--auth-only"]),
             patch("ci.rev", return_value=env["GITHUB_SHA"]),
@@ -105,6 +187,20 @@ class Trigger(unittest.TestCase):
         for key in claims:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 ci.identity({**claims, key: "invalid"})
+
+        private = dict(claims, runner_environment="self-hosted", repository_visibility="private")
+        registered = {ci.identity(claims): 12345}
+        self.assertEqual(ci.identity(private, registered=registered.get), ci.identity(claims))
+        with self.assertRaises(ValueError):
+            ci.identity(private)
+        for key, value in (
+            ("repository_visibility", "public"),
+            ("run_id", "24"),
+            ("run_attempt", "2"),
+            ("workflow_ref", ci.WORKFLOW.replace("main", "test")),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ci.identity({**private, key: value}, registered=registered.get)
 
     def test_polls_use_a_fresh_identity_and_do_not_forward_credentials(self):
         env = {

@@ -18,8 +18,8 @@ WORKFLOW = f"{REPO}/.github/workflows/benchmarks.yml@refs/heads/main"
 HOST = "modal-labs-vim-vtc-bench--vtc-bench-ci.us-east.modal.run"
 
 
-def identity(claims):
-    """Accept only this GitHub-hosted, main-branch workflow after signature verification."""
+def identity(claims, *, registered=None):
+    """Accept this main-branch workflow after verifying its OIDC signature."""
     expected = {
         "repository": REPO,
         "repository_id": "1491807832",
@@ -27,7 +27,6 @@ def identity(claims):
         "ref": "refs/heads/main",
         "workflow_ref": WORKFLOW,
         "environment": "benchmark-source",
-        "runner_environment": "github-hosted",
     }
     if (
         any(claims.get(k) != v for k, v in expected.items())
@@ -37,7 +36,17 @@ def identity(claims):
         or not all(re.fullmatch("[0-9]+", claims.get(k, "")) for k in ("run_id", "run_attempt"))
     ):
         raise ValueError("Unexpected GitHub Actions identity")
-    return claims["sha"], claims["run_id"], claims["run_attempt"]
+    key = claims["sha"], claims["run_id"], claims["run_attempt"]
+    if claims.get("runner_environment") == "github-hosted":
+        return key
+    if (
+        claims.get("runner_environment") == "self-hosted"
+        and claims.get("repository_visibility") == "private"
+        and registered is not None
+        and registered(key)
+    ):
+        return key
+    raise ValueError("No matching GitHub job for this runner")
 
 
 def exchange(host, method, path, token, data=None):

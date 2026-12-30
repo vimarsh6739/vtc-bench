@@ -117,13 +117,13 @@ to test navigation, history matching, mobile layout and the PNG download.
 ## CI on Modal
 
 The [EnzymeAD/vtc workflow](https://github.com/EnzymeAD/vtc/blob/main/.github/workflows/benchmarks.yml)
-runs the quick suite on each push to its `main` branch. It measures the pushed
+queues the quick suite on each push to its `main` branch. It measures the pushed
 tip, including when a push contains several commits. Each job resolves
 `vimarsh6739/vtc-bench` main once and uses the pinned submodules for the quick suite. This
 repository's [workflow](../../.github/workflows/benchmarks.yml) runs CPU
 checks only. Full sweeps are local and there is no nightly GPU schedule.
 
-1. The GitHub-hosted runner checks out both repositories. It sends a Git pack
+1. The Actions runner checks out both repositories. It sends a Git pack
    containing just the tracked Git tips, with no credentials or previous commits.
 2. Modal authenticates the proxy token for the dedicated restricted
    `vim-vtc-bench` environment. The HTTP function also verifies a fresh
@@ -157,6 +157,33 @@ checks only. Full sweeps are local and there is no nightly GPU schedule.
    [archived studies](https://github.com/vimarsh6739/vtc-bench/tree/benchmark-results)
    stay separate. A second job saves the results branch, publishes the
    Pages artifact and checks all three public files without credentials.
+
+### Actions runners
+
+Public VTC pushes use GitHub's `ubuntu-latest` automatically. A private
+repository can use the same runner when GitHub-hosted minutes are available
+by clearing the VTC repository variable `VTC_BENCH_RUNNER`.
+
+While VTC is private and `VTC_BENCH_RUNNER=vtc-modal-private`, the push
+queues the workflow and a maintainer needs to start the CPU runners.
+There is no always-on listener. The command below selects the oldest queued
+[VTC benchmark run](https://github.com/EnzymeAD/vtc/actions/workflows/benchmarks.yml).
+From this checkout, use an authenticated GitHub CLI with VTC repository
+admin access and a Modal account with access to `vim-vtc-bench`.
+
+```sh
+cd benchmarks/dashboard
+uvx --from modal==1.7.1 modal run --env vim-vtc-bench runner_app.py
+```
+
+Keep this command open through publication. To resume a partially completed
+run, append `--run-id` and its numeric ID. The command requests a fresh
+[single-job registration](https://docs.github.com/en/actions/reference/security/secure-use#using-just-in-time-runners)
+from GitHub for each queued job. The operator's GitHub credentials stay local.
+Each job gets a clean CPU container. A pre-job hook rejects any other
+workflow, run or attempt before checkout. The Modal gateway also checks the
+private run's SHA, run ID and attempt against the runner authorization.
+The H100 is allocated only for measurements.
 
 ### Operations
 
@@ -193,5 +220,5 @@ export VTC_WHEELS=/absolute/path/to/wheelhouse
 uvx --from modal==1.7.1 modal deploy --env vim-vtc-bench modal_app.py
 ```
 
-Confirm the returned URL matches `HOST` in [ci.py](ci.py). A personal
-Modal API token is only needed by the deployer.
+Confirm the returned URL matches `HOST` in [ci.py](ci.py). Only the maintainer
+deploying the worker or starting private runners needs a Modal login.

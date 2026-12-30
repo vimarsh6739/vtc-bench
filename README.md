@@ -8,8 +8,9 @@ Benchmarks for [VTC](https://github.com/EnzymeAD/vtc), which differentiates Trit
 
 [Benchmark dashboard](https://enzymead.github.io/vtc/benchmarks/) · [Latest PNG](https://enzymead.github.io/vtc/benchmarks/speedups.png) · [Timings as JSON](https://enzymead.github.io/vtc/benchmarks/state.json) · [Actions runs](https://github.com/EnzymeAD/vtc/actions/workflows/benchmarks.yml)
 
-Each push to [VTC main](https://github.com/EnzymeAD/vtc) runs six cases on a
-Modal H100 using the latest benchmark checkout. [View speedups](https://enzymead.github.io/vtc/benchmarks/#speedups)
+Each push to [VTC main](https://github.com/EnzymeAD/vtc) queues six cases on a
+Modal H100 using the latest benchmark checkout. See [runner setup](benchmarks/dashboard/#actions-runners)
+for private repositories. [View speedups](https://enzymead.github.io/vtc/benchmarks/#speedups)
 or [collect a quick or full run locally](benchmarks/dashboard/). Above 1×, VTC is faster.
 
 ## Flash Linear Attention

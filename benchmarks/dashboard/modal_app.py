@@ -1,5 +1,6 @@
 """Deploy from this directory with modal deploy --env vim-vtc-bench modal_app.py."""
 
+import asyncio
 import json
 import os
 import re
@@ -14,10 +15,11 @@ import enzyme_wheel as wheels
 import modal
 from ci import AUDIENCE, ISSUER, identity
 from modal_image import benchmark_image, builder_image
+from runner_jobs import JOBS
 from source import restore, unpack
 
 app = modal.App("vtc-bench")
-modules = ("modal_image", "source", "ci", "enzyme_wheel")
+modules = ("modal_image", "source", "ci", "enzyme_wheel", "runner_jobs")
 wheelhouse = modal.Volume.from_name("vtc-enzyme-wheels", create_if_missing=True, version=2)
 read_only = {str(wheels.CACHE): wheelhouse.with_mount_options(read_only=True)}
 dispatcher = (
@@ -41,6 +43,7 @@ gateway = (
     .add_local_python_source(*modules)
 )
 calls = modal.Dict.from_name("vtc-bench-calls", create_if_missing=True)
+registered_jobs = modal.Dict.from_name(JOBS, create_if_missing=True)
 
 
 @app.function(gpu="H100!", **worker)
@@ -194,7 +197,7 @@ def api():
                 issuer=ISSUER,
                 options={"require": ["exp", "iat", "nbf"]},
             )
-            return identity(claims)
+            return identity(claims, registered=registered_jobs.get)
         except (jwt.PyJWTError, ValueError, TypeError):
             raise HTTPException(403) from None
 
@@ -205,7 +208,7 @@ def api():
 
     @web.post("/quick/{bench_sha}")
     async def start(bench_sha: str, request: Request):
-        job = authorized(request)
+        job = await asyncio.to_thread(authorized, request)
         if not re.fullmatch("[0-9a-f]{40}", bench_sha):
             raise HTTPException(400)
         size = int(request.headers.get("Content-Length", "0"))
@@ -224,7 +227,8 @@ def api():
 
     @web.get("/quick")
     async def poll(request: Request):
-        handle = await calls.get.aio(authorized(request))
+        job = await asyncio.to_thread(authorized, request)
+        handle = await calls.get.aio(job)
         if not handle or handle == "starting":
             raise HTTPException(404)
         try:
