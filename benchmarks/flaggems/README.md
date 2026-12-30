@@ -19,6 +19,7 @@ python -m pip install -r benchmarks/flaggems/requirements.txt
 python -m pytest -q benchmarks/flaggems/test_runner.py  # CPU only
 python run-benchmark.py flaggems --list
 python run-benchmark.py flaggems --op swiglu --check-only
+python run-benchmark.py flaggems --op all --config dense --kernel-only --output /tmp/fg-dense.json
 python run-benchmark.py flaggems --op all --check-only --seed 42 --output /tmp/fg-check.json
 python run-benchmark.py flaggems --op swiglu --config dense --dtype fp16 --replays 7
 python run-benchmark.py flaggems --op glu_jvp --op glu_backward_jvp --replays 7
@@ -94,13 +95,27 @@ Installing FlagGems would introduce a second copy of the operators.
 
 ### Timing scopes
 
+Use `--kernel-only` to time the Triton launches in the derivative list.
+The runner matches their names, order and multiplicity against the GPU
+trace. It records each launch's median per trial in `launch_runs_us` and
+its position in `event_indices`. The `backward_kernels` time is the median
+of the summed derivative kernel durations per replay. This excludes host
+setup, gradient initialization, copies outside the derivative, preprocessing,
+primal replay and postprocessing. Keep cases with extra required work
+separate from the one-to-one comparisons in `validation.csv`. These
+diagnostic sums omit work that affects the complete operator time.
+For joint comparisons `forward_backward_kernels` and `forward_jvp_kernels`
+include all Triton launches in `joint` on each side. No operator-level
+time is reported in this mode. Omit the flag for the original scopes below.
+
 The runner compiles and autotunes before observing steady-state launches.
 It checks the observed Triton launch count and generated derivative name.
 By default it captures a CUDA graph, warms it, profiles three trials (31 replays each
 by default), trims the outer quarters and records trial medians in microseconds.
 The ratio is median VTC time divided by median handwritten time.
-A replay must still produce correct results. The runner discards an entire
-profiler capture if it contains no CUDA events or the count is not divisible
+A replay must still produce correct results. A short CUDA spin marker precedes each batch outside the measured replays.
+The runner discards an entire profiler capture if it lacks the marker,
+contains no subsequent CUDA events or the count is not divisible
 by the number of replays. It records these attempts in `discarded_captures`
 and requires three complete captures within six attempts. If this fails,
 a fresh process repeats the whole case once, including correctness checks,

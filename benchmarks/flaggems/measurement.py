@@ -96,6 +96,7 @@ def observe(fn):
                 warps=meta.num_warps,
                 stages=meta.num_stages,
                 shared=meta.shared,
+                cache_key=kernel.hash,
                 scratch=getattr(meta, "global_scratch_size", 0),
                 cubin=sha256(kernel.asm["cubin"]).hexdigest(),
             )
@@ -173,13 +174,44 @@ def complete_trials(capture, repeats, discarded):
     )
 
 
+def launch_indices(pattern, launches):
+    """Match each observed Triton launch once, preserving order and multiplicity."""
+    names = [launch["kernel"] for launch in launches]
+    wanted = set(names)
+    indices = [i for i, name in enumerate(pattern) if name in wanted]
+    if not indices or [pattern[i] for i in indices] != names:
+        raise RuntimeError(f"Expected Triton launches {names} in {pattern}")
+    return indices
+
+
+def kernel_trial(steps, indices):
+    """Sum device durations within each replay before taking the median."""
+    rows = [[s[i].time_range.elapsed_us() for i in indices] for s in steps]
+    if (
+        not rows
+        or not indices
+        or not all(0 < t < math.inf for row in rows for t in row)
+    ):
+        raise RuntimeError("Invalid Triton kernel duration")
+    return median(map(sum, rows)), [median(col) for col in zip(*rows, strict=True)]
+
+
 def time_step(
-    step, launches, *, repeats, phase="backward", kernel_scope=True, capture_graph=True
+    step,
+    launches,
+    *,
+    repeats,
+    phase="backward",
+    kernel_scope=True,
+    capture_graph=True,
+    kernel_only=False,
+    measured=slice(None),
 ):
     """Profile the complete step. Attribute named Triton work separately."""
     import torch
     from torch.profiler import profile, ProfilerActivity
 
+    scope = phase + "_kernels"
     if capture_graph:
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
@@ -205,24 +237,21 @@ def time_step(
         replay()
     torch.cuda.synchronize()
     target = launches[0]["kernel"] if kernel_scope and len(launches) == 1 else None
-    runs = {phase: []}
-    if target:
+    runs = {scope if kernel_only else phase: []}
+    per_launch = []
+    if target and not kernel_only:
         runs["kernel"] = []
 
     def trace():
         # Synchronize the capture boundaries on the current stream. No work or
         # synchronization is inserted between consecutive replays.
-        gate = torch.cuda.Event()
-        with profile(
-            activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]
-        ) as capture:
-            gate.record()
-            gate.synchronize()
+        with profile(activities=[ProfilerActivity.CUDA]) as capture:
+            # As in Liger, absorb dropped leading Kineto events before replay.
+            for _ in range(32):
+                torch.cuda._sleep(1)
             for _ in range(repeats):
                 result = replay()
             torch.cuda.synchronize()
-            gate.record()
-            gate.synchronize()
         events = sorted(
             (
                 e
@@ -231,36 +260,52 @@ def time_step(
             ),
             key=lambda e: e.time_range.start,
         )
-        return events, result
+        start = 0
+        while start < len(events) and "spin_kernel" in events[start].name:
+            start += 1
+        return (events[start:] if start else []), result
 
     discarded = []
     for pattern, events, result in complete_trials(trace, repeats, discarded):
         n = len(pattern)
-        if target and pattern.count(target) != 1:
+        if target and not kernel_only and pattern.count(target) != 1:
             raise RuntimeError(f"Expected one {target} in {pattern}")
         trim = repeats // 4
         steps = [events[i * n : (i + 1) * n] for i in range(trim, repeats - trim)]
+        if kernel_only:
+            indices = launch_indices(pattern, launches)[measured]
+            total, individual = kernel_trial(steps, indices)
+            runs[scope].append(total)
+            per_launch.append(individual)
+            continue
         runs[phase].append(median(duration(s) for s in steps))
         if target:
             runs["kernel"].append(
                 median(s[pattern.index(target)].time_range.elapsed_us() for s in steps)
             )
-    return {
+    timing = {
         "runs_us": runs,
         "events": pattern,
         "discarded_captures": discarded,
         "replays": repeats,
         "timing_mode": "cuda_graph" if capture_graph else "eager_gpu_sum",
-    }, result
+    }
+    if kernel_only:
+        timing.update(
+            kernel_only=True, event_indices=indices, launch_runs_us=per_launch
+        )
+    return timing, result
 
 
-def evaluate(case, dtype, generated, seed, repeats):
+def evaluate(case, dtype, generated, seed, repeats, *, kernel_only=False):
     import torch
 
     if case.phase == "forward_backward":
-        return evaluate_joint(case, dtype, seed, repeats)
+        return evaluate_joint(case, dtype, seed, repeats, kernel_only=kernel_only)
     if case.phase == "forward_jvp":
-        return evaluate_jvp(case, dtype, generated, seed, repeats)
+        return evaluate_jvp(
+            case, dtype, generated, seed, repeats, kernel_only=kernel_only
+        )
 
     names = tuple(case.inputs)
     indices = [names.index(k) for k in case.active]
@@ -371,6 +416,8 @@ def evaluate(case, dtype, generated, seed, repeats):
             repeats=repeats,
             kernel_scope=case.kernel_scope,
             capture_graph=case.capture_graph,
+            kernel_only=kernel_only,
+            measured=slice(len(preprocess) + replay, len(launches) - len(postprocess)),
         )
         check(named(g_keys, replayed), expected, dtype)
         row.update(timing)
@@ -381,7 +428,7 @@ def evaluate(case, dtype, generated, seed, repeats):
     return row
 
 
-def evaluate_jvp(case, dtype, generated, seed, repeats):
+def evaluate_jvp(case, dtype, generated, seed, repeats, *, kernel_only=False):
     """Compare equal joint value + tangent work with no saved-value inputs."""
     import torch
 
@@ -421,7 +468,9 @@ def evaluate_jvp(case, dtype, generated, seed, repeats):
         errors=validate(outputs),
     )
     if repeats:
-        timing, replayed = time_step(step, launches, repeats=repeats, phase=case.phase)
+        timing, replayed = time_step(
+            step, launches, repeats=repeats, phase=case.phase, kernel_only=kernel_only
+        )
         validate(replayed)
         row.update(timing)
     if fingerprint((*args, *tangents)) != original:
@@ -429,7 +478,7 @@ def evaluate_jvp(case, dtype, generated, seed, repeats):
     return row
 
 
-def evaluate_joint(case, dtype, seed, repeats):
+def evaluate_joint(case, dtype, seed, repeats, *, kernel_only=False):
     """Compare the joint value and VJP. Include the primal on both sides."""
     import torch
 
@@ -482,6 +531,7 @@ def evaluate_joint(case, dtype, seed, repeats):
             phase=case.phase,
             kernel_scope=False,
             capture_graph=case.capture_graph,
+            kernel_only=kernel_only,
         )
         validate(replayed)
         row.update(timing)

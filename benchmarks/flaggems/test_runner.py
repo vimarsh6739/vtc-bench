@@ -646,3 +646,41 @@ def test_validation_snapshot():
         for arm in ("ref", "vtc"):
             assert 0 <= float(r[arm + "_l2"]) <= l2
             assert 0 <= float(r[arm + "_linf"]) <= linf
+
+
+def test_kernel_only_ignores_setup_and_checks_launch_multiplicity():
+    from types import SimpleNamespace
+    from .measurement import kernel_trial, launch_indices
+
+    def event(x):
+        return SimpleNamespace(time_range=SimpleNamespace(elapsed_us=lambda: x))
+
+    pattern = ["init", "copy", "adj", "memset", "adj", "cast"]
+    launches = [launch(name) for name in ("copy", "adj", "adj", "cast")]
+    indices = launch_indices(pattern, launches)
+    assert indices == [1, 2, 4, 5]
+    steps = [
+        list(map(event, (1000, 100, x, 1000, y, 100)))
+        for x, y in [(1, 9), (2, 2), (9, 1)]
+    ]
+    # The median sum differs from the sum of medians.
+    assert kernel_trial(steps, indices[1:-1]) == (10, [2, 2])
+    for bad in (pattern[:-1], pattern + ["adj"], list(reversed(pattern))):
+        with pytest.raises(RuntimeError, match="Expected Triton"):
+            launch_indices(bad, launches)
+    for invalid in (0, -1, float("inf"), float("nan")):
+        with pytest.raises(RuntimeError, match="Invalid Triton"):
+            kernel_trial([[event(invalid)]], [0])
+
+
+def test_kernel_only_requires_matching_scopes():
+    keys = "op config dtype seed inputs shapes active types device software"
+    base = dict.fromkeys(keys.split(), "same")
+    for phase in ("backward", "forward_backward", "forward_jvp"):
+        scope = phase + "_kernels"
+        ref = dict(base, phase=phase, kernel_only=True, runs_us={scope: [1, 2, 3]})
+        assert compare(ref, dict(ref, runs_us={scope: [1, 1, 2]})) == {scope: 0.5}
+        with pytest.raises(RuntimeError, match="kernel_only"):
+            compare(ref, dict(ref, kernel_only=False))
+        with pytest.raises(RuntimeError, match="timing scope"):
+            compare(ref, dict(ref, runs_us={phase: [1, 2, 3]}))

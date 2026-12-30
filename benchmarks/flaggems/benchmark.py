@@ -487,6 +487,7 @@ def run(op, arm, args):
                 generated,
                 args.seed,
                 0 if args.check_only else args.replays,
+                kernel_only=args.kernel_only,
             )
         row.update(
             op=op,
@@ -563,6 +564,12 @@ def compare(ref, vtc):
         raise RuntimeError("Mismatched cotangent_scale across checkouts")
     if ref.get("timing_mode") != vtc.get("timing_mode"):
         raise RuntimeError("Mismatched timing_mode across checkouts")
+    if ref.get("kernel_only") != vtc.get("kernel_only"):
+        raise RuntimeError("Mismatched kernel_only across checkouts")
+    if ref.get("kernel_only"):
+        expected = {ref["phase"] + "_kernels"}
+        if any(set(row.get("runs_us", {})) != expected for row in (ref, vtc)):
+            raise RuntimeError("Missing or mismatched kernel timing scope")
     ratios = {}
     if "runs_us" in ref:
         for scope, values in ref["runs_us"].items():
@@ -603,6 +610,11 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument(
+        "--kernel-only",
+        action="store_true",
+        help="Time only the observed derivative or joint Triton launches, excluding setup",
+    )
+    parser.add_argument(
         "--replays", type=int, default=31, help="steady-state repetitions per trial"
     )
     parser.add_argument(
@@ -625,7 +637,7 @@ def main():
     for op, reason in skipped.items():
         print(f"{op:24} skipped ({reason})")
     ops = list(selected)
-    mode = "check" if args.check_only else "timing"
+    mode = "check" if args.check_only else "kernels" if args.kernel_only else "timing"
     name = ops[0] if len(ops) == 1 else "selection"
     precision = (
         next(iter(selected.values())) if len(set(selected.values())) == 1 else "mixed"
