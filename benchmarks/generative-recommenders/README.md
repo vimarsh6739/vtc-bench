@@ -4,7 +4,7 @@ The [tracker](TRACKING.md) accounts for all 89 frozen upstream Triton
 definitions. The runner covers 34 paired definitions and two additional
 AD checks across 128 configurations. The [correctness results](TRACKING.md#correctness-results)
 include the strict mixed-precision failures and the independent FP64 checks.
-The [FP32 validation report](VALIDATION.md) lists per-operator errors,
+The [original FP32 validation report](VALIDATION.md) lists per-operator errors,
 scratch memory and the exact commits used for the full replay checks.
 
 ## Setup
@@ -160,9 +160,14 @@ The `mode` column keeps forward-plus-backward timings separate.
 
 ## Reproducing the validation environment
 
-The primary run used Python 3.13.13, CUDA 12.9, PyTorch
+The [original validation](VALIDATION.md) used Python 3.13.13, CUDA 12.9, PyTorch
 `2.12.0a0+git0d62256`, Triton `3.9.0+git5155a9a3`, VTC
 `0.1.0.dev33` and `enzyme-ad==0.0.10+vtc.fae117104.716ea82b7`.
+The optimized checkout uses the [suite pin](../../requirements.txt),
+VTC `0.1.0.dev38` and `enzyme-ad==0.0.10+vtc.8541ed3ef.716ea82b7`.
+The new jagged BMM uses the public FP32 gradient buffers for narrow
+inputs. Use the original revisions linked in the validation report
+when reproducing dev33 measurements.
 Install `gin-config==0.5.0` and `einops==0.8.2` for the library imports.
 JSON includes package versions, GPU UUID, driver, Python, revision IDs,
 dirty flags, input and seed fingerprints, error norms and launch metadata.

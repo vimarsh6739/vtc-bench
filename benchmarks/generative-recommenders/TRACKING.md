@@ -49,6 +49,13 @@ Both submodules are pinned. There are 34 paired definitions and two
 additional correctness-only definitions. The ordinary and persistent
 attention grids have separate registry entries and separate fork commits.
 
+The following totals and the upstream test table describe the
+[original integration](VALIDATION.md) on dev33. The dev38 changes
+affect 41, 50, 51, 56, 57, 58 and 75. Each still runs a single
+VTC-generated reverse kernel. Handwritten BMM and affine LayerNorm
+each use two launches, so only the five splits have single-kernel
+timing denominators.
+
 The 128 configurations comprise 51 single-backward cases, two more
 on the dormant grid, 64 multi-launch cases, four surrogate cases and
 seven supplementary checks. The reference has 305 requested input
@@ -130,6 +137,8 @@ a compiler change to run the integrated case on the validation host.
 | [External function rules](#normalization-and-math-primitives) | 22, 23, 37, 75, 80 | Two fast libdevice functions and approximate division still need reverse rules. External reciprocal square root now works in dev33. |
 | [Disjoint output masks](#jagged-tensor-api) | 69, 71 | Three masked stores to one address prevent borrowing the seed. At 2.18 billion FP32 elements a private copy costs 8.13 GiB. Check whether the masks partition the active lanes. |
 | [Early returns](#jagged-packing) | 46, 49, 52, 55 | Inlined returns leave operations that fail to parse. Test structured lowering of early exits. |
+| [Read-only cotangents](#jagged-packing) | 50, 51, 56, 57, 58 | A branch around the stores can retain both seed clears. Check equivalent per-access masks and a top-level early exit. |
+| [Local gradient precision](#jagged-matrix-multiplication) | 41 | FP32 gradient storage can still receive a narrow tile sum. Follow casts and singleton axes through reverse broadcast reductions. |
 | [Accumulation precision](#normalization-and-math-primitives) | 1, 29, 30, 34, 37, 41, 44, 75, 80 | Shared gradients can require wider accumulation or fewer separately rounded partials. See the [BF16 projection](#full-hstu-output-projection) for the effect on a downstream cotangent. |
 
 See [local memory and scratch](#local-memory-and-scratch) for measured
@@ -143,10 +152,10 @@ when interpreting correctness failures.
 
 ### Local memory and scratch
 
-In the [FP32 run](VALIDATION.md), 123 of the 128 generated reverse
+In the [original dev33 FP32 run](VALIDATION.md), 123 of the 128 generated reverse
 launches used zero global scratch. The exceptions were the three
 persistent addmm variants (4) and the two persistent attention variants
-(23). The largest allocation was 108,624 bytes per program for
+(23). The largest allocation in that run was 108,624 bytes per program for
 `hstu-persistent/context-window`.
 
 The `spills` field is Triton's `n_spills`. In this build, the NVIDIA
@@ -282,7 +291,9 @@ python run-benchmark.py generative-recommenders --op fp8-addmm-surrogate --confi
 
 ## Validation and limitations
 
-Testing uses a shared RTX 5090 (SM120), VTC dev33 and the [pinned Enzyme wheel](README.md#reproducing-the-validation-environment).
+The original validation used a shared RTX 5090 (SM120), VTC dev33 and
+the [corresponding Enzyme wheel](README.md#reproducing-the-validation-environment).
+The targeted updates use the suite's dev38 pin on the same hardware.
 We repeated the standalone compiler probes when the suite moved from dev32 to dev33.
 Run the commands below from the benchmark root after [setup](README.md).
 
@@ -387,12 +398,24 @@ the same 47 or 53 as the primal and originally launched 58 for backward.
 [Commit `38f2098`](https://github.com/vimarsh6739/generative-recommenders/commit/38f209889ad62d3f081e8ff0805381f9c38f63d7) routes it to the corresponding generated reverse and
 tests both forward choices. This wrapper is not a new Triton definition.
 
-* **50, 51, 56, 57** retain the input and two offset arrays. Helpers 49 and
-  55 use the same structured guard as 46 and 52. VTC receives both upstream
-  seeds. A single-row forward still writes the discarded side when
-  `skip_left` is true, so it gets an all-zero seed covering that side.
-  Multirow launches use the actual skip flag and selected tile. The
-  original no-host-sync and compiled-caller regressions passed.
+* **50, 51, 56, 57** retain the input and two offset arrays. On dev38
+  the original early return in the inline helper still fails to parse.
+  A structured branch around the stores works but prevents VTC from
+  proving the two output seeds read-only with dynamic base offsets.
+  [Helper 49](https://github.com/vimarsh6739/generative-recommenders/commit/b6b429bcc40d075848c45df0d4e322ca367e9326)
+  moves the row bound into the feature mask on the load and both stores.
+  [Helper 55](https://github.com/vimarsh6739/generative-recommenders/commit/99817377c5101d0d4c52914694613d540a88b79f)
+  already had row masks on every access, so we removed its redundant
+  outer branch. The multirow caller retains the tile selected by forward
+  autotuning and marks the omitted left side passive under `SKIP_LEFT`.
+  The single-row primal still writes that side and receives a full
+  zero seed. Sparse, empty, prefix-only and shared-seed regressions,
+  the no-host-sync test and the compiled caller passed.
+  `python benchmarks/generative-recommenders/repros/split_seeds.py`
+  checks both forms against FP64 without library imports. The generated
+  kernel reports no read-only seeds for the branch and both A and B
+  for the masks. The opportunity is a compiler proof through the branch.
+  Aliases or alignment can still require a private seed copy at launch.
 * **64** is the split primal behind the load-balanced wrapper. Despite the
   name ending in `_bwd`, this is a gather with two output arrays. The
   generated reverse writes a single zero-initialized input gradient. The
@@ -407,9 +430,16 @@ tests both forward choices. This wrapper is not a new Triton definition.
   `python -m pytest generative_recommenders/ops/tests/vtc_jagged_test.py`.
 
 * **58** differentiates the checked-in Helion-generated Triton kernel.
-  The same dtype-specific launch parameters are shared by the two
-  directions. All five upstream Helion regressions (16 subtests) and the
-  extra fork test passed. The paired runner forces single-row concat for
+  [The dev38 update](https://github.com/vimarsh6739/generative-recommenders/commit/c72bb584da2988f4b02f0f1ec45da0464efce74c)
+  keeps the original dtype-specific forward tiles and bounds the two
+  live gradient tiles in reverse. An early exit for an empty tile
+  replaces the equivalent conditional around the copy. VTC can then
+  prove both output seeds read-only for a single feature iteration.
+  The omitted left output is passive under `SKIP_LEFT`. The reverse
+  retains the forward geometry if retiling would exceed CUDA grid-x.
+  All five upstream Helion regressions (16 subtests) and both fork
+  tests passed. They include shared cotangent storage, irregular
+  lengths and a 1,025-column row. The runner selects single-row concat for
   the reference backward. The public forward synchronizes on the last two
   offsets. This is outside backward timing.
 
@@ -636,10 +666,11 @@ python "$p" vtc
   device limit is 101,376 bytes. A 64 × 64 × 32 tile fits. BF16
   block partials can lose 0.25 on the dense gradient and 0.125 on the
   bias in the 224 × 35 by 35 × 47 test. Replaying with FP32 operands
-  and rounding once removed both errors. Potential improvements are
-  resource-aware reverse tiling, bounded loop replay and native wide
-  accumulation across program instances. The FP32 conversions are
-  charged to the generated backward.
+  and rounding once removed both errors on dev33. With dev38 we can
+  keep BF16 or FP16 input matrices and accumulate into FP32 across
+  programs. See [the broadcast precision probe](#jagged-matrix-multiplication)
+  for the remaining issue with rounding within a program. All gradient
+  conversions and buffer fills are charged to the generated backward.
 * The following standalone probes require no library. The first two
   reproduce the scratch and shared-memory failures. The last two measure
   error against a double-precision contraction, with BF16 or FP32 leaves.
@@ -712,6 +743,15 @@ python "$p" native-exp
   It uses the original `libdevice_rsqrt`.
   All six paired configurations passed. The large-row case uses 8193
   rows and checks that the reference selects 78 followed by 79.
+  [On dev38](https://github.com/vimarsh6739/generative-recommenders/commit/a1360e1dd596bbff2ac15643969608e44452bc03),
+  combined reverse without Swish considers a larger tile starting
+  at 4,096 rows. It increases the row count only up to 32 rows and
+  4,096 elements per program, using eight warps. At 8,193 × 128 this
+  gives 257 programs. Each can reduce 32 rows locally before updating
+  the two shared gradients. The forward tuner can still pick any
+  original candidate. Saved statistics, Swish and the accumulation
+  rules below are unchanged. The two public backward variants share
+  this implementation. The 4,200,000 × 512 storage test passed.
 * **80** uses native division for SiLU. The original RMS forward
   signature remains intact, including the per-head case. The shared
   weight shadow is zeroed once. Later heads use a VTC launcher declaring
@@ -763,9 +803,44 @@ offsets, matrix inputs and optional bias, and differentiates the same
 primal with the bias omitted, broadcast, or added elementwise. The
 optional native forward dispatch remains. Direct low-level functions
 named for backward in the upstream performance tools remain available,
-but the training API always uses the generated VJP. The uniform no-bias
-and broadcast gradients share a 64 × 64 × 32 reverse schedule.
-All five BF16 and FP16 cases passed. In the default configuration the largest relative L2
+but the training API always uses the generated VJP.
+
+**Reverse scheduling on dev38.** A 64 × 64 × 32 tile made both
+gradient products live together and spilled on small matrices. The
+[updated launcher](https://github.com/vimarsh6739/generative-recommenders/commit/5ae52aedc3915032e3050f47dcc478ab6d5bf380)
+estimates grid size in 32 × 32 tiles across batches. Below 128 tiles
+it uses 16 × 16 × 32 and two warps to expose more parallel work. For
+larger grids it uses 64 × 32 × 32 and eight warps to share the row
+reduction. Both schedules use one stage. The 48 primal candidates
+and all handwritten reference choices are unchanged.
+
+The FP16 and BF16 products use the original operand types and explicit
+FP32 gradient buffers. For a packed transposed matrix the caller binds
+the contiguous physical views of the matrix and its gradient together,
+and passes the original logical strides. Arbitrary gapped views are
+materialized once. The public gradients return in their input types.
+The generated derivative still accumulates through the K loop. No
+caller-managed tape or separate derivative was introduced.
+
+**Broadcast precision on dev38.** A wide gradient destination alone
+can leave a narrow tile reduction. In the reproducer the cotangents in
+one column are 256, 1 and −256 for BF16, or 2048, 1 and −2048 for FP16.
+The first two share a tile. With `b[None, :].to(tl.float32)` the
+partial rounds before reaching the FP32 destination, giving zero
+instead of one. Moving the same cast before the singleton dimension
+preserves the forward values and keeps the partial wide for a nonempty
+product. With K = 0 there is no FP32 product, so the caller also
+widens the seed. Both paths give one exactly. A compiler rewrite
+could keep the reduction wide through shape-only operations and
+casts, including a pure broadcast. The standalone probe checks the
+forward and corrected variants against FP64 and prints the controls.
+
+```sh
+python benchmarks/generative-recommenders/repros/bmm_bias.py
+```
+
+**Original dev33 results.** All five BF16 and FP16 cases passed.
+In the default configuration the largest relative L2
 errors were 0.00177 and 0.000223, respectively, in the bias gradient.
 The 20-example upstream method and five fork regressions passed, including
 transposed weights, strided seeds, an empty segment and zero K. The first
@@ -778,8 +853,8 @@ results to their destination dtypes. Both copies are included in timing.
 **41, loop-carried pointers**. With a static reduction length the
 generated code initially kept 98,304 global scratch bytes per program
 for the default shape. For K = 512 this rose to 786,432 bytes. The
-full 130 × 32,768 × 512 grid launches 8 × 512 × 130 programs and would
-allocate 390 GiB even with most sequences empty. The fork now computes
+original 130 × 32,768 × 512 grid launched 8 × 512 × 130 programs and
+would allocate 390 GiB even with most sequences empty. The fork now computes
 both addresses from fixed base pointers and the loop index. The
 matrix offset uses 64-bit arithmetic. Masks, arithmetic and the 48
 forward tuning candidates are unchanged. This eliminates the scratch
@@ -819,7 +894,13 @@ row in blocks of 32,768 at the original tolerances. It also releases
 each graph or output after its final use. The upstream method passed.
 The unchanged test file from the pin also passed against the fork with
 [managed memory](README.md#storage-tests-above-device-capacity) and
-49.65 GiB peak allocation.
+49.65 GiB peak allocation on dev33.
+
+On dev38 we repeated the unmodified upstream test from the reference
+pin with the managed pool. Peak allocation was 50.80 GiB. The fork
+version peaked at 21.19 GiB. The 20-example randomized upstream test
+and six fork regressions also passed. Managed allocations are confined
+to correctness runs.
 
 The independent check runs the full grid with 130 random lengths,
 2,153,430 rows, transposed weights, bias and a random cotangent scaled
