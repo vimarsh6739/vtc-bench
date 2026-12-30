@@ -69,6 +69,34 @@ the number of live recurrences reduced spills or reverse cache traffic.
 | Psi FP64 | 139.809 | 19.184 | 21.824 | 20.592 |
 | Zeta FP64 | 125.857 | 62.977 | 157.153 | 73.120 |
 
+The [next sixteen changes](https://github.com/vimarsh6739/FlagGems/compare/4e2be36e1...fd1a6d8b0)
+cover convolution, normalization, interpolation, batched products,
+cross-entropy and igammac. The VTC autotuner now owns trial buffers for
+the affected searches. The original candidate sets and keys are retained.
+On NVIDIA, graph replay makes the cost of a spilling tile visible to the
+tuner. All 308 pairs passed in two repeats of 77 cases per profile.
+A second seed passed on 117 tail cases across the first three groups,
+plus 42 FP16 and 48 BF16 comparisons. These results use the same tolerances.
+
+| Case | Dense before | Dense after | Tail before | Tail after |
+|---|---:|---:|---:|---:|
+| Batched matrix multiplication | 43.232 | 5.200 | 5.376 | 3.104 |
+| FP64 THNN FMA input | 186.658 | 22.336 | 58.624 | 8.256 |
+| FP64 THNN FMA joint gradients | 215.042 | 43.216 | 68.928 | 16.752 |
+| Static transposed convolution | 170.849 | 79.809 | 166.370 | 77.648 |
+| Split weight normalization | 133.762 | 7.599 | 185.890 | 3.728 |
+| Large special log-softmax | 14.209 | 4.176 | 10.272 | 3.072 |
+| Cross-entropy probability targets | 88.257 | 4.992 | 1.504 | 1.473 |
+| Cross-entropy mean | 88.383 | 5.696 | 2.208 | 2.159 |
+| im2col | 20.416 | 6.752 | 3.040 | 2.592 |
+| col2im | 3.359 | 2.336 | 0.961 | 1.104 |
+| TE looping RMSNorm | 54.529 | 43.169 | 43.264 | 23.376 |
+
+The col2im tail changed from a 16 by 32 tile to 16 by 16. Six further
+runs of that cached choice had a median of 1.120 µs. The table includes
+this regression. All times refer to derivative kernels. Split weight
+normalization, for example, has multiple launches and is diagnostic.
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)

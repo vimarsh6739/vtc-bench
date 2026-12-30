@@ -22,6 +22,20 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   polygamma zeta, psi and zeta. All 112 paired reruns passed, including
   adjacent specializations that retained their original schedules.
 
+* A third group adjusts the reverse schedules for batched products,
+  convolution, normalization and igammac. Several autotuners now pass
+  the upstream candidates and keys to VTC directly. See [measured
+  improvements and regressions](performance.md#caller-changes).
+  The shared normalization tests passed 44 cases and skipped 19.
+  The three known exact-bit FP32 pitched-row RMSNorm assertions still
+  fail on widths 512, 576 and 640. Those cases use the unchanged short
+  path. Independent FP64 checks gave at most 1.05e-7 relative L2 and
+  1.58e-7 normalized peak error. The assertions remain enabled.
+* A trial halving the chunk width of the large special log-softmax
+  pullback changed the reduction order and produced normalized peak
+  error 1.1722e-5 against the 1e-5 bound. It was rejected. The selected
+  launch changes only the number of independent rows.
+
 ### Frozen batch normalization and Triton thread locality
 
 The NVIDIA pullback of `batch_norm_no_update_kernel` on dev42 failed to
