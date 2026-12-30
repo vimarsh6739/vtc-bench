@@ -92,7 +92,8 @@ body:has(#catalog:not([hidden])) { background:white }
 #catalog { margin:4px; color:#4a4a4a; font:14px/1.2 Roboto,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased }
 #catalog a { color:#3273dc; text-decoration:none }
 #catalog a:hover { color:#000 }
-#catalog .metadata { font-size:.9em; display:grid; gap:2px; padding-bottom:4px }
+#catalog .metadata { font-size:.9em; display:grid; gap:2px; padding-bottom:4px; overflow-wrap:anywhere }
+.source-pair { font-size:.9em; margin:0 0 10px; overflow-wrap:anywhere }
 #catalog b { margin-right:4px }
 #catalog .table-of-contents,.benchmark-section { background:#f8f9fa; padding:16px; margin:16px 0 24px; border:1px solid #e9ecef; border-radius:8px }
 #catalog h2,.benchmark-header { border-bottom:2px solid #3498db; padding-bottom:8px; color:#2c3e50; letter-spacing:normal; font-size:20px; margin:0 0 12px }
@@ -132,7 +133,9 @@ body:has(#catalog:not([hidden])) { background:white }
 <div id="catalog" hidden>
   <div class="metadata">
     <div><b>Last Update:</b> <span id="last-update"></span></div>
-    <div><b>Repository:</b> <a id="repository-link" href="https://github.com/EnzymeAD/vtc">https://github.com/EnzymeAD/vtc</a></div>
+    <div><b>Repositories:</b> <a id="repository-link" href="https://github.com/EnzymeAD/vtc">EnzymeAD/vtc</a>
+      · <a href="https://github.com/vimarsh6739/vtc-bench">vimarsh6739/vtc-bench</a></div>
+    <!--DOWNLOADS-->
   </div>
   <section class="table-of-contents">
     <h2>Benchmark Groups</h2>
@@ -317,7 +320,8 @@ function update() {
     "vtc-bench  "+run.commit, "VTC  "+run.vtc+"    enzyme-ad  "+run.enzyme,
     "Triton  "+run.triton+"    PyTorch  "+run.torch+"    CUDA  "+run.cuda+"    Driver  "+run.driver,
     ...[run].filter(r=>r.pool).map(r=>
-      "Modal  "+r.gpu+"    instance  "+r.physical_device+"    driver  "+r.driver+"    ptxas  "+r.ptxas),
+      "Modal  "+r.gpu+(r.physical_device?"    instance  "+r.physical_device:"")+"    ptxas  "+r.ptxas),
+    ...(run.enzyme_jax?["Enzyme-JAX  "+run.enzyme_jax]:[]),
     ...Object.entries(run.pins).map(([name,pin])=>name+"  "+pin)].join("\n");
   $("explain").textContent = history ?
     "Each point is a matched run. A shorter latency is better. Speedup is handwritten time divided by VTC time." :

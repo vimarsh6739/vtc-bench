@@ -1,19 +1,22 @@
 # Benchmark dashboard
 
-[Open the private dashboard](https://vtc-bench.modal-2150.chatgpt.site/) or
+[Open the public dashboard](https://enzymead.github.io/vtc/benchmarks/) or
 [download the self-contained HTML](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
 The first page follows the [Enzyme-JAX charts](https://enzymead.github.io/Enzyme-JAX/benchmarks/).
 Each group shows handwritten and VTC time in seconds over up to 20 comparable
-VTC commits. Hover or focus a point for both times and the change description.
-Click to open the compiler commit. Toggle a legend entry to hide a series.
+VTC commits. Hover or focus a point for both times and the speedup.
+Click to open the compiler commit. Each group links to the reference
+and VTC benchmark sources. Toggle a legend entry to hide a series.
 
-Select [Speedups](https://vtc-bench.modal-2150.chatgpt.site/#speedups) for the
+Select [Speedups](https://enzymead.github.io/vtc/benchmarks/#speedups) for the
 latest six-case figure. **Download PNG** exports it at 3,480 pixels wide
 with the compiler SHA, benchmark SHA, VTC version, GPU and CUDA version.
 Click a point or a case name to see both latencies and speedup over time.
 On a web server, copy the URL to link directly to that view. A snapshot
 link identifies a particular run. A history link follows one case as new
 measurements arrive. A link to an expired run displays a warning.
+The latest [figure](https://enzymead.github.io/vtc/benchmarks/speedups.png)
+and [data](https://enzymead.github.io/vtc/benchmarks/state.json) also have stable URLs.
 
 ## Collect and view a run
 
@@ -144,20 +147,21 @@ checks only. Full sweeps are local and there is no nightly GPU schedule.
    is recorded separately. Treat small changes as candidates for a repeat run.
 5. The GitHub job checks the report against the source SHAs, wheel pin and required cases.
    Reports include the exact Enzyme-JAX build revision and wheel SHA-256.
-   The latest 50 runs are stored on [the private results branch](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
+   The latest 50 runs are stored on [the results branch](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
    A fresh measurement with the same source pair replaces the prior one.
    Native reports and diagnostics are Actions artifacts for 30 days. Save
    those files and cite the immutable results commit for a paper.
-6. A separate publisher saves the HTML, PNG and JSON before sending only
-   the JSON to the owner-only dashboard. The publisher reads it back and
-   verifies the content. The ten earlier studies remain available in the
-   site's **Speedups → Run** menu. The compiler repository stores the new
-   H100 series separately.
+6. [pages.py](pages.py) exports the H100 series, source links and
+   reproducibility metadata into `site/docs/benchmarks/`. It omits private
+   notes, machine identifiers, commit messages and raw reports. Earlier
+   [archived studies](https://github.com/vimarsh6739/vtc-bench/tree/benchmark-results)
+   stay separate. A second job saves the results branch, publishes the
+   Pages artifact and checks all three public files without credentials.
 
 ### Operations
 
 Use **Run workflow → auth** on VTC main to verify checkout access, the Modal
-proxy, GitHub's signed identity and both dashboard credentials. This checks
+proxy, GitHub's signed identity and GitHub Pages access. This checks
 access without submitting a build, allocating a GPU or writing results.
 Use **quick** to measure again or **refresh** to rebuild and retry publication
 without using a GPU. Set the VTC repository
@@ -165,15 +169,15 @@ variable `VTC_BENCHMARKS` to `enabled` to run measurements. Clear it to
 pause them. GitHub's [concurrency queue](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
 keeps pending push tips in order.
 
-The two VTC Actions environments allow only the `main` branch.
+The workflow runs only on VTC `main`.
 `benchmark-source` holds `VTC_BENCH_READ_KEY` (a read-only deploy key for
 this repository) and `VTC_MODAL_PROXY` (the dedicated proxy ID and secret
 joined by a period). The latter is scoped to the benchmark environment only
 and has no scheduled expiry. GitHub mints a fresh short-lived OIDC token
 for each request, including each poll during long builds.
-`benchmark-dashboard` holds `VTC_SITE_TOKEN` and `VTC_PUBLISH_KEY`.
-If a credential is revoked, replace only that environment secret. The site
-has a separately deployed copy of the template returned by `build.template()`.
+If a credential is revoked, replace only that environment secret. The
+`github-pages` job publishes with the built-in GitHub token and OIDC.
+It requires no separate website password or personal access token.
 
 VTC source, Enzyme wheel pins and benchmark updates are picked up by the
 next run. The worker checks the cached wheel digest before installing it

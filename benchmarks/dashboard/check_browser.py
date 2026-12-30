@@ -3,14 +3,70 @@
 import json
 import shutil
 import unittest
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
 
 from build import build
+from pages import export
 from test_dashboard import record, run
 
 
+@contextmanager
+def serve(docs):
+    # Chromium treats separate file:// URLs as cross-origin. Exercise
+    # same-origin downloads the way a reader visiting Pages would.
+    handler = partial(SimpleHTTPRequestHandler, directory=str(docs))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 class Browser(unittest.TestCase):
+    def test_public_site_and_pinned_source_links(self):
+        from playwright.sync_api import sync_playwright
+
+        with TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            sample = dict(
+                run(1),
+                vtc_commit="c" * 40,
+                pool="H100",
+                ptxas="13.5",
+                gpu="NVIDIA H100",
+                pins={"liger-ref": "a" * 40, "liger-vtc": "b" * 40},
+                physical_device="private-instance",
+                subject="private-subject",
+            )
+            build(site, [sample], False)
+            export(site)
+            public = site / "docs" / "benchmarks"
+            with serve(site / "docs") as host, sync_playwright() as playwright:
+                chrome = shutil.which("google-chrome") or shutil.which("chromium")
+                browser = playwright.chromium.launch(executable_path=chrome)
+                page = browser.new_page(viewport={"width": 360, "height": 760})
+                page.goto(host + "/")
+                page.wait_for_selector(".chartCard svg a")
+                self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
+                links = page.locator(".source-pair a").evaluate_all("links=>links.map(a=>a.href)")
+                repo = "https://github.com/vimarsh6739/Liger-Kernel"
+                self.assertEqual(links, [repo, repo + "/tree/" + "a" * 40, repo + "/tree/" + "b" * 40])
+                for name in ("speedups.png", "state.json"):
+                    with page.expect_download(timeout=5000) as download:
+                        page.locator(f'.metadata a[href="{name}"]').click()
+                    self.assertEqual(download.value.path().read_bytes(), (public / name).read_bytes())
+                page.locator("#groups a").filter(has_text="Speedups").click()
+                self.assertNotIn("undefined", page.text_content("#metadata"))
+                browser.close()
+
     def test_compiler_history_grid(self):
         from playwright.sync_api import sync_playwright
 

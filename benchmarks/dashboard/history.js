@@ -100,6 +100,25 @@ function timePlot(parent,title,series) {
   new ResizeObserver(drawTime).observe(svg);
 }
 
+function sources(section,run,suite) {
+  const repo={
+    liger:["liger","Liger-Kernel"],
+    jvp:["reward-hacking-propensity","reward-hacking-propensity"],
+    nemo:["nemo","Speech"]
+  }[suite];
+  if (!repo) return;
+  const [module,name]=repo;
+  const source="https://github.com/vimarsh6739/"+name;
+  const row=element(section,"div","source-pair");
+  element(row,"a","",name).href=source;
+  for (const [suffix,label] of [["ref","handwritten"],["vtc","VTC"]]) {
+    const pin=run.pins[module+"-"+suffix];
+    if (!/^[0-9a-f]{40}$/.test(pin)) continue;
+    row.append(" · ");
+    element(row,"a","",label+" "+pin.slice(0,7)).href=source+"/tree/"+pin;
+  }
+}
+
 function renderGroups() {
   const current=published.at(-1);
   if (!current) return;
@@ -110,6 +129,7 @@ function renderGroups() {
     section.id="benchmark-"+suite;
     element($("groups"),"a","toc-item",names[suite]).href="#"+section.id;
     element(section,"h3","benchmark-header",names[suite]);
+    sources(section,current,suite);
     const group=element(section,"div","device-section");
     element(group,"div","device-header",current.pool||current.gpu);
     const charts=element(group,"div","device-charts");
