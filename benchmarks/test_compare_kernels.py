@@ -20,7 +20,12 @@ def report(ref, vtc, *, mamba=True, version="1", fingerprint="input-seed"):
                 "environment": {
                     "device": "one",
                     "compiler": {
-                        "sha256": {"ptxas": "ptxas", "triton": "triton", "vtc": version, "enzyme": version}
+                        "sha256": {
+                            "ptxas": "ptxas",
+                            "triton": "triton",
+                            "vtc": version,
+                            "enzyme": version,
+                        }
                     },
                     **packages,
                 },
@@ -46,7 +51,12 @@ def report(ref, vtc, *, mamba=True, version="1", fingerprint="input-seed"):
     if mamba:
         pair["vtc_over_ref"] = {"backward_triton": vtc / ref}
         return {**info, "status": "complete", "failures": [], "results": {"bmm": pair}}
-    pair.update(scope="single_triton_kernel", phase="backward_only", control=False, vtc_over_ref=vtc / ref)
+    pair.update(
+        scope="single_triton_kernel",
+        phase="backward_only",
+        control=False,
+        vtc_over_ref=vtc / ref,
+    )
     return {
         **info,
         "suite": "equitriton",
@@ -62,6 +72,39 @@ def report(ref, vtc, *, mamba=True, version="1", fingerprint="input-seed"):
 
 
 class CompareTests(unittest.TestCase):
+    def test_training_requires_an_explicit_measured_scope(self):
+        training = report(2, 4)
+        pair = training["results"]["bmm"]
+        # Training totals are measured per replay. Taking the sum of two
+        # independently trimmed medians need not give the same number.
+        for arm, forward, total in (("ref", 5, 8), ("vtc", 3, 6)):
+            pair[arm]["flags"]["phase"] = "training"
+            pair[arm]["runs_us"].update(
+                forward_triton=[forward] * 3, training_triton=[total] * 3
+            )
+        pair["vtc_over_ref"].update(forward_triton=3 / 5, training_triton=6 / 8)
+        for scope, expected in (
+            ("backward_triton", 2),
+            ("forward_triton", 3 / 5),
+            ("training_triton", 6 / 8),
+        ):
+            (row,) = compare([training], [training] * 2, scope=scope)
+            self.assertEqual(row["scope"], scope)
+            self.assertEqual(row["after_runs"], 2)
+            self.assertEqual(row["before_ratio"], expected)
+            self.assertEqual(row["before_ratio_min"], expected)
+        for scope in (None, "gpu_step"):
+            with self.assertRaises(ValueError):
+                compare([training], [training], scope=scope)
+        for wrong in (report(2, 4), report(2, 4, mamba=False)):
+            with self.assertRaises(ValueError):
+                compare([wrong], [wrong], scope="forward_triton")
+        with self.assertRaises(ValueError):
+            compare([training], [report(2, 4)], scope="backward_triton")
+        pair["vtc"]["flags"]["seed"] += 1
+        with self.assertRaises(ValueError):
+            compare([training], [training], scope="training_triton")
+
     def test_reject_different_fusion_settings(self):
         for mamba in (True, False):
             baseline = report(2, 4, mamba=mamba)
@@ -79,7 +122,10 @@ class CompareTests(unittest.TestCase):
     def test_kernel_medians_and_single_kernel_scope(self):
         for mamba in (True, False):
             before = [report(2, 4, mamba=mamba)]
-            after = [report(r, v, mamba=mamba, version="2") for r, v in [(3, 2), (2, 9), (2, 1)]]
+            after = [
+                report(r, v, mamba=mamba, version="2")
+                for r, v in [(3, 2), (2, 9), (2, 1)]
+            ]
             (row,) = compare(before, after)
             self.assertEqual(row["before_ratio"], 2)
             self.assertEqual(row["after_ratio"], 1)
@@ -100,13 +146,20 @@ class CompareTests(unittest.TestCase):
             bad["results"]["bmm"]["ref"][key] = value
             with self.assertRaises(ValueError):
                 compare(baseline, [bad])
-        for samples in ([report(2, 4, fingerprint="other")], [*baseline, report(2, 4, version="2")]):
+        for samples in (
+            [report(2, 4, fingerprint="other")],
+            [*baseline, report(2, 4, version="2")],
+        ):
             with self.assertRaises(ValueError):
                 compare(baseline, samples)
 
     def test_reject_failed_or_changed_schedules(self):
         baseline = [report(2, 4, mamba=False)]
-        for key, value in (("passed", False), ("schedule", "original"), ("check_only", True)):
+        for key, value in (
+            ("passed", False),
+            ("schedule", "original"),
+            ("check_only", True),
+        ):
             with self.assertRaises(ValueError):
                 compare(baseline, [{**baseline[0], key: value}])
 
@@ -115,7 +168,9 @@ class CompareTests(unittest.TestCase):
         for name in ("ptxas", "triton", "vtc", "enzyme"):
             changed = report(2, 4)
             for arm in ("ref", "vtc"):
-                changed["results"]["bmm"][arm]["environment"]["compiler"]["sha256"][name] = "changed"
+                changed["results"]["bmm"][arm]["environment"]["compiler"]["sha256"][
+                    name
+                ] = "changed"
             with self.assertRaises(ValueError):
                 compare([baseline], [baseline, changed])
             if name in ("triton", "ptxas"):

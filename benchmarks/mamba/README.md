@@ -269,6 +269,22 @@ in microseconds and paired ratios as applicable. The additional peak
 allocation field covers PyTorch-managed memory during a warmed step.
 CUDA driver memory for thread-local spills lies outside this statistic.
 
+To rank the original gaps, repeat one workload per process and compare
+its validated reports. The comparison uses the median across processes
+for each arm, then divides VTC time by handwritten time. The minimum and
+maximum are ratios from individual process pairs. A value below one
+favors VTC. No setup kernels enter the comparison.
+
+```sh
+python benchmarks/compare_kernels.py --before results/before-*.json \
+  --after results/after-*.json --csv results/backwards.csv
+```
+
+For `--phase training`, choose `--scope forward_triton`,
+`--scope backward_triton` or `--scope training_triton` explicitly.
+The training total uses the measured sums from individual replays.
+Keep shapes, seeds, GPU, fusion settings and tuning policy fixed.
+
 ## Additional tests
 
 ```sh
