@@ -107,8 +107,16 @@ up to a power of two. Two optional reverse schedules remove that padding.
   contributes to the score. Reports include the trials and validate the
   selected grid, constants and warps against each arm's winner.
   `quantiles_us` stores Triton's comparison key in order of median,
-  20th and 80th percentiles. A null value denotes an unavailable configuration. Inputs, seed, untuned
-  constants and the forward launches stay fixed.
+  20th and 80th percentiles. A null value denotes an unavailable
+  configuration. Inputs, seed, untuned constants and forward launches
+  stay fixed.
+
+The VTC fork's packed autograd operators use compact grids and its
+nonlinear pullbacks autotune over the same 12 pairs. Explicit low-level
+launches retain caller control of the grid. The paired runner uses those
+launches to give both implementations the same schedule policy. Use
+`tuned` for the main comparison and the other two schedules to isolate
+the effects of grid size and tile selection.
 
 ```sh
 for schedule in original compact tuned; do
