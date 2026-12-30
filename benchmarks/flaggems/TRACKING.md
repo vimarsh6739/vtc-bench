@@ -22,6 +22,25 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   polygamma zeta, psi and zeta. All 112 paired reruns passed, including
   adjacent specializations that retained their original schedules.
 
+### Frozen batch normalization and Triton thread locality
+
+The NVIDIA pullback of `batch_norm_no_update_kernel` on dev42 failed to
+compile for shape `(4, 8, 8192)` with a 4 by 2048 tile and eight warps.
+A smaller independent [affine example](locality_probe.py) reproduces the
+failure without FlagGems. Each program should reduce the weight and bias
+contributions over its four rows and all column chunks. Triton
+`3.9.0+git5155a9a3` aborts the pipeline in
+`TritonGPUOptimizeThreadLocality` on SM120 with `PassManager::run failed`
+for both 2048 and 1024 columns. This appears to be a downstream layout
+pass issue. The precise cause is unconfirmed. The selected caller keeps
+the original 4096-column partition. The same probe passes all three
+FP64 gradient comparisons with that width.
+
+```sh
+python benchmarks/flaggems/locality_probe.py --block-n 4096
+python benchmarks/flaggems/locality_probe.py --block-n 2048
+```
+
 ### Static bounds on pointwise recurrences
 
 When an outer grid-stride loop runs a runtime number of visits to the
