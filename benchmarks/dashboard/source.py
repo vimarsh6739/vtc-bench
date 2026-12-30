@@ -1,4 +1,4 @@
-"""Send only the tracked files at the requested Git tips to the offline GPU workers."""
+"""Send only the tracked files at the requested Git tips to the offline GPU worker."""
 
 import os
 import subprocess
@@ -40,12 +40,19 @@ def snapshot(bench, compiler):
     )
 
 
-def restore(root, pack, bench_sha, compiler_sha):
-    """Make shallow, independent checkouts sharing one read-only object database."""
+def unpack(root, pack):
     root = Path(root).resolve()
     objects = root / "objects.git"
     git(root, "init", "-q", "--bare", str(objects))
     git(objects, "index-pack", "--stdin", input=pack)
+
+    return objects
+
+
+def restore(root, pack, bench_sha, compiler_sha):
+    """Make shallow, independent checkouts sharing one read-only object database."""
+    root = Path(root).resolve()
+    objects = unpack(root, pack)
 
     def checkout(path, sha):
         git(root, "init", "-q", str(path))

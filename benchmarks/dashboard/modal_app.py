@@ -10,13 +10,19 @@ import time
 import traceback
 from pathlib import Path
 
+import enzyme_wheel as wheels
 import modal
 from ci import AUDIENCE, ISSUER, identity
-from modal_image import benchmark_image
-from source import restore
+from modal_image import benchmark_image, builder_image
+from source import restore, unpack
 
 app = modal.App("vtc-bench")
-modules = ("modal_image", "source", "ci")
+modules = ("modal_image", "source", "ci", "enzyme_wheel")
+wheelhouse = modal.Volume.from_name("vtc-enzyme-wheels", create_if_missing=True, version=2)
+read_only = {str(wheels.CACHE): wheelhouse.with_mount_options(read_only=True)}
+dispatcher = (
+    modal.Image.debian_slim(python_version="3.13").apt_install("git").add_local_python_source(*modules)
+)
 worker = {
     "image": benchmark_image().add_local_python_source(*modules),
     "cpu": 4,
@@ -24,6 +30,7 @@ worker = {
     "max_containers": 1,
     "timeout": 360,
     "retries": 0,
+    "volumes": read_only,
     "block_network": True,
     "restrict_modal_access": True,
     "single_use_containers": True,
@@ -37,7 +44,7 @@ calls = modal.Dict.from_name("vtc-bench-calls", create_if_missing=True)
 
 
 @app.function(gpu="H100!", **worker)
-def h100(pack, bench_sha, compiler_sha, run_id):
+def h100(pack, bench_sha, compiler_sha, run_id, pin, checksum):
     """Run the quick suite in an offline container with no CI credentials."""
     started = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
@@ -47,24 +54,7 @@ def h100(pack, bench_sha, compiler_sha, run_id):
         with log.open("w") as stream:
             try:
                 bench, compiler = restore(tmp, pack, bench_sha, compiler_sha)
-                # Offline resolution fails if the deployed Enzyme or Triton wheel
-                # no longer satisfies the compiler's pyproject.toml.
-                subprocess.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "pip",
-                        "install",
-                        "--no-index",
-                        "--no-build-isolation",
-                        "-e",
-                        str(compiler),
-                    ],
-                    cwd=tmp,
-                    check=True,
-                    stdout=stream,
-                    stderr=subprocess.STDOUT,
-                )
+                wheels.install(compiler, pin, checksum, cwd=tmp, stdout=stream, stderr=subprocess.STDOUT)
                 import torch
                 from triton.backends.nvidia.compiler import get_ptxas
 
@@ -107,6 +97,8 @@ def h100(pack, bench_sha, compiler_sha, run_id):
                     physical_device=run["device"],
                     device="Modal " + run["gpu"],
                     ptxas=assembler.version,
+                    enzyme_jax=pin.revision,
+                    enzyme_sha256=checksum,
                 )
                 run["method"] += " Modal assigns an available GPU of this model for each run."
                 path.write_text(json.dumps(run, allow_nan=False))
@@ -124,6 +116,58 @@ def h100(pack, bench_sha, compiler_sha, run_id):
             "log": log.read_text(errors="replace")[-200000:],
             "seconds": round(time.monotonic() - started, 1),
         }
+
+
+@app.function(
+    image=builder_image().add_local_python_source(*modules),
+    cpu=(8, 16),
+    memory=(32768, 65536),
+    timeout=7200,
+    retries=0,
+    max_containers=1,
+    single_use_containers=True,
+    restrict_modal_access=True,
+)
+def build_wheel(pin, deadline):
+    """Build only public Enzyme-JAX code, without a GPU, secrets or cache write access."""
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "build.log"
+        try:
+            with log.open("w") as stream:
+                path = wheels.build(pin, Path(tmp) / "src", stream, deadline=deadline)
+            return path.read_bytes()
+        except Exception as exc:
+            tail = log.read_text(errors="replace")[-16000:]
+            raise RuntimeError(f"Could not build {pin.tag}\n{tail}") from exc
+
+
+@app.function(
+    image=dispatcher,
+    volumes={str(wheels.CACHE): wheelhouse},
+    cpu=0.25,
+    memory=1536,
+    timeout=8100,
+    retries=0,
+    max_containers=1,
+    single_use_containers=True,
+)
+def prepare(pack, bench_sha, compiler_sha, run_id, deadline):
+    """Inspect the signed VTC revision and resolve its wheel before renting a GPU."""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            pin = wheels.resolve(unpack(tmp, pack), compiler_sha)
+        checksum = wheels.cached(pin)
+        if checksum is None:
+            print(f"Building {pin.tag} at {pin.revision} on CPU", flush=True)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / pin.filename
+                path.write_bytes(build_wheel.remote(pin, deadline))
+                checksum = wheels.cache(path, pin)
+                wheelhouse.commit()
+        print(f"Using {pin.filename} from {pin.revision} (sha256 {checksum})", flush=True)
+        return h100.remote(pack, bench_sha, compiler_sha, run_id, pin, checksum)
+    except Exception:  # noqa: BLE001 - return preflight failures to the Actions log
+        return {"code": 1, "files": {}, "log": traceback.format_exc(), "seconds": 0}
 
 
 @app.function(image=gateway, max_containers=1, cpu=1, memory=1536, timeout=140, scaledown_window=30)
@@ -154,6 +198,11 @@ def api():
         except (jwt.PyJWTError, ValueError, TypeError):
             raise HTTPException(403) from None
 
+    @web.get("/identity")
+    def verify(request: Request):
+        sha, run_id, attempt = authorized(request)
+        return {"sha": sha, "run_id": run_id, "attempt": attempt}
+
     @web.post("/quick/{bench_sha}")
     async def start(bench_sha: str, request: Request):
         job = authorized(request)
@@ -168,7 +217,8 @@ def api():
         # An Actions attempt can launch at most one measurement, even on a retried POST.
         if await calls.put.aio(job, "starting", skip_if_exists=True):
             compiler_sha, run_id, _ = job
-            call = await h100.spawn.aio(data, bench_sha, compiler_sha, run_id)
+            # A preempted and restarted builder shares the original time budget.
+            call = await prepare.spawn.aio(data, bench_sha, compiler_sha, run_id, time.time() + 7200)
             await calls.put.aio(job, call.object_id)
         return Response("{}", status_code=202, media_type="application/json")
 
@@ -178,7 +228,7 @@ def api():
         if not handle or handle == "starting":
             raise HTTPException(404)
         try:
-            return await modal.FunctionCall.from_id(handle).get.aio(timeout=15)
+            return await modal.FunctionCall.from_id(handle).get.aio(timeout=45)
         except TimeoutError:
             return Response("{}", status_code=202, media_type="application/json")
 

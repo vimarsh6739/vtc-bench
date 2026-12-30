@@ -8,6 +8,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+import enzyme_wheel as wheels
 from source import MODULES, git, rev, snapshot
 
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -52,6 +53,8 @@ def exchange(host, method, path, token, data=None):
     try:
         conn.request(method, path, body=data, headers=headers)
         response = conn.getresponse()
+        if response.status in (429, 502, 503, 504):
+            raise ConnectionError(f"{host} returned HTTP {response.status} on {method}")
         if response.status not in (200, 202):
             raise RuntimeError(f"{host} returned HTTP {response.status} on {method}")
         return response.status, json.loads(response.read())
@@ -59,16 +62,40 @@ def exchange(host, method, path, token, data=None):
         conn.close()
 
 
-def request(method, path, data=None):
+def authenticated_request(method, path, data=None):
     # Polling may span multiple token lifetimes. Ask Actions for a fresh ID each time.
     url = urllib.parse.urlsplit(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"])
-    if url.scheme != "https" or not url.hostname.endswith(".actions.githubusercontent.com"):
+    if url.scheme != "https" or not (url.hostname or "").endswith(".actions.githubusercontent.com"):
         raise ValueError("Unexpected GitHub identity service")
     query = url.query + "&" + urllib.parse.urlencode({"audience": AUDIENCE})
     _, token = exchange(
         url.hostname, "GET", url.path + "?" + query, os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
     )
     return exchange(HOST, method, path, token["value"], data)
+
+
+def request(method, path, data=None):
+    # Modal keys each POST by the signed run and attempt, so replay is safe
+    # even if the response was lost after the worker was already started.
+    for attempt in range(3):
+        try:
+            return authenticated_request(method, path, data)
+        except (ConnectionError, TimeoutError, http.client.IncompleteRead):
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
+
+
+def authenticate():
+    expected = {
+        "sha": os.environ["GITHUB_SHA"],
+        "run_id": os.environ["GITHUB_RUN_ID"],
+        "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+    }
+    status, received = request("GET", "/identity")
+    if status != 200 or received != expected:
+        raise ValueError("Modal did not confirm this GitHub run and compiler revision")
+    print(f"Modal verified {REPO} run {expected['run_id']} attempt {expected['attempt']}", flush=True)
 
 
 def save(dest, result, compiler, bench, run_id):
@@ -84,14 +111,20 @@ def save(dest, result, compiler, bench, run_id):
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_text(contents)
     if result["code"] or not (dest / "run.json").exists():
-        raise RuntimeError("H100 quick suite failed. See the raw artifact for diagnostics.")
+        raise RuntimeError(
+            "Benchmark preparation or measurement failed. See the raw artifact for diagnostics."
+        )
     run = json.loads((dest / "run.json").read_text())
     validate(run)
+    pin = wheels.resolve(compiler, rev(compiler))
     if (
         run["commit"] != rev(bench)
         or run["vtc_commit"] != rev(compiler)
         or run["run_id"] != run_id
         or run["profile"] != "quick"
+        or run["enzyme"] != pin.version
+        or run["enzyme_jax"] != pin.revision
+        or not re.fullmatch("[a-f0-9]{64}", run["enzyme_sha256"])
         or run["pins"] != {name: rev(bench, f"HEAD:{name}") for name in MODULES}
         or run["pool"] != "H100"
         or "H100" not in run["gpu"]
@@ -118,22 +151,31 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    task = parser.add_mutually_exclusive_group(required=True)
+    task.add_argument("--out", type=Path)
+    task.add_argument(
+        "--auth-only", action="store_true", help="verify GitHub and Modal without submitting work"
+    )
     args = parser.parse_args()
     bench = Path(__file__).resolve().parents[2]
     if rev(args.compiler) != os.environ["GITHUB_SHA"]:
         raise ValueError("Expected the triggering compiler revision")
     print(f"VTC {rev(args.compiler)} · vtc-bench {rev(bench)}", flush=True)
+    authenticate()
+    if args.auth_only:
+        return
+    pin = wheels.resolve(args.compiler, rev(args.compiler))
+    print(f"Enzyme-JAX {pin.revision} · {pin.tag}", flush=True)
     data = snapshot(bench, args.compiler)
     print(f"Submitting one {len(data) / 1e6:.1f} MB checkout for H100", flush=True)
     request("POST", "/quick/" + rev(bench), data)
-    deadline = time.monotonic() + 15 * 60
+    deadline = time.monotonic() + 140 * 60
     while time.monotonic() < deadline:
         status, result = request("GET", "/quick")
         if status == 200:
             save(args.out, result, args.compiler, bench, os.environ["GITHUB_RUN_ID"])
             return
-        print("Waiting for Modal quick suite", flush=True)
+        print("Waiting for Enzyme wheel preparation and the H100 quick suite", flush=True)
         time.sleep(10)
     raise TimeoutError("Timed out waiting for Modal")
 

@@ -57,6 +57,34 @@ class GitSource(unittest.TestCase):
 
 
 class Trigger(unittest.TestCase):
+    def test_auth_only_matches_issuer_response_without_submitting_a_job(self):
+        env = {"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "24", "GITHUB_RUN_ATTEMPT": "1"}
+        answer = {"sha": env["GITHUB_SHA"], "run_id": "24", "attempt": "1"}
+        with (
+            patch.dict(os.environ, env),
+            patch("sys.argv", ["ci.py", "--compiler", "vtc", "--auth-only"]),
+            patch("ci.rev", return_value=env["GITHUB_SHA"]),
+            patch("ci.request", return_value=(200, answer)) as verify,
+            patch("ci.snapshot") as pack,
+        ):
+            ci.main()
+            verify.assert_called_once_with("GET", "/identity")
+            pack.assert_not_called()
+            for key in answer:
+                verify.return_value = (200, dict(answer, **{key: "unexpected"}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "did not confirm"):
+                    ci.authenticate()
+
+    def test_retries_transient_failure_but_never_replays_an_auth_rejection(self):
+        with patch("ci.authenticated_request") as exchange, patch("ci.time.sleep"):
+            exchange.side_effect = [TimeoutError, (202, {})]
+            self.assertEqual(ci.request("POST", "/quick/sha", b"data"), (202, {}))
+            self.assertEqual(exchange.call_count, 2)
+            exchange.side_effect = RuntimeError("403")
+            with self.assertRaisesRegex(RuntimeError, "403"):
+                ci.request("GET", "/identity")
+            self.assertEqual(exchange.call_count, 3)
+
     def test_only_vtc_main_can_trigger_a_run(self):
         claims = {
             "repository": "EnzymeAD/vtc",

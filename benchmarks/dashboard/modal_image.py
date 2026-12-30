@@ -1,4 +1,4 @@
-"""CUDA image used by the H100 quick suite. Deploy from the release wheelhouse."""
+"""CUDA image for the H100 quick suite and CPU-only Enzyme-JAX builder."""
 
 import hashlib
 import os
@@ -8,7 +8,6 @@ import modal
 
 WHEELS = {
     "triton-3.9.0+git5155a9a3-cp313-cp313-linux_x86_64.whl": "121268367ca5a95ecffeacf3f6d87efd4aa37bc57d0d9ec7bc05e7461bd37aef",
-    "enzyme_ad-0.0.10+vtc.8541ed3ef.716ea82b7-py313-none-manylinux2014_x86_64.whl": "8ebd1614968879d1434f5c92b757dae555d8dfaf4251ed5d4cfa06c1f3e6cf9e",
 }
 TORCH = (
     "https://download-r2.pytorch.org/whl/cu132/torch-2.12.1%2Bcu132-cp313-cp313-manylinux_2_28_x86_64.whl"
@@ -65,3 +64,34 @@ def benchmark_image():
         "python -c 'import torch, triton; from triton.backends.nvidia.compiler import get_ptxas_version; "
         "print(torch.__version__, triton.__version__, get_ptxas_version())'",
     ).env({"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4", "PYTHONDONTWRITEBYTECODE": "1"})
+
+
+def builder_image():
+    # Use clang 18 like Enzyme-JAX CI. Bazelisk honors the source tag's .bazelversion.
+    return (
+        modal.Image.from_registry("ubuntu:24.04", add_python="3.13")
+        .apt_install(
+            "build-essential",
+            "ca-certificates",
+            "clang-18",
+            "curl",
+            "file",
+            "git",
+            "lld-18",
+            "patch",
+            "pkg-config",
+            "unzip",
+            "zip",
+            "zstd",
+        )
+        .run_commands(
+            "ln -s /usr/bin/ld.lld-18 /usr/local/bin/ld.lld",
+            "echo 'int main() {}' | clang-18 -x c - -fuse-ld=lld -o /tmp/check-ld && /tmp/check-ld",
+            "curl --fail --location --retry 3 --output /usr/local/bin/bazel "
+            "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64",
+            "echo '37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  /usr/local/bin/bazel' "
+            "| sha256sum --check",
+            "chmod +x /usr/local/bin/bazel",
+        )
+        .env({"CC": "/usr/bin/clang-18", "CXX": "/usr/bin/clang++-18"})
+    )

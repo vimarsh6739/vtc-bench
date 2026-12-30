@@ -116,7 +116,7 @@ to test navigation, history matching, mobile layout and the PNG download.
 The [EnzymeAD/vtc workflow](https://github.com/EnzymeAD/vtc/blob/main/.github/workflows/benchmarks.yml)
 runs the quick suite on each push to its `main` branch. It measures the pushed
 tip, including when a push contains several commits. Each job resolves
-`vimarsh6739/vtc-bench` main once and uses its six pinned submodules. This
+`vimarsh6739/vtc-bench` main once and uses the pinned submodules for the quick suite. This
 repository's [workflow](../../.github/workflows/benchmarks.yml) runs CPU
 checks only. Full sweeps are local and there is no nightly GPU schedule.
 
@@ -125,20 +125,30 @@ checks only. Full sweeps are local and there is no nightly GPU schedule.
 2. Modal authenticates the proxy token for the dedicated restricted
    `vim-vtc-bench` environment. The HTTP function also verifies a fresh
    GitHub Actions identity token for the expected repository, workflow,
-   environment, revision and run attempt. A repeated request in the same
-   attempt reuses the existing call.
-3. A single-use H100 container has networking and Modal API access disabled.
+   environment, revision and run attempt. GitHub confirms the authenticated
+   identity with Modal before uploading source. A repeated request in the
+   same attempt reuses the existing call.
+3. A CPU function reads the Enzyme dependency and wheel tag from the
+   pushed compiler commit. It looks up the wheel by Enzyme-JAX revision and
+   version in the `vtc-enzyme-wheels` volume. On a miss, a separate CPU
+   function clones the public tag, verifies its commit and builds `//:wheel`
+   using the read-only Bazel public cache. The build has at most 16 cores,
+   64 GiB and two hours, including any restarts. It receives no private
+   source or cache credentials. A pin mismatch or build failure stops the
+   job before GPU allocation.
+4. A single-use H100 container has networking and Modal API access disabled.
    It installs VTC from the pushed source in editable mode, checks the Enzyme
    pin and uses CUDA 13.2 with Triton's bundled CUDA 13.5 assembler. The
    worker times out after six minutes. Modal assigns GPUs from a pool. History
    matches the model and software versions. The individual device fingerprint
    is recorded separately. Treat small changes as candidates for a repeat run.
-4. The GitHub job checks the report against the source SHAs and required cases.
+5. The GitHub job checks the report against the source SHAs, wheel pin and required cases.
+   Reports include the exact Enzyme-JAX build revision and wheel SHA-256.
    The latest 50 runs are stored on [the private results branch](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
    A fresh measurement with the same source pair replaces the prior one.
    Native reports and diagnostics are Actions artifacts for 30 days. Save
    those files and cite the immutable results commit for a paper.
-5. A separate publisher saves the HTML, PNG and JSON before sending only
+6. A separate publisher saves the HTML, PNG and JSON before sending only
    the JSON to the owner-only dashboard. The publisher reads it back and
    verifies the content. The ten earlier studies remain available in the
    site's **Speedups → Run** menu. The compiler repository stores the new
@@ -146,8 +156,11 @@ checks only. Full sweeps are local and there is no nightly GPU schedule.
 
 ### Operations
 
-Use **Run workflow → quick** on VTC main to measure again, or **refresh**
-to rebuild and retry publication without using a GPU. Set the VTC repository
+Use **Run workflow → auth** on VTC main to verify checkout access, the Modal
+proxy, GitHub's signed identity and both dashboard credentials. This checks
+access without submitting a build, allocating a GPU or writing results.
+Use **quick** to measure again or **refresh** to rebuild and retry publication
+without using a GPU. Set the VTC repository
 variable `VTC_BENCHMARKS` to `enabled` to run measurements. Clear it to
 pause them. GitHub's [concurrency queue](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
 keeps pending push tips in order.
@@ -155,18 +168,20 @@ keeps pending push tips in order.
 The two VTC Actions environments allow only the `main` branch.
 `benchmark-source` holds `VTC_BENCH_READ_KEY` (a read-only deploy key for
 this repository) and `VTC_MODAL_PROXY` (the dedicated proxy ID and secret
-joined by a period). The latter is scoped to the benchmark environment only.
+joined by a period). The latter is scoped to the benchmark environment only
+and has no scheduled expiry. GitHub mints a fresh short-lived OIDC token
+for each request, including each poll during long builds.
 `benchmark-dashboard` holds `VTC_SITE_TOKEN` and `VTC_PUBLISH_KEY`.
 If a credential is revoked, replace only that environment secret. The site
 has a separately deployed copy of the template returned by `build.template()`.
 
-The Modal image pins the Enzyme and Triton wheels by SHA-256 in
-[modal_image.py](modal_image.py). For a new pin, update the wheel name and
-digest there, place the matching release wheels in a local wheelhouse,
-and deploy the image using a contributor account in the benchmark
-environment. An unmatched pin fails the run before timing. A change to
-the deployed worker, auth policy or source unpacker also needs a deployment.
-Ordinary VTC source and benchmark updates are picked up by the next run.
+VTC source, Enzyme wheel pins and benchmark updates are picked up by the
+next run. The worker checks the cached wheel digest before installing it
+offline. A different Triton or CUDA version requires a change to the base
+image in [modal_image.py](modal_image.py). Place the matching Triton wheel
+in a local wheelhouse and deploy the image with a contributor account in
+the benchmark environment. A change to the deployed worker, auth policy
+or source unpacker also needs a deployment.
 
 ```sh
 cd benchmarks/dashboard
