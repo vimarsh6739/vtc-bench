@@ -135,6 +135,29 @@ python run-benchmark.py generative-recommenders --mode step --op jagged-reverse 
     --op helion-split --repetitions 7
 ```
 
+## Comparing two revisions
+
+Use clean benchmark and submodule checkouts with the same frozen
+reference, software stack, case selection and timing settings. Save
+an equal number of reports per case to two separate directories.
+From the newer benchmark checkout run
+
+```sh
+python benchmarks/generative-recommenders/compare.py \
+    --before before/*.json --after after/*.json > comparison.csv
+```
+
+The script verifies the pins, both paired arms, numerical checks,
+input and cotangent fingerprints, layouts, scopes and trial medians.
+It reports separate medians over complete runs. `speedup` is old
+VTC time divided by new VTC time. `vtc_over_ref` is new VTC time
+divided by the matching handwritten time. Check both reference
+columns and the schedule and binary flags before attributing small
+changes to the integration. A cubin hash can change with debug paths.
+In backward mode `kernel` isolates the single derivative launch and
+`graph` includes all fills, copies, reductions and conversions.
+The `mode` column keeps forward-plus-backward timings separate.
+
 ## Reproducing the validation environment
 
 The primary run used Python 3.13.13, CUDA 12.9, PyTorch
