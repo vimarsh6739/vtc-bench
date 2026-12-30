@@ -65,6 +65,14 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   at the original tile width. Explicitly detaching only the stabilizer
   passed all 192 checks. The full upstream tolerances remain in force.
 
+* The [full compiler pilot](performance.md#full-compiler-pilot-and-follow-up-checks)
+  passed 2,018 pairs. All four cases with a slowdown over 10% were
+  revisited. Their follow-up times fell below the original VTC times.
+  The next batch covers attention, moments, convolution, interpolation,
+  margin loss, pooling, matrix products, sparse operations, scalar sums,
+  scans and in-place renormalization. The compiler changes passed 173
+  Triton lit tests and 235 raw VTC tests at this point.
+
 ### Frozen batch normalization and Triton thread locality
 
 The NVIDIA pullback of `batch_norm_no_update_kernel` on dev42 failed to

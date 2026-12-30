@@ -264,6 +264,75 @@ python run-benchmark.py flaggems --op addbmm sparse_sum_rows sparse_sum_rows_dou
 (cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{addbmm,_sparse_sum_backward,vtc_experimental_layout,permute_copy,special_log_softmax}.py)
 ```
 
+## Full compiler pilot and follow-up checks
+
+All 2,018 pairs passed with the [first compiler candidate](https://github.com/EnzymeAD/Enzyme-JAX/commit/cecd0f996eb8aea38ee64d17439d3454e4ce423e)
+and [the first 65 caller changes](https://github.com/vimarsh6739/FlagGems/commit/4196c10f77a256a57c0168ee28b9e84d85d04425).
+For 1,384 single-kernel cases, geometric mean speedup over the original
+VTC baseline was 1.2880×. Over the first caller sweep it was 1.0533×.
+Both ratios include additional caller changes since the first sweep.
+Median speedup was 1.00×. Time fell by at least 10% on 236 cases and
+rose by more than 10% on four. The first four rows below revisit those
+regressions.
+
+The following spot checks compare that pilot to the [next compiler
+candidate](https://github.com/EnzymeAD/Enzyme-JAX/commit/727b3cd48db924b27b8b484d91b6bf3c663c94cf)
+with [further caller changes](https://github.com/vimarsh6739/FlagGems/compare/4196c10f77a256a57c0168ee28b9e84d85d04425...d3e4b21ba4889f3125de08be6dcb2f976f0f7f56).
+Each measurement is the median kernel time in microseconds for one
+profile. Both arms ran twice per profile. These numbers use the first
+run, with the second as a repeat. Setup, compilation, autotuning and
+input copies are outside the measured kernel interval.
+
+| VTC backward | Profile | Pilot | Follow-up | Change |
+|---|---|---:|---:|---|
+| Transposed 2D FMA weights, FP64 | Dense | 21.152 | 6.816 | Keep short independent FP64 updates and use one warp |
+| Multi-axis nansum | Tail | 1.920 | 0.737 | One reverse tile per compressed row |
+| Exact nearest 2D | Tail | 2.688 | 1.152 | Independent planes |
+| Experimental in-place ReLU | Dense | 1.216 | 0.960 | Smaller reverse tiles |
+| Bicubic | Tail | 25.793 | 3.456 | Add narrow pixel tiles to reverse tuning |
+| cuDNN batch norm loop | Tail | 19.840 | 6.368 | Process a medium channel in one 16-warp block |
+| Packed FlashAttention | Dense | 12.193 | 5.856 | Reduce the number of key tiles in a short head |
+| Split FlashAttention stage | Dense | 11.648 | 4.992 | Preserve partition boundaries at native key width |
+| Ordered sparse log-softmax | Dense | 61.281 | 38.400 | Replay the centered input and unroll four iterations |
+| Matrix multiplication | Dense | 11.488 | 2.528 | Expose more independent small dot pairs |
+| Matrix-vector add | Dense | 13.696 | 2.208 | Eight rows per program and wider vector tiles |
+| Average pool3d | Dense | 14.080 | 5.024 | Native VTC autotuning and smaller stencils |
+| Antialiased bicubic | Tail | 14.272 | 5.312 | Separate planes and small interpolation tiles |
+| Experimental im2col | Tail | 9.184 | 1.088 | One warp with fewer concurrent scatter addresses |
+| Sparse sum over dense dimensions | Dense | 9.536 | 2.719 | Eliminate the primal accumulator and distribute panels |
+| Strided cumsum | Dense | 11.072 | 7.744 | Coalesce both shadows using the seed as the unused linearization point |
+| Last-axis in-place renorm | Dense | 7.488 | 2.656 | Omit the scaled result and replay immutable reads |
+
+The matrix tiles keep FP32 dot accuracy. Dense, packed and split
+attention retain all original masks and segment bounds. Small FP64
+convolutions use more programs for weight reduction. The two margin loss
+pullbacks use the validated target prefix length to bound replay.
+The short-axis moment kernels expose an eight-column tile to the compiler.
+The compiler packs independent columns into a single widened reduction only
+when the original sum and squared-deviation sweeps match.
+
+Both renorm kernels still update the input in ordinary forward calls. An
+optional destination allows the generated pullback to omit the scaled
+result. Its two reads of the original point are immutable. This removes
+the dense last-axis history, which previously used 8 KiB per program.
+The tail last-axis case still uses 768 bytes for the remainder.
+
+The sparse sum, sparse softmax group sum, reduced binary cross-entropy
+and FP32 vdot pullbacks only need the destination cotangents. Their
+specialized atomic additions discard every old value and supply no
+synchronization to other operations. Only the reverse specialization
+uses relaxed ordering, with `DuplicatedNoNeed.from_seed`. Ordinary
+forward calls retain the original acquire-release ordering.
+
+A second long-row log-softmax check exposed two problems around the
+4096-column boundary. The stabilizing shift accumulated cancellation
+at the row maximum. Two separate accesses to the same low-precision
+input could also round the partial gradients before adding them.
+Detaching the shift and using a single FP32 shadow until the final cast
+passed 288 checks spanning 16 seeds, six widths and three dtypes.
+This retains the native input, the original forward and the existing
+error limits.
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
