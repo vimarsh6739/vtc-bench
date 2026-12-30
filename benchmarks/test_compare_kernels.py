@@ -72,6 +72,17 @@ def report(ref, vtc, *, mamba=True, version="1", fingerprint="input-seed"):
 
 
 class CompareTests(unittest.TestCase):
+    def test_roundoff_after_timestamp_subtraction_is_a_tie(self):
+        for mamba in (True, False):
+            tie = report(1.76, 1.7599999999999, mamba=mamba)
+            faster = report(1.76, 1.759, mamba=mamba)
+            (row,) = compare([tie], [tie, faster, tie])
+            self.assertEqual(row["before_ratio"], 1.0)
+            self.assertEqual(row["after_ratio"], 1.0)
+            self.assertEqual(row["after_ratio_max"], 1.0)
+            self.assertEqual(row["vtc_speedup"], 1.0)
+            self.assertLess(row["after_ratio_min"], 1.0)
+
     def test_training_requires_an_explicit_measured_scope(self):
         training = report(2, 4)
         pair = training["results"]["bmm"]

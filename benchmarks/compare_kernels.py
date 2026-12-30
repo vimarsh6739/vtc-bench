@@ -138,6 +138,15 @@ def collect(reports, scope=None):
     return fixed, [run for _, _, run in checked]
 
 
+def timing_ratio(elapsed, reference):
+    """Ignore floating-point cancellation when subtracting CUDA timestamps."""
+    # Durations are microseconds from nanosecond timestamps. The tolerance
+    # is one millionth of a nanosecond, well below any measured difference.
+    if math.isclose(elapsed, reference, rel_tol=0, abs_tol=1e-9):
+        return 1.0
+    return elapsed / reference
+
+
 def compare(before, after, *, scope=None):
     first, baseline = collect(before, scope)
     last, candidate = collect(after, scope)
@@ -153,8 +162,8 @@ def compare(before, after, *, scope=None):
             median(values)
             for values in zip(*(run[name] for run in candidate), strict=True)
         )
-        old_ratios = [run[name][1] / run[name][0] for run in baseline]
-        ratios = [run[name][1] / run[name][0] for run in candidate]
+        old_ratios = [timing_ratio(run[name][1], run[name][0]) for run in baseline]
+        ratios = [timing_ratio(run[name][1], run[name][0]) for run in candidate]
         rows.append(
             {
                 "case": name,
@@ -168,11 +177,11 @@ def compare(before, after, *, scope=None):
                 "after_runs": len(candidate),
                 "before_ref_us": old_ref,
                 "before_vtc_us": old,
-                "before_ratio": old / old_ref,
+                "before_ratio": timing_ratio(old, old_ref),
                 "after_ref_us": ref,
                 "after_vtc_us": new,
-                "after_ratio": new / ref,
-                "vtc_speedup": old / new,
+                "after_ratio": timing_ratio(new, ref),
+                "vtc_speedup": timing_ratio(old, new),
                 "before_ratio_min": min(old_ratios),
                 "before_ratio_max": max(old_ratios),
                 "after_ratio_min": min(ratios),
