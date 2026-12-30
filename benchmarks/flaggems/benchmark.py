@@ -528,6 +528,15 @@ def worker():
     return ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"))
 
 
+def isolate_worker(op, config):
+    # In a reused CUDA graph worker the large sort can alternate between
+    # "Memset (Device)" and "Memset (Unknown)" for the same setup event.
+    # Isolate both arms while keeping the complete trace checks strict.
+    return op in HOPPER_CONFIGS or (
+        op == "embedding_renorm_flags" and config == "dense"
+    )
+
+
 def run_case(pool, op, arm, args):
     try:
         return pool.submit(run, op, arm, args).result()
@@ -662,9 +671,9 @@ def main():
         with worker() as pool:
             for op in ops:
                 try:
-                    if op in HOPPER_CONFIGS:
-                        with worker() as tuned_pool:
-                            row = run_case(tuned_pool, op, arm, args)
+                    if isolate_worker(op, args.config):
+                        with worker() as isolated:
+                            row = run_case(isolated, op, arm, args)
                     else:
                         row = run_case(pool, op, arm, args)
                     results[op][arm] = row

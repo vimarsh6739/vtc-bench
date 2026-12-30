@@ -382,6 +382,18 @@ def test_complete_cuda_trials():
             list(complete_trials(capture("ababab", changed), 3, []))
 
 
+def test_isolate_large_sort_and_tuned_hopper_workers():
+    from . import benchmark
+
+    assert benchmark.isolate_worker("embedding_renorm_flags", "dense")
+    assert not benchmark.isolate_worker("embedding_renorm_flags", "tail")
+    assert not benchmark.isolate_worker("embedding_renorm_row", "dense")
+    assert not benchmark.isolate_worker("swiglu", "tail")
+    for op in benchmark.HOPPER_CONFIGS:
+        assert benchmark.isolate_worker(op, "dense")
+        assert benchmark.isolate_worker(op, "tail")
+
+
 def test_retry_only_an_incomplete_trace(monkeypatch):
     from unittest.mock import MagicMock
     from . import benchmark

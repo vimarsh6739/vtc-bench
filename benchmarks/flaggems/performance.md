@@ -154,8 +154,12 @@ time in each pair. A value above one means the generated kernel improved.
 The one slowdown over 10% was the col2im tail (0.961 to 1.120 µs).
 The dense embedding renormalization case with duplicate flags again
 had inconsistent launch sequences after several hundred measurements.
-Both arms passed from fresh workers. The timing selection and three
-complete traces per arm remained mandatory.
+Both arms passed from fresh workers. A smaller replay experiment found
+that Kineto called the third setup event in the CUDA graph
+`Memset (Unknown)` on one replay and `Memset (Device)` on the next.
+The generated Triton kernel was the 25th event. The runner now isolates
+this case in its own process on each side. It still requires three
+complete traces with every event in the same order.
 
 ## Reproduce
 
