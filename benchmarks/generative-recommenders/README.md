@@ -9,8 +9,9 @@ scratch memory and the exact commits used for the full replay checks.
 
 The [dev38 validation](VALIDATION-dev38.md) covers all 128 FP32 cases.
 The runner times kernel execution and excludes caller initialization.
-The [earlier optimization study](performance.md) also measured entire
-graphs. Its graph times include caller setup.
+The [weighted LayerNorm results](performance.md#weighted-layernorm-without-caller-setup)
+show the difference between kernel timings and the full graph times in
+the earlier caller study.
 
 ## Setup
 
@@ -114,13 +115,14 @@ time divided by handwritten time. Lower is faster.
 |---|---|
 | `kernel` | One backward kernel on each side |
 | `backward_kernels` | All handwritten derivative launches versus one generated reverse |
-| `step_kernels` | Forward launches, including a separate RNG kernel if present, plus the derivative launches |
+| `step_kernels` | Registered Triton forward launches, including the RNG kernel if present, plus the derivative launches |
 
 Each replay executes the entire caller. The caller still prepares zeroed
 gradient buffers before every launch that requires them. The runner times
 only the verified kernel events on each side. This excludes caller fills,
-seed copies, casts, synchronization and gaps between kernels. Any work
-inside a kernel counts. For the four addmm variants with an ATen backward,
+seed copies, casts, synchronization and gaps between kernels. It also
+excludes the two preparatory sorts in the handwritten `position` forward.
+Any work inside a kernel counts. For the four addmm variants with an ATen backward,
 the reference uses the complete reduction and GEMM event sequence,
 including library-internal work. Those references allocate no gradient
 buffers that the caller has to initialize.

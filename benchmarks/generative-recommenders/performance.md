@@ -9,6 +9,47 @@ They include gradient initialization, copies and conversions. In particular,
 the large weighted LayerNorm graph gap includes work outside the reverse
 kernel. Use the current runner to compare derivative kernels.
 
+## Weighted LayerNorm without caller setup
+
+For `weighted-layer-norm/large-n` (8,193 × 128), the [kernel timer](https://github.com/vimarsh6739/vtc-bench/commit/fab33233b5c114bd5e556066fa8cc431922d880b)
+counts one generated reverse and both handwritten launches, including
+the parameter reduction. The caller still initializes the gradients on
+every replay. Fills, casts and launch gaps are outside these times.
+
+| Type | Handwritten (µs) | VTC (µs) | VTC / hand |
+|---|---:|---:|---:|
+| FP32 | 6.112 | 5.856 | 0.958× |
+| BF16 | 4.642 | 5.440 | 1.172× |
+| FP16 | 4.480 | 5.440 | 1.214× |
+
+The 1.697× FP32 [graph ratio](#full-backward) describes the whole
+caller. The difference between metrics includes more than the `dX` fill.
+
+We repeated the comparison on all 23 optimized configurations in three
+precisions. The generated reverse beat the two handwritten launches in
+all 15 jagged BMM cases and 16 of 18 weighted LayerNorm cases. All 36
+one-to-one split comparisons still favored the handwritten kernel.
+
+Each case used one report on the same RTX 5090 with VTC dev38, seed 42
+and three trials of 17 replays. The input and seed hashes, launch grids
+and kernel binaries on each side matched the earlier study. Run the long
+LayerNorm case first because the forward tuning key can cover several
+row counts.
+
+```sh
+for dtype in float32 bfloat16 float16; do
+  python run-benchmark.py generative-recommenders --op weighted-layer-norm \
+    --config large-n --config default --config swish --config traceable \
+    --config weight-only --config padded --dtype "$dtype" \
+    --output "results/generative-recommenders/norm-$dtype.json"
+  python run-benchmark.py generative-recommenders --op helion-split --op split \
+    --op split-prefix --op split-multi --op split-prefix-multi --op jagged-bmm \
+    --config all --dtype "$dtype" --output "results/generative-recommenders/splits-bmm-$dtype.json"
+done
+```
+
+## Earlier caller study
+
 We measured the [changes in the VTC fork](https://github.com/vimarsh6739/generative-recommenders/compare/d7861a5...afcf7cf)
 on 23 configurations of seven primals in three precisions. Both VTC
 revisions use dev38 with the NeMo compiler optimizations. Each optimized

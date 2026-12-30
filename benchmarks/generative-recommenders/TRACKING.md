@@ -60,6 +60,14 @@ Multi-launch comparisons include every derivative launch, including
 both occurrences of the embedding backward. The [earlier graph
 results](performance.md#full-backward) include caller setup.
 
+The [kernel timer](https://github.com/vimarsh6739/vtc-bench/commit/fab33233b5c114bd5e556066fa8cc431922d880b)
+passed all 25 CPU tests and all 128 FP32 checks on the dev38 stack.
+Both timing modes passed all 121 paired configurations with seven
+measured replays per trial. The backward run has 53 one-to-one pairs,
+53 cases with two handwritten launches and 15 ATen references.
+The [weighted LayerNorm comparison](performance.md#weighted-layernorm-without-caller-setup)
+uses 17 measured replays per trial in all three dtypes.
+
 ### Optimized callers on dev38
 
 The [full FP32 replay check](VALIDATION-dev38.md) passed all 128 cases
