@@ -256,14 +256,20 @@ def make_case(op, config, dtype, generated, *, large=False):
             return out if z is None else (out + x * D) * F.silu(z)
 
         def forward(**kwargs):
+            # The optimized standalone operator can retain the unscaled
+            # history product. Include the write in the forward measurement
+            # and both saved tensors in the immutability checks.
+            if generated and hasattr(mod, "_chunk_scan_fwd_training"):
+                return mod._chunk_scan_fwd_training(**kwargs)
             out, hidden = mod._chunk_scan_fwd(**kwargs)
             return out, (hidden,)
 
         def backward(inputs, outputs, state, seeds):
             (seed,) = seeds
-            (out_x,) = state
+            out_x, *history = state
             if generated:
-                grads = mod._chunk_scan_vjp(**inputs, dout=seed, out_x=out_x)
+                saved = {"history": history[0]} if history else {}
+                grads = mod._chunk_scan_vjp(**inputs, dout=seed, out_x=out_x, **saved)
                 return tuple(
                     g.to(v.dtype) for g, v in zip(grads[: len(inputs)], inputs.values(), strict=True)
                 )
