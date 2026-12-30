@@ -185,9 +185,9 @@ body:has(#catalog:not([hidden])) { background:white }
 const runs = /*RUNS*/;
 const $ = id => document.getElementById(id);
 const names = {liger:"Liger", jvp:"JVP", fla:"Flash Linear Attention", nemo:"NeMo Speech",
-  equitriton:"EquiTriton", flaggems:"FlagGems", "generative-recommenders":"Generative Recommenders"};
+  mamba:"Mamba", equitriton:"EquiTriton", flaggems:"FlagGems", "generative-recommenders":"Generative Recommenders"};
 const scopes = {overview:"All comparisons", kernel:"Backward kernel", joint:"Joint value + gradient", jvp:"JVP kernel",
-  backward:"Full backward", "forward-backward":"Forward + backward", gpu_step:"GPU step",
+  backward:"Full backward", "forward-backward":"Forward + backward", gpu_step:"GPU step", backward_triton:"Backward Triton launches",
   forward_backward:"Forward + backward", backward_gpu:"Backward GPU activity",
   forward_jvp:"Value + JVP", training:"Training call", control:"Controls", step:"Training step"};
 const colors = {ink:"#152f3d", muted:"#526979", line:"#dce5e8", up:"#008471", down:"#c25a27", ref:"#546d9d"};

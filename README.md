@@ -92,6 +92,18 @@ python run-benchmark.py generative-recommenders --op jagged-reverse --check-only
 python run-benchmark.py generative-recommenders --op jagged-reverse
 ```
 
+## Mamba
+
+The [Mamba suite](benchmarks/mamba/) pairs individual Triton primals
+with upstream and generated reverse work. See the [kernel inventory](benchmarks/mamba/TRACKING.md).
+
+```sh
+git submodule update --init -- mamba-ref mamba-vtc
+python -m pip install -r benchmarks/mamba/requirements.txt
+python run-benchmark.py mamba --list
+python run-benchmark.py mamba --op swiglu --check-only
+```
+
 ## Artifact evaluation
 
 Use a CUDA PyTorch environment with Triton 3.9. The [benchmark requirement](requirements.txt) pins [VTC `0.1.0.dev38`](https://github.com/EnzymeAD/vtc/commit/63577cc67a7226302efb44e7ead15c5ba1355f87), which requires the exact Triton-enabled `enzyme-ad` wheel. With both wheels in one directory, run `python -m pip install --find-links /path/to/wheels -r requirements.txt`.

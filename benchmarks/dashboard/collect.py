@@ -38,7 +38,7 @@ def command(suite, quick, out):
     elif suite == "nemo":
         path = out / suite
         args += ["--config", "symmetric" if quick else "all", "--phase", "both", "--output-dir", str(path)]
-    elif suite == "equitriton":
+    elif suite in ("equitriton", "mamba"):
         args += ["--report", str(path)]
     elif suite == "generative-recommenders":
         args += ["--config", "all", "--output", str(path)]

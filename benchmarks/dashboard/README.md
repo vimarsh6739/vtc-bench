@@ -41,6 +41,9 @@ For a full sweep, initialize all pinned modules with
 [flaggems](../flaggems/requirements.txt), [equitriton](../equitriton/requirements.txt)
 and [generative-recommenders](../generative-recommenders/requirements.txt)
 in the same CUDA environment. Keep the paired libraries uninstalled.
+For the [Mamba comparisons](../mamba/) use the Transformers and
+einops versions from FLA in this shared environment. The Mamba
+standalone requirements pin the versions used for its original checks.
 
 ```sh
 python benchmarks/dashboard/collect.py full --out results/sweep
@@ -75,7 +78,9 @@ The quick selection covers Liger GEGLU, LayerNorm, RMSNorm and softmax,
 the QGDN preprocessing JVP and NeMo's symmetric RNN-T KL case.
 The full profile follows the paired cases in [the comparison drivers](../../run-benchmark.py).
 It uses every named configuration for NeMo and paired Generative Recommenders
-backwards. Other suites use one default profile per entry. FlagGems uses
+backwards. Other suites use one default profile per entry.
+Mamba records both the full backward GPU step and the sum of
+Triton backward launches for each of its 12 operators. FlagGems uses
 the tail configuration and its default dispatch precision. This excludes
 unpaired checks, model studies and parameter sweeps. EquiTriton controls
 have a separate scope. FLA measures a training call and checks finiteness

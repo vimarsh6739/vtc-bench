@@ -116,6 +116,48 @@ class Reports(unittest.TestCase):
             by_scope = {r["scope"]: r["vtc_us"] for r in rows("nemo", path.parent)}
             self.assertEqual(by_scope, {"kernel": 4, "backward": 7, "forward-backward": 13})
 
+    def test_mamba_backward_scopes(self):
+        flags = {"op": "bmm", "config": "default", "dtype": "fp32", "phase": "backward"}
+        arm = {
+            "flags": flags,
+            "inputs": "hash",
+            "active_inputs": ["b"],
+            "shapes": {},
+            "outputs": {},
+            "environment": {},
+            "errors": {"db": 0.0},
+            "runs_us": {"backward_triton": [2], "gpu_step": [5]},
+        }
+        row = {
+            "ref": dict(arm, commit="a"),
+            "vtc": dict(arm, commit="b"),
+            "vtc_over_ref": {"backward_triton": 1, "gpu_step": 1},
+        }
+        report = {
+            "protocol": 1,
+            "status": "complete",
+            "failures": [],
+            "check_only": False,
+            "benchmark": {"dirty": False},
+            "results": {"bmm/default": row},
+            "checkouts": {k: {"commit": row[k]["commit"], "dirty": False} for k in ("ref", "vtc")},
+        }
+        with TemporaryDirectory() as tmp:
+            cmd, path = command("mamba", False, Path(tmp))
+            self.assertEqual(cmd[-4:], ["--op", "all", "--report", str(path)])
+            path.write_text(json.dumps(report))
+            self.assertEqual(
+                {r["scope"]: r["ref_us"] for r in rows("mamba", path)}, {"backward_triton": 2, "gpu_step": 5}
+            )
+            row["vtc"]["inputs"] = "other"
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "inputs"):
+                list(rows("mamba", path))
+            report["check_only"] = True
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "timing report"):
+                list(rows("mamba", path))
+
     def test_every_registered_suite_has_a_plan(self):
         for suite in SUITES:
             cmd, path = command(suite, False, Path("out"))

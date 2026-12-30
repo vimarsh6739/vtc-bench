@@ -143,6 +143,35 @@ def rows(suite, path):
                         sig.get("timing_mode"),
                     ),
                 )
+    elif suite == "mamba":
+        if report["status"] != "complete" or report["check_only"] or report["failures"]:
+            raise ValueError("Expected a complete Mamba timing report")
+        if report["benchmark"]["dirty"] or any(t["dirty"] for t in report["checkouts"].values()):
+            raise ValueError("Uncommitted Mamba changes")
+        for key, r in report["results"].items():
+            a, b = checked(r["ref"]), checked(r["vtc"])
+            match(a, b, "inputs", "active_inputs", "shapes", "outputs", "flags", "environment")
+            flags = a["flags"]
+            op, config = key.split("/")
+            if (op, config, "backward") != (flags["op"], flags["config"], flags["phase"]):
+                raise ValueError("Unexpected Mamba operator, configuration or phase")
+            if set(r["vtc_over_ref"]) != {"backward_triton", "gpu_step"}:
+                raise ValueError("Missing Mamba timing scope")
+            for arm, data in (("ref", a), ("vtc", b)):
+                if data["commit"] != report["checkouts"][arm]["commit"]:
+                    raise ValueError("Inconsistent Mamba checkout")
+            for name, ratio in r["vtc_over_ref"].items():
+                # Multiple manual launches can implement a single pullback.
+                yield point(
+                    suite,
+                    op,
+                    f"{config} · {flags['dtype']}",
+                    name,
+                    a["runs_us"][name],
+                    b["runs_us"][name],
+                    ratio,
+                    (a["commit"], a["inputs"], flags, report["protocol"]),
+                )
     elif suite == "equitriton":
         if report["runner_dirty"] or any(t["dirty"] for t in report["checkouts"].values()):
             raise ValueError("Uncommitted EquiTriton changes")

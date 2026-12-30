@@ -76,3 +76,9 @@
 [submodule "generative-recommenders-vtc"]
 	path = generative-recommenders-vtc
 	url = ../generative-recommenders.git
+[submodule "mamba-ref"]
+	path = mamba-ref
+	url = ../mamba.git
+[submodule "mamba-vtc"]
+	path = mamba-vtc
+	url = ../mamba.git
