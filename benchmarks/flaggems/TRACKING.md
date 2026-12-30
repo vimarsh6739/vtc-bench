@@ -41,8 +41,9 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   renormalization, dropout, interpolation, matrix exponentials,
   inverse hyperbolic functions and real and complex moments. All 448
   repeated pairs passed after correcting the packed linear and FP32
-  sparse softmax schedules. A full dev42 rerun isolates the effect of
-  the caller changes before updating the compiler pin.
+  sparse softmax schedules. The [full dev42 rerun](performance.md#caller-changes-measured-together)
+  passed all 2,018 pairs. Geometric mean speedups were 1.2255× dense
+  and 1.2200× tail over the original generated single kernels.
 
 ### Frozen batch normalization and Triton thread locality
 

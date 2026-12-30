@@ -128,6 +128,35 @@ partition for FP32 cost 5.248 µs dense, so the original FP32 schedule
 is retained. The normalization and sparse kernels keep their original
 reduction widths and saved values.
 
+## Caller changes measured together
+
+[All 2,018 post-change pairs](measurements/caller-dev42.csv) used
+[VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
+and [these two FlagGems pins](https://github.com/vimarsh6739/vtc-bench/tree/c17d55a4c0005c62f5005c653b86293b0378225e).
+The 57 caller commits changed the GPU instructions for 138 dense and
+139 tail cases, counting every timing scope. All inputs, seeds, reference
+revisions, compilation environments and timing scopes match the baseline.
+The table below includes every single-kernel pair, including the ones
+with unchanged code. Speedup divides baseline VTC time by the new VTC
+time in each pair. A value above one means the generated kernel improved.
+
+| Single backward kernel | Dense | Tail |
+|---|---:|---:|
+| Geometric mean VTC speedup | 1.2255× | 1.2200× |
+| Median VTC speedup | 1.000× | 1.000× |
+| At least 10% less VTC time | 83 | 78 |
+| Over 10% more VTC time | 0 | 1 |
+| Sum of VTC medians, µs | 3,127.40 | 1,834.57 |
+| Median VTC / handwritten | 1.162× | 1.204× |
+| Geometric mean VTC / handwritten | 1.192× | 1.205× |
+| Faster / tied / over 2× handwritten | 205 / 21 / 139 | 219 / 16 / 130 |
+
+The one slowdown over 10% was the col2im tail (0.961 to 1.120 µs).
+The dense embedding renormalization case with duplicate flags again
+had inconsistent launch sequences after several hundred measurements.
+Both arms passed from fresh workers. The timing selection and three
+complete traces per arm remained mandatory.
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
