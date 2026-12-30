@@ -1,5 +1,8 @@
 # Generative Recommenders on VTC dev38
 
+For the latest split timings see the [eight split kernels](split-performance.md).
+The earlier study below used the `afcf7cf` split implementations.
+
 On a GeForce RTX 5090, the FP32 Helion split reverse fell from **116.098 to
 1.312 µs** (88.49×). The [single-kernel table](#one-backward-kernel-per-side)
 uses the same measurement boundary as the [current runner](README.md#measurement).
@@ -44,7 +47,9 @@ Check the launch metadata before interpreting differences near parity.
 We repeated the comparison on all 23 optimized configurations in three
 precisions. The generated reverse beat the two handwritten launches in
 all 15 jagged BMM cases and 16 of 18 weighted LayerNorm cases. All 36
-one-to-one split comparisons still favored the handwritten kernel.
+one-to-one split comparisons favored the handwritten kernel at that pin.
+The [packed row schedule](split-performance.md#results) brings the
+geometric mean for those same 36 comparisons to 0.929× handwritten time.
 
 Each case used one report on the same RTX 5090 with VTC dev38, seed 42
 and three trials of 17 replays. The input and seed hashes, launch grids
@@ -212,9 +217,12 @@ sums global atomics and reductions. Sectors are 32 bytes.
 
 ## Remaining compiler opportunities
 
-* Prove disjoint writes for jagged offsets and masks. This could replace
-  atomic additions with direct stores. Gradient initialization stays with
-  the caller. The `skip-left` case needs zeros in the skipped region.
+* The [updated split schedule](split-performance.md#what-changed-in-the-primal)
+  now exposes disjoint writes in all 63 measured cases. The earlier
+  opportunity remains for indirect offsets and masks. Proving disjoint
+  writes there could replace atomic additions with direct stores.
+  Gradient initialization stays with the caller. The `skip-left` case
+  needs zeros in the skipped region.
   Preserve aliased and strided seeds. See the
   [branch and mask reproducer](repros/split_seeds.py).
 * Let affine inputs keep their storage precision with FP64 gradients.

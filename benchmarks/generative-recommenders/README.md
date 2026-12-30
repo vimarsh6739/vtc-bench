@@ -13,6 +13,11 @@ The [weighted LayerNorm results](performance.md#weighted-layernorm-without-calle
 show the difference between kernel timings and the full graph times in
 the earlier caller study.
 
+The [split results](split-performance.md) cover all eight split kernels
+and 63 matched backward comparisons. They include a controlled
+[atomic versus store experiment](split-performance.md#separating-atomics-from-tile-size)
+and [commands for the split suite](split-performance.md#reproduction).
+
 ## Setup
 
 From the repository root, use CUDA PyTorch, NumPy and the [pinned VTC

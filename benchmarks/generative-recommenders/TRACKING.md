@@ -57,6 +57,14 @@ runs one reverse launch per side. The caller still honors
 `zeroed_grad_args` on every replay. No compiler, timer, reference pin or
 saved tensor changes were needed.
 
+The [matched dev38 results](split-performance.md) cover 21 configurations
+in three precisions. Each split and input gradient matched FP64 exactly
+with seeds 42 and 137, including replays. All 63 generated reverses improved.
+The geometric mean of VTC time divided by handwritten time fell from
+1.656× to 0.904× for backward and from 1.360× to 0.717× for the combined
+step. Seven reverses trailed by over 1%, all dense-left cases. The
+largest gap was 0.064 µs.
+
 On the earlier `afcf7cf` pin all 63 split comparisons issued atomic adds.
 At width 67 the 40 FP16 and BF16 kernels used 32-bit compare-and-swap
 loops. The [store diagnostic](repros/split_ownership.py) holds the input
@@ -118,6 +126,9 @@ The [weighted LayerNorm comparison](performance.md#weighted-layernorm-without-ca
 uses 17 measured replays per trial in all three dtypes.
 
 ### Optimized callers on dev38
+
+This earlier study used `afcf7cf`. The [split comparison](split-performance.md)
+above covers the subsequent changes to all eight split definitions.
 
 The [full FP32 replay check](VALIDATION-dev38.md) passed all 128 cases
 with seed 42. This covers 305 handwritten and 317 generated gradient
