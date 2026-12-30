@@ -92,8 +92,13 @@ It uses every named configuration for NeMo and paired Generative Recommenders
 backwards. Other suites use one default profile per entry.
 Mamba records both the full backward GPU step and the sum of
 Triton backward launches for each of its 12 operators. FlagGems uses
-the tail configuration and its default dispatch precision. This excludes
-unpaired checks, model studies and parameter sweeps. EquiTriton controls
+the tail configuration and its default dispatch precision. Its
+`--kernel-only` run sums the declared Triton launches per replay.
+The backward kernel series requires a single derivative kernel on each side
+with no replay of the primal. Other backwards appear under backward Triton
+launches. Joint value and gradient or JVP measurements include the forward
+kernels. These scopes exclude setup, allocations and gradient initialization.
+The full profile excludes unpaired checks, model studies and parameter sweeps. EquiTriton controls
 have a separate scope. In the full sweep, FLA measures a training call and checks finiteness
 only. Run its numerical tests before citing those results.
 

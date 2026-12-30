@@ -31,6 +31,21 @@ def match(a, b, *keys):
             raise ValueError(f"Reference and VTC disagree on {key}")
 
 
+def flaggems_scope(a, b, ratios):
+    """Keep setup and multi-launch comparisons out of the single-kernel series."""
+    match(a, b, "config", "timing_mode", "kernel_only")
+    phase = a["phase"]
+    expected = {phase + "_kernels"}
+    if not a["kernel_only"] or any(set(times) != expected for times in (ratios, a["runs_us"], b["runs_us"])):
+        raise ValueError("Expected a kernel-only FlagGems report")
+    if phase == "backward":
+        single = all(
+            r["kernel_scope"] and len(r["derivative"]) == 1 and not r["recomputation"] for r in (a, b)
+        )
+        return "kernel" if single else "backward_triton"
+    return {"forward_backward": "joint", "forward_jvp": "joint_jvp"}[phase]
+
+
 def point(suite, op, config, scope, a, b, ratio, control):
     """Verify the native VTC/ref ratio. Derive speedups only from the raw times."""
 
@@ -170,9 +185,12 @@ def rows(suite, path):
             match(sig, b["signature"] if liger else b, "inputs", "seed", "dtype", "phase")
             config = sig["dtype"] if liger else f"{sig['config']} · {sig['dtype']}"
             ratios = r["vtc_over_liger" if liger else "vtc_over_ref"]
+            kernel_scope = None if liger else flaggems_scope(a, b, ratios)
             for name, ratio in ratios.items():
-                scope = "joint" if name == "kernel" and sig["phase"] == "forward" else name
-                if scope == "forward_backward":
+                scope = kernel_scope or name
+                if scope == "kernel" and sig["phase"] == "forward":
+                    scope = "joint"
+                elif scope == "forward_backward":
                     scope = "forward-backward"  # Same graph boundary as NeMo.
                 yield point(
                     suite,
@@ -188,7 +206,7 @@ def rows(suite, path):
                         sig["seed"],
                         sig.get("protocol"),
                         sig.get("replay"),
-                        sig.get("timing_mode"),
+                        sig.get("timing_mode") if liger else (sig["timing_mode"], name),
                     ),
                 )
     elif suite == "mamba":

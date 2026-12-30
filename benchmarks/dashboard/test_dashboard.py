@@ -214,6 +214,42 @@ class Reports(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "timing report"):
                 list(rows("mamba", path))
 
+    def test_flaggems_kernel_scopes(self):
+        cmd, _ = command("flaggems", False, Path("out"))
+        self.assertIn("--kernel-only", cmd)
+
+        def entry(phase):
+            name = phase + "_kernels"
+            arm = dict(
+                inputs="x", seed=42, dtype="fp32", config="tail", phase=phase,
+                commit="a", errors={"dx": 0}, kernel_only=True, timing_mode="cuda_graph",
+                kernel_scope=True, derivative=["one"], recomputation=[],
+            )
+            return {
+                "ref": dict(arm, runs_us={name: [4]}),
+                "vtc": dict(arm, runs_us={name: [2]}),
+                "vtc_over_ref": {name: 0.5},
+            }
+
+        cases = {op: entry("backward") for op in ("single", "multiple", "replay", "extra")}
+        cases["multiple"]["ref"]["derivative"] = ["first", "second"]
+        cases["replay"]["vtc"]["recomputation"] = ["primal"]
+        cases["extra"]["vtc"]["kernel_scope"] = False
+        cases["joint"] = entry("forward_backward")
+        cases["jvp"] = entry("forward_jvp")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "flaggems.json"
+            path.write_text(json.dumps({"results": cases}))
+            actual = {r["op"]: r["scope"] for r in rows("flaggems", path)}
+            self.assertEqual(actual, {
+                "single": "kernel", "multiple": "backward_triton", "replay": "backward_triton",
+                "extra": "backward_triton", "joint": "joint", "jvp": "joint_jvp",
+            })
+            cases["single"]["vtc"]["runs_us"]["gpu_step"] = [20]
+            path.write_text(json.dumps({"results": cases}))
+            with self.assertRaisesRegex(ValueError, "kernel-only"):
+                list(rows("flaggems", path))
+
     def test_every_registered_suite_has_a_plan(self):
         for suite in SUITES:
             cmd, path = command(suite, False, Path("out"))

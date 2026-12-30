@@ -189,7 +189,7 @@ const runs = /*RUNS*/;
 const $ = id => document.getElementById(id);
 const names = {liger:"Liger", jvp:"JVP", fla:"FLA", nemo:"NeMo Speech",
   mamba:"Mamba", equitriton:"EquiTriton", flaggems:"FlagGems", "generative-recommenders":"Generative Recommenders"};
-const scopes = {overview:"All comparisons", kernel:"Backward kernel", joint:"Joint value + gradient", jvp:"JVP kernel",
+const scopes = {overview:"All comparisons", kernel:"Backward kernel", joint:"Joint value + gradient", joint_jvp:"Joint value + JVP", jvp:"JVP kernel",
   backward:"Full backward", "forward-backward":"Forward + backward", gpu_step:"GPU step", backward_triton:"Backward Triton launches",
   forward_backward:"Forward + backward", backward_gpu:"Backward GPU activity",
   forward_jvp:"Value + JVP", training:"Training call", control:"Controls", step:"Training step"};

@@ -50,7 +50,7 @@ def command(suite, quick, out):
     elif suite == "generative-recommenders":
         args += ["--config", "all", "--output", str(path)]
     elif suite == "flaggems":
-        args += ["--output", str(path)]
+        args += ["--kernel-only", "--output", str(path)]
     else:
         raise ValueError(f"Missing report adapter for {suite}")
     return [*RUNNER, suite, *args], path
