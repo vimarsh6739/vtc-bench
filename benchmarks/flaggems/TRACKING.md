@@ -59,6 +59,12 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   a VJP. The source ledger still identifies the original integration
   commits.
 
+* [Additional launch tests](performance.md#follow-up-checks-with-the-compiler-candidate)
+  cover addbmm, sparse row sums, permutation and the online log-softmax.
+  The latter exposed a cancellation error in the running maximum even
+  at the original tile width. Explicitly detaching only the stabilizer
+  passed all 192 checks. The full upstream tolerances remain in force.
+
 ### Frozen batch normalization and Triton thread locality
 
 The NVIDIA pullback of `batch_norm_no_update_kernel` on dev42 failed to

@@ -214,6 +214,56 @@ on both sides. Each profile passed two checked runs per dtype. The 32
 upstream quick tests include a partial channel tile, noncontiguous
 layouts and subsets of the requested gradients.
 
+## Follow-up checks with the compiler candidate
+
+[Four more changes](https://github.com/vimarsh6739/FlagGems/compare/fd041104a36a0cb575c9d3ced3d71d3e9c1675ab...4196c10f77a256a57c0168ee28b9e84d85d04425)
+use the [same compiler](https://github.com/EnzymeAD/Enzyme-JAX/commit/cecd0f996eb8aea38ee64d17439d3454e4ce423e)
+for the original and updated launches. Each pair of times gives dense
+and tail kernel microseconds on the two RTX 5090s. The updated versions
+ran twice, including the reference and FP64 checks. These comparisons
+are separate from the complete runs.
+
+| Case | Before | After | VTC caller change |
+|---|---:|---:|---|
+| Batched sum of matrix products | 45.18 / 8.19 | 15.68 / 2.88 | Add two 16 by 16 reverse tiles to the original search |
+| Sparse row sum, FP32 | 12.26 / 3.04 | 1.18 / 0.93 | Spread columns over blocks of eight |
+| Sparse row sum, FP64 | 23.87 / 4.61 | 1.34 / 0.93 | Spread columns over blocks of four |
+| Permutation | 25.86 / 17.89 | 8.22 / 1.60 | Bound the loop by the rank and use one warp |
+| Chunked log-softmax | 16.45 / 7.74 | 6.02 / 4.93 | Detach the running peak and independently tune reverse column tiles |
+
+In `addbmm`, the two generated reverse dots required 255 registers per
+thread with 48 spills in the dense case and ten spills on the tail.
+The selected tiles had no spills. A second seed passed both profiles.
+The wider upstream test includes three ragged dimensions and a second
+32-wide contraction tile. All 23 upstream quick tests passed, as did
+the 15 backward tests on dev42. The row-sum suite passed 58 with 51
+skips, including FP32 and FP64 strided cotangents. The layout and
+permute-copy suites passed 29 tests.
+
+### Cancellation at the online log-softmax maximum
+
+The added shape `(2, 4099, 3)` along axis 1 exposed a peak gradient
+error of 1.91e-5, exceeding the upstream 1e-5 absolute and relative
+limits. The running maximum rescales both terms of the online normalizer.
+Its contribution cancels when computing the final log probabilities.
+The generated reverse had accumulated the rounding error from these
+paths at the maximum. Marking just this rescaling value with
+`vtc.stop_gradient` preserves the forward arithmetic. VTC computes the
+entire derivative. It saves half as much internal history per program
+on the dense benchmark, 32,768 bytes instead of 65,536.
+
+With independent FP64 autograd, the original expression failed 7, 11,
+15 and 21 of 48 checks at widths 256, 512, 1024 and 4096 respectively.
+The revised expression passed all 192 checks. The inputs used CUDA seeds
+0 through 47, with two tied entries set to 4 whenever the seed modulo
+five was one. Both compiler versions passed all twelve upstream quick
+tests, including the added shape and fixed seeds 3 and 20.
+
+```sh
+python run-benchmark.py flaggems --op addbmm sparse_sum_rows sparse_sum_rows_double experimental_permute special_log_softmax_chunked --config tail --kernel-only
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_{addbmm,_sparse_sum_backward,vtc_experimental_layout,permute_copy,special_log_softmax}.py)
+```
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
