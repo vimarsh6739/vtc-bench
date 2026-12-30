@@ -7,6 +7,12 @@ include the strict mixed-precision failures and the independent FP64 checks.
 The [original FP32 validation report](VALIDATION.md) lists per-operator errors,
 scratch memory and the exact commits used for the full replay checks.
 
+The [dev38 validation](VALIDATION-dev38.md) covers all 128 FP32 cases.
+The [performance report](performance.md) compares the original and
+optimized callers using the same compiler. It reports single kernels,
+full backward passes and forward-plus-backward steps separately for
+the five splits, jagged BMM and weighted LayerNorm.
+
 ## Setup
 
 From the repository root, use CUDA PyTorch, NumPy and the [pinned VTC

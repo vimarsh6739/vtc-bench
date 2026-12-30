@@ -49,12 +49,45 @@ Both submodules are pinned. There are 34 paired definitions and two
 additional correctness-only definitions. The ordinary and persistent
 attention grids have separate registry entries and separate fork commits.
 
-The following totals and the upstream test table describe the
-[original integration](VALIDATION.md) on dev33. The dev38 changes
-affect 41, 50, 51, 56, 57, 58 and 75. Each still runs a single
-VTC-generated reverse kernel. Handwritten BMM and affine LayerNorm
-each use two launches, so only the five splits have single-kernel
-timing denominators.
+### Optimized callers on dev38
+
+The [full FP32 replay check](VALIDATION-dev38.md) passed all 128 cases
+with seed 42. This covers 305 handwritten and 317 generated gradient
+tensors. All 121 paired configurations replayed their backward and
+forward-plus-backward three times on each side. The largest generated
+gradient relative L2 error against FP64 was 4.38e-7.
+
+The changes affect 41, 50, 51, 56, 57, 58 and 75. Each still runs
+one VTC-generated reverse kernel. Handwritten BMM and affine LayerNorm
+each use two launches. Only the five splits allow direct comparisons
+of one backward kernel per side. See the [matched dev38 results and commands](performance.md)
+for the before and after times, hardware counters and remaining gaps.
+
+Both arms passed all 23 affected configurations at each precision
+with seeds 42 and 137. There are 42 requested gradients per seed and
+precision. The table reports the worst generated errors over both
+seeds. All split outputs and gradients matched exactly.
+
+| Input | Passing pairs | Generated gradients | Largest relative L2 | Largest relative infinity norm |
+|---|---:|---:|---:|---:|
+| FP32 | 46/46 | 84/84 | 4.51e-7 | 7.82e-7 |
+| BF16 | 46/46 | 84/84 | 0.00201 | 0.00290 |
+| FP16 | 46/46 | 84/84 | 0.000222 | 0.000428 |
+
+All 71 fork regressions and 21 CPU protocol tests passed. The targeted
+upstream checks passed 15 split cases, three fake-tracing cases, three
+LayerNorm cases and two jagged BMM cases. The two storage methods
+are included in those counts. The unchanged upstream BMM method ran
+against the fork with managed memory. The extra full-grid BMM oracle
+compared 2,153,430 rows against per-sequence FP64 autograd. The largest
+gradient relative L2 errors were 3.61e-7 in FP32 and 0.00167 in BF16.
+
+### Original integration on dev33
+
+The following totals and upstream test table describe the
+[original integration](VALIDATION.md). The full BF16 and FP16
+suites were outside the targeted dev38 rerun. Their historical
+failures remain recorded below.
 
 The 128 configurations comprise 51 single-backward cases, two more
 on the dormant grid, 64 multi-launch cases, four surrogate cases and
@@ -151,6 +184,12 @@ are discrepancies in the reference library. They need separate treatment
 when interpreting correctness failures.
 
 ### Local memory and scratch
+
+On dev38 the 69 updated configuration and dtype combinations all
+reported zero local bytes per thread and zero global scratch. The
+[hardware profiles](performance.md) also measure local traffic on
+the selected launches. The table below preserves the original
+allocations for comparison.
 
 In the [original dev33 FP32 run](VALIDATION.md), 123 of the 128 generated reverse
 launches used zero global scratch. The exceptions were the three
