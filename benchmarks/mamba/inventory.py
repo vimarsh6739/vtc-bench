@@ -63,6 +63,32 @@ def audit_api():
     return original.total()
 
 
+def primal_name(node):
+    # Some bindings peel off the forward autotuner or heuristic wrappers.
+    while isinstance(node, ast.Attribute) and node.attr == "fn":
+        node = node.value
+    return ast.unparse(node)
+
+
+def tuned_primals(tree):
+    """Resolve only module-level aliases built by triton.autotune(...)(jit)."""
+    aliases = {}
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+            continue
+        call = stmt.value
+        if (
+            isinstance(stmt.targets[0], ast.Name)
+            and isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Call)
+            and ast.unparse(call.func.func) == "triton.autotune"
+            and len(call.args) == 1
+            and not call.keywords
+        ):
+            aliases[stmt.targets[0].id] = primal_name(call.args[0])
+    return aliases
+
+
 def audit_fork():
     """Use (path, name) as the identity, including both identically named norms."""
     here = Path(__file__).resolve().parent
@@ -79,14 +105,16 @@ def audit_fork():
     defined, differentiated = set(), set()
     for path in root.rglob("*.py"):
         module = str(path.relative_to(root))
-        for node in ast.walk(ast.parse(path.read_text())):
+        tree = ast.parse(path.read_text())
+        aliases = tuned_primals(tree)
+        for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef):
                 defined.add((module, node.name))
             if isinstance(node, ast.Call) and ast.unparse(node.func) == "vtc.autodiff":
                 if not any(k.arg == "fast_math" and ast.unparse(k.value) == "True" for k in node.keywords):
                     raise RuntimeError(f"Missing fast_math in {path}:{node.lineno}")
-                # The gated norm binds the two pointer-presence heuristics at the call.
-                differentiated.add((module, ast.unparse(node.args[0]).split(".")[0]))
+                bound = primal_name(node.args[0])
+                differentiated.add((module, aliases.get(bound, bound)))
     if differentiated != expected or not expected <= defined:
         raise RuntimeError(
             f"Unbound {expected - differentiated} or missing {expected - defined}, extra {differentiated - expected}"

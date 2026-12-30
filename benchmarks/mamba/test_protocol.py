@@ -1,5 +1,6 @@
 """Run with python -m unittest discover -s benchmarks/mamba."""
 
+import ast
 import io
 import json
 import re
@@ -18,12 +19,12 @@ if __package__:
     from . import benchmark
     from .benchmark import dispatch, launch_details, pair
     from .cases import OPERATORS
-    from .inventory import audit, audit_api, audit_fork
+    from .inventory import audit, audit_api, audit_fork, tuned_primals
 else:
     import benchmark
     from benchmark import dispatch, launch_details, pair
     from cases import OPERATORS
-    from inventory import audit, audit_api, audit_fork
+    from inventory import audit, audit_api, audit_fork, tuned_primals
 
 
 class ProtocolTest(unittest.TestCase):
@@ -46,6 +47,15 @@ class ProtocolTest(unittest.TestCase):
             audit_fork(),
             (12, {"Removed": 11, "Retained, bypassed": 18, "TileLang path": 4}),
         )
+
+    def test_reverse_tuning_uses_the_same_primal(self):
+        tree = ast.parse(
+            "a = triton.autotune(configs=[], key=[])(bmm.fn)\n"
+            "b = other.autotune(configs=[])(bmm.fn)\n"
+            "c = triton.autotune(configs=[], key=[])(layer_norm.fn.fn)\n"
+            "d = triton.autotune(configs=[], key=[])(bmm.different)\n"
+        )
+        self.assertEqual(tuned_primals(tree), {"a": "bmm", "c": "layer_norm", "d": "bmm.different"})
 
     def test_training_kernels_are_runnable(self):
         ledger = Path(__file__).with_name("TRACKING.md").read_text()
