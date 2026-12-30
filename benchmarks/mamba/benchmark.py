@@ -29,6 +29,7 @@ else:
     from inventory import audit, audit_api, audit_fork
 
 ROOT = Path(__file__).resolve().parents[2]
+INLINE_PTX = {"angle-dt": "tanh.approx", "siso": "sin.approx and cos.approx"}
 FIXED_DTYPES = {"segsum": "fp32", "segsum-varlen": "fp32", "siso": "bf16"}
 DTYPES = {"fp32": "float32", "fp16": "float16", "bf16": "bfloat16"}
 
@@ -145,7 +146,8 @@ def prepare_replay(step, replay):
 
 def time_step(run, expected, dtype, targets):
     """Profile fully warmed backward or training work, including initialization."""
-    from liger.measurement import check, profile
+    from kernel_timing import profile
+    from liger.measurement import check
 
     for _ in range(5):
         run()
@@ -305,15 +307,38 @@ def run(arm, op, config, args):
         "seed": args.seed,
         "dtype": dtype_name,
         "phase": args.phase,
+        "tuning": "kernel" if args.tune_kernels else "library",
         # Packed segment indexing reads CUDA offsets on the host.
         "replay": "eager" if op == "segsum-varlen" else "graph",
     }
-    with torch.cuda.stream(torch.cuda.Stream()):
+    trials = []
+
+    def record(kernel, grid, us):
+        meta = kernel.metadata
+        proposal = {
+            "name": kernel.name,
+            "grid": list(grid),
+            "warps": meta.num_warps,
+            "stages": meta.num_stages,
+            "registers": kernel.n_regs,
+            "spills": kernel.n_spills,
+            "median_us": us,
+            "scalars": [],
+        }
+        trials.append(launch_details(proposal, kernel))
+
+    with torch.cuda.stream(torch.cuda.Stream()), ExitStack() as stack:
+        if args.tune_kernels:
+            from kernel_timing import kernel_timing
+
+            stack.enter_context(kernel_timing(record))
         case = make_case(op, config, dtype, arm == "vtc")
         flags["seeds"] = (
             "outputs" if case.consumer is None else "exp(prefix), exp(suffix), transpose(exp(segments))"
         )
         row = evaluate(case, flags, dtype, arm == "vtc", args.check_only)
+        if args.tune_kernels:
+            row["autotune_trials"] = trials
     info = torch.cuda.get_device_properties(torch.cuda.current_device())
     environment = dict(
         device=str(info.uuid),
@@ -430,6 +455,12 @@ def main():
     select.add_argument("--list", action="store_true")
     select.add_argument("--coverage", action="store_true")
     select.add_argument("--op", choices=["all", *CONFIGS], default="swiglu")
+    parser.add_argument("--no-inline-ptx", action="store_true", help="exclude angle-dt and siso")
+    parser.add_argument(
+        "--tune-kernels",
+        action="store_true",
+        help="score Triton autotune trials on both sides by named CUDA kernel time",
+    )
     parser.add_argument("--config", help="named configuration, or all")
     parser.add_argument("--dtype", choices=DTYPES, help="use FP32 by default, BF16 for SISO")
     parser.add_argument("--phase", choices=["backward", "training"], default="backward")
@@ -449,6 +480,12 @@ def main():
         return
     selected, skipped = [], {}
     for op in CONFIGS if args.op == "all" else (args.op,):
+        if args.no_inline_ptx and op in INLINE_PTX:
+            reason = f"Original primal uses inline PTX ({INLINE_PTX[op]})"
+            if args.op != "all":
+                parser.error(reason)
+            skipped[op] = reason
+            continue
         if op in FIXED_DTYPES and args.dtype not in (None, FIXED_DTYPES[op]):
             reason = (
                 "SISO requires BF16 activations to match the handwritten BF16 state dot"

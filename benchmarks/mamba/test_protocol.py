@@ -91,6 +91,15 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual({op for op, _ in selected}, set(OPERATORS) - skipped)
             self.assertTrue(flags.check_only)
 
+    def test_triton_only_sweep(self):
+        argv = ["mamba", "--op", "all", "--config", "all", "--no-inline-ptx", "--tune-kernels"]
+        with patch.object(sys, "argv", argv), patch.object(benchmark, "compare") as compare:
+            benchmark.main()
+        selected, flags, skipped = compare.call_args.args
+        self.assertEqual(set(skipped), {"siso", "angle-dt"})
+        self.assertEqual({op for op, _ in selected}, set(OPERATORS) - set(skipped))
+        self.assertTrue(flags.tune_kernels)
+
     def test_single_incompatible_precision_is_an_error(self):
         with (
             patch.object(sys, "argv", ["mamba", "--op", "siso", "--dtype", "fp32"]),

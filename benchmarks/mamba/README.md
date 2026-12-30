@@ -188,6 +188,24 @@ both workers use eager replay. The measurement is the median of three
 medians, each over the middle 17 of 29 replays. The final replay must
 still pass the numerical checks.
 
+For a pure Triton sweep, skip the two primals containing inline PTX.
+To rank candidates by device kernel time, run the following command.
+
+```sh
+python run-benchmark.py mamba --op all --config all --no-inline-ptx --tune-kernels \
+  --report results/mamba-kernel-tuning.json
+```
+
+`--tune-kernels` keeps each side's Triton configurations and keys, but
+replaces the timing callback in both isolated workers. Each candidate
+runs with its normal hooks and buffer resets. Only the named CUDA kernel
+counts toward its score, using the middle 17 of 29 graph replays.
+The worker bypasses Triton's on-disk timing cache for this mode.
+`autotune_trials` records the measured candidates, including forward
+kernels. A cached choice in the same worker may need no further trials.
+Use `backward_triton` for the final comparison. The timer and validation
+of the selected kernels are identical with and without the option.
+
 The default output is `results/mamba.json`. Use a separate `--report`
 for each run. The JSON is updated atomically before every cold case.
 The `status` field is `running`, `complete` or `failed`. An interrupted
