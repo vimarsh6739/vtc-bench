@@ -110,11 +110,11 @@ def compare(before, after):
         raise ValueError("Expected the same cases in each series")
     for key in sorted(baseline):
         a, b = baseline[key], updated[key]
-        if a.controls != b.controls or len(a.trials) != len(b.trials):
-            raise ValueError(f"{key} changed inputs, stack or repetitions")
         scopes = a.trials[0][0].keys()
         if any(t.keys() != scopes for entry in (a, b) for r in entry.trials for t in r):
-            raise ValueError(f"{key} changed timing scopes")
+            raise ValueError(f"{key} changed timing scopes. Run both revisions with the same timer.")
+        if a.controls != b.controls or len(a.trials) != len(b.trials):
+            raise ValueError(f"{key} changed inputs, stack, timer or repetitions")
         for scope in sorted(scopes):
             # The primary comparison is direct before/after VTC time. Show
             # both paired baselines to make reference tuning changes visible.

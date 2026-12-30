@@ -1,9 +1,13 @@
 # Generative Recommenders on VTC dev38
 
 On a GeForce RTX 5090, the FP32 Helion split reverse fell from **116.098 to
-1.312 µs** (88.49×). The optimized jagged BMM backward beat the handwritten
-implementation in 13 of 15 cases. Large weighted LayerNorm has the largest
-remaining backward gap, up to 4.99 µs per call.
+1.312 µs** (88.49×). The [single-kernel table](#one-backward-kernel-per-side)
+uses the same measurement boundary as the [current runner](README.md#measurement).
+
+The full backward and step tables below document the earlier caller study.
+They include gradient initialization, copies and conversions. In particular,
+the large weighted LayerNorm graph gap includes work outside the reverse
+kernel. Use the current runner to compare derivative kernels.
 
 We measured the [changes in the VTC fork](https://github.com/vimarsh6739/generative-recommenders/compare/d7861a5...afcf7cf)
 on 23 configurations of seven primals in three precisions. Both VTC
@@ -152,9 +156,9 @@ sums global atomics and reductions. Sectors are 32 bytes.
 ## Remaining compiler opportunities
 
 * Prove disjoint writes for jagged offsets and masks. This could replace
-  atomic additions with direct stores and eventually avoid a separate
-  zero fill when coverage is complete. The `skip-left` case needs zeros
-  in the skipped region. Preserve aliased and strided seeds. See the
+  atomic additions with direct stores. Gradient initialization stays with
+  the caller. The `skip-left` case needs zeros in the skipped region.
+  Preserve aliased and strided seeds. See the
   [branch and mask reproducer](repros/split_seeds.py).
 * Let affine inputs keep their storage precision with FP64 gradients.
   Dev38 supports FP16 or BF16 inputs with FP32 gradients. A wider option

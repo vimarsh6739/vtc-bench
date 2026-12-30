@@ -205,7 +205,12 @@ def main():
     parser.add_argument("--config", action="append", default=[], help="variant name or all")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--dtype", choices=["float32", "float16", "bfloat16"], default="float32")
-    parser.add_argument("--mode", choices=["backward", "step"], default="backward")
+    parser.add_argument(
+        "--mode",
+        choices=["backward", "step"],
+        default="backward",
+        help="time derivative kernels alone or with forward kernels, excluding caller setup in both modes",
+    )
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument(
         "--check-replays",

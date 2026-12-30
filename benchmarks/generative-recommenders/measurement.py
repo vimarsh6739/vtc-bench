@@ -121,77 +121,96 @@ def validate_replays(call, check, scope, *, eager=False):
     return {"backend": "eager" if eager else "cuda-graph", "count": 3}
 
 
-def measure(call, target, check, repetitions):
-    """Record only replays. Separate the entire graph span from a single kernel."""
+def timed_event_indices(pattern, forward_names, backward_names):
+    """Match the checked launches in order, including repeated names."""
+    targets = [*forward_names, *backward_names]
+    indices = [i for i, name in enumerate(pattern) if name in targets]
+    if [pattern[i] for i in indices] != targets:
+        raise RuntimeError(f"Expected CUDA launches {targets}, got {pattern}")
+    if not backward_names:
+        # The four addmm references use ATen reductions and GEMMs with
+        # no caller-allocated gradient buffers. Include their entire device
+        # sequence, including library-internal work, after the primal.
+        start = indices[-1] + 1 if indices else 0
+        if start == len(pattern):
+            raise RuntimeError("Missing ATen backward events")
+        indices.extend(range(start, len(pattern)))
+    return indices
+
+
+def replay_groups(events, repetitions, *, eager):
+    """Require complete measured replays even if CUPTI missed the start of warmup."""
+    events = sorted(events, key=lambda e: e.time_range.start)
+    device = [e for e in events if e.device_type == torch.autograd.DeviceType.CUDA]
+    if eager:
+        size, remainder = divmod(len(device), repetitions)
+        if not size or remainder:
+            raise RuntimeError("Incomplete eager CUDA event capture")
+        return [device[i : i + size] for i in range(0, len(device), size)]
+
+    # Kineto assigns each graph launch's correlation ID to all its device
+    # events. Exclude only the last warmup, even if its first event is absent.
+    launches = [e.id for e in events if e.name.startswith("cudaGraphLaunch")]
+    if len(launches) != repetitions + 1 or len(set(launches)) != len(launches):
+        raise RuntimeError("Incomplete CUDA graph launch capture. Check CUPTI availability.")
+    groups = {key: [] for key in launches[1:]}
+    for event in device:
+        if event.id == launches[0]:
+            continue
+        if event.id not in groups:
+            raise RuntimeError(f"Unexpected device event outside graph replay: {event.name}")
+        groups[event.id].append(event)
+    if not all(groups.values()):
+        raise RuntimeError("Missing device events for a measured CUDA graph replay")
+    return list(groups.values())
+
+
+def measure(call, forward_names, backward_names, scope, check, repetitions, *, eager=False):
+    """Replay the complete computation, timing just the selected device events."""
     from torch.profiler import ProfilerActivity, profile
 
-    graph, captured = capture_graph(call)
-    graph.replay()
-    check(captured)
-    samples = {"graph": []}
-    if target:
-        samples["kernel"] = []
+    if eager:
+        # Helion split reads two offsets on the host in its forward.
+        replay = call
+    else:
+        graph, captured = capture_graph(call)
+
+        def replay():
+            graph.replay()
+            return captured
+
+    check(replay())
+    samples = []
     pattern = None
     for _ in range(3):
-        for _ in range(5):
-            graph.replay()
+        for _ in range(5 if eager else 4):
+            replay()
         torch.cuda.synchronize()
         with profile(activities=[ProfilerActivity.CUDA]) as capture:
+            if not eager:
+                # Long suites can lose the first device event when the
+                # profiler starts. Keep the fifth warmup inside the capture.
+                replay()
+                torch.cuda.synchronize()
             for _ in range(repetitions):
-                graph.replay()
+                result = replay()
             torch.cuda.synchronize()
-        events = sorted(
-            (e for e in capture.events() if e.device_type == torch.autograd.DeviceType.CUDA),
-            key=lambda e: e.time_range.start,
-        )
-        size, remainder = divmod(len(events), repetitions)
-        if not size or remainder:
-            raise RuntimeError("Incomplete CUDA event capture. Check CUPTI availability.")
+        groups = replay_groups(capture.events(), repetitions, eager=eager)
         if pattern is None:
-            pattern = [e.name for e in events[:size]]
-        if [e.name for e in events] != pattern * repetitions:
-            raise RuntimeError("CUDA launch sequence changed between graph replays")
-        if target and pattern.count(target) != 1:
-            raise RuntimeError(f"Expected one {target} per replay, got {pattern}")
-        trial = {label: [] for label in samples}
-        for i in range(repetitions):
-            group = events[i * size : (i + 1) * size]
-            trial["graph"].append(max(e.time_range.end for e in group) - group[0].time_range.start)
-            if target:
-                trial["kernel"].append(group[pattern.index(target)].time_range.elapsed_us())
-        for label in samples:
-            samples[label].append(median(trial[label]))
-    check(captured)
+            pattern = [e.name for e in groups[0]]
+            indices = timed_event_indices(pattern, forward_names, backward_names)
+        if any([e.name for e in group] != pattern for group in groups):
+            raise RuntimeError("CUDA launch sequence changed between replays")
+        # Sum within each replay so a multi-launch derivative contributes
+        # one observation. Never subtract a separately estimated fill time.
+        samples.append(median(sum(group[i].time_range.elapsed_us() for i in indices) for group in groups))
+        check(result)
     return dict(
-        timer="cuda-graph-profiler",
+        timer="eager-kernel-events" if eager else "cuda-graph-kernel-events",
         events=pattern,
-        runs_us=samples,
-        median_us={k: median(v) for k, v in samples.items()},
-    )
-
-
-def measure_host_step(call, check, repetitions):
-    """Include the host synchronization in forward for APIs that require one."""
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    samples = []
-    for _ in range(3):
-        for _ in range(5):
-            call()
-        torch.cuda.synchronize()
-        trial = []
-        for _ in range(repetitions):
-            start.record()
-            captured = call()
-            end.record()
-            end.synchronize()
-            trial.append(start.elapsed_time(end) * 1000)
-        check(captured)
-        samples.append(median(trial))
-    return dict(
-        timer="eager-cuda-events",
-        runs_us={"step": samples},
-        median_us={"step": median(samples)},
+        timed_event_indices=indices,
+        runs_us={scope: samples},
+        median_us={scope: median(samples)},
     )
 
 
@@ -367,12 +386,19 @@ def _evaluate(op, config, dtype, seed, generated, mode, repetitions, check_repla
     if mode != "check":
         if not spec.paired:
             raise ValueError(f"{op} has no handwritten backward")
-        call = run_backward if mode == "backward" else run_step
-        target = backward_names[0] if mode == "backward" and spec.single else None
-        if op == "helion-split" and mode == "step":
-            row.update(measure_host_step(call, check, repetitions))
-        else:
-            row.update(measure(call, target, check, repetitions))
+        step = mode == "step"
+        scope = "step_kernels" if step else "kernel" if spec.single else "backward_kernels"
+        row.update(
+            measure(
+                run_step if step else run_backward,
+                forward_names if step else (),
+                backward_names,
+                scope,
+                check,
+                repetitions,
+                eager=step and op == "helion-split",
+            )
+        )
     if before != fingerprint(inputs.values()) or seed_hash != fingerprint(seeds):
         raise AssertionError("Input or cotangent mutated")
     return row

@@ -90,6 +90,18 @@ class CompareTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Repeated report"):
             list(compare([self.before, self.before], [self.report("after", 4)]))
 
+    def test_graph_and_kernel_reports_do_not_mix(self):
+        path = self.report("kernel-only", 4)
+        data = json.loads(path.read_text())
+        for arm in ("ref", "vtc"):
+            row = data[arm]["rows"][0]
+            row["timer"] = "cuda-graph-kernel-events"
+            del row["median_us"]["graph"], row["runs_us"]["graph"]
+        data["comparisons"] = pair(data["ref"], data["vtc"], data["request"])
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "changed timing scopes"):
+            list(compare([self.before], [path]))
+
     def test_invalid_gradient(self):
         path = self.report("after", 4)
         data = json.loads(path.read_text())

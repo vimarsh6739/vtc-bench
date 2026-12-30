@@ -49,6 +49,17 @@ Both submodules are pinned. There are 34 paired definitions and two
 additional correctness-only definitions. The ordinary and persistent
 attention grids have separate registry entries and separate fork commits.
 
+### Kernel timing
+
+[Both timing modes](README.md#measurement) run the original caller and
+exclude its gradient initialization, copies and conversions from the
+kernel ratio. The caller honors `zeroed_grad_args` on every launch.
+The first exclusive write can overwrite a gradient. Atomic reductions
+and skipped elements can still depend on its initial value.
+Multi-launch comparisons include every derivative launch, including
+both occurrences of the embedding backward. The [earlier graph
+results](performance.md#full-backward) include caller setup.
+
 ### Optimized callers on dev38
 
 The [full FP32 replay check](VALIDATION-dev38.md) passed all 128 cases
@@ -912,7 +923,7 @@ paired broadcast case passed at maximum relative L2 1.44e-7 for VTC and
 1.87e-7 for the reference. All four remaining pairs passed. The largest error was in the split-K case,
 about 4.81e-7 for VTC and 2.33e-6 for the reference on the final grid. The split-K
 reference accumulates into FP32 buffers with atomics and copies the
-results to their destination dtypes. Both copies are included in timing.
+results to their destination dtypes. The original graph timer included both copies.
 
 **41, loop-carried pointers**. With a static reduction length the
 generated code initially kept 98,304 global scratch bytes per program
@@ -991,8 +1002,8 @@ uses the same primal with a power-of-two bound on the ragged interval,
 SiLU. The forward still uses its original dynamic bounds. Q/K/V shadows
 accumulate in FP32 and the replay casts at each load to keep the original
 dot types. Copies into the requested destination views allow the fused
-preprocessing caller to write a single packed allocation. These copies
-and gradient initialization count towards the backward graph span.
+preprocessing caller to write a single packed allocation. The earlier backward
+graph measurement included these copies and gradient initialization.
 
 The initial paired 4-sequence case matched FP64 to 1.87e-7 relative L2
 or better in all outputs and gradients. The 128-wide, 548-token probe
