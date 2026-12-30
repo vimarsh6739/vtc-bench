@@ -22,6 +22,17 @@ OPERATORS = {
 }
 CONFIGS = {op: configs for op, (_, configs) in OPERATORS.items()}
 
+# Isolated Mamba2 stages for a 2,048-token sequence and d_model=1,024.
+# Expansion by two gives 32 heads of width 64. The state has width 128,
+# one group and eight 256-token chunks. Keep the short SwiGLU tail and
+# the Mamba3-only operators in the original shape sweeps.
+MAMBA2_CONFIGS = {
+    op: CONFIGS[op] for op in (
+        "gated-norm", "layer-norm", "bmm", "state-passing", "chunk-cumsum", "chunk-state", "chunk-scan"
+    )
+}
+MAMBA2_CONFIGS["swiglu"] = ("default",)
+
 
 @dataclass
 class Case:
@@ -36,9 +47,14 @@ class Case:
     consumer: Callable | None = None
 
 
-def make_case(op, config, dtype, generated, *, large=False):
+def make_case(op, config, dtype, generated, *, large=False, mamba2=False):
     import torch
     from torch.nn import functional as F
+
+    if mamba2:
+        if config not in MAMBA2_CONFIGS.get(op, ()):
+            raise ValueError(f"No Mamba2 shape for {op}/{config}")
+        large = True
 
     def rand(*shape):
         return torch.randn(shape).to(dtype)
@@ -50,16 +66,17 @@ def make_case(op, config, dtype, generated, *, large=False):
             x, y = xy.chunk(2, -1)
             return F.silu(x) * y
 
-        xy = rand(2048 if large else 257, 2 * (512 if config == "default" else 129))
+        width = 2048 if mamba2 else (512 if config == "default" else 129)
+        xy = rand(2048 if large else 257, 2 * width)
         return Case({"xy": xy}, oracle, lambda xy: swiglu(xy), ("_swiglu_bwd_kernel",))
 
     if op == "gated-norm":
         from mamba_ssm.ops.triton.layernorm_gated import layernorm_fn
 
-        width = 512
+        width = 2048 if mamba2 else 512
         before = config != "pre-gate"
         rms = config != "no-gate"
-        group = 64 if rms else width
+        group = 64 if rms and not mamba2 else width
         data = {"x": rand(2048 if large else 193, width), "weight": torch.randn(width)}
         if config != "pre-gate":
             data["bias"] = torch.randn(width)
@@ -85,6 +102,8 @@ def make_case(op, config, dtype, generated, *, large=False):
         from mamba_ssm.ops.triton.layer_norm import layer_norm_fn
 
         shape = (2048, 1024) if large else (131, 384)
+        if mamba2:
+            shape = (2048, 2048)
         data = {"x": rand(*shape), "weight": torch.randn(shape[-1])}
         parallel = config == "parallel"
         rms = config == "rms"
@@ -118,6 +137,8 @@ def make_case(op, config, dtype, generated, *, large=False):
 
         chunk_size = 128 if large else 64
         shape = (2, 1024, 2, 64) if large else (2, 103, 2, 48)
+        if mamba2:
+            chunk_size, shape = 256, (2, 2048, 1, 128)
         count = (shape[1] + chunk_size - 1) // chunk_size
         data = {"a": rand(*shape), "b": rand(*shape)}
         both = config == "both"
@@ -155,6 +176,8 @@ def make_case(op, config, dtype, generated, *, large=False):
         from mamba_ssm.ops.triton.ssd_state_passing import state_passing
 
         count, heads, dim = (16, 8, 4096) if large else (7, 4, 257)
+        if mamba2:
+            count, heads, dim = 8, 32, 64 * 128
         data = {"states": rand(2, count, heads, dim), "dA_chunk_cumsum": -torch.rand(2, heads, count)}
         if config != "no-init":
             data["initial_states"] = rand(2, heads, dim)
@@ -173,6 +196,8 @@ def make_case(op, config, dtype, generated, *, large=False):
         from mamba_ssm.ops.triton import ssd_chunk_state as mod
 
         c, count, heads = (128, 8, 16) if large else (64, 2, 5)
+        if mamba2:
+            c, count, heads = 256, 8, 32
         softplus = config != "no-bias"
         limit = (0.125, 1.75)
         data = {"dt": rand(2, count * c - 25, heads), "A": -torch.rand(heads)}
@@ -204,26 +229,34 @@ def make_case(op, config, dtype, generated, *, large=False):
 
         return Case(data, oracle, forward, ("_chunk_cumsum_bwd_kernel",), backward)
 
+    if op in ("chunk-state", "chunk-scan"):
+        heads, groups = (32, 1) if mamba2 else (4, 2)
+        if mamba2:
+            count, c, n, p = 8, 256, 128, 64
+        elif large:
+            count, c, n, p = 8, 128, 64, 64
+        else:
+            count, c, n, p = 2, 64, 32, 48 if op == "chunk-state" else 32
+
     if op == "chunk-state":
         from mamba_ssm.ops.triton.ssd_chunk_state import chunk_state
 
-        count, c, n, p = (8, 128, 64, 64) if large else (2, 64, 32, 48)
         length = count * c - (0 if config == "default" else 25)
-        steps = torch.rand(2, 4, count, c)
+        steps = torch.rand(2, heads, count, c)
         data = {
-            "B": rand(2, length, 2, n) * 0.2,
-            "x": rand(2, length, 4, p),
+            "B": rand(2, length, groups, n) * 0.2,
+            "x": rand(2, length, heads, p),
             "dt": steps,
             "dA_cumsum": -(0.01 + steps * 0.1).cumsum(-1),
         }
 
         def oracle(B, x, dt, dA_cumsum):
             padded = count * c - length
-            b = F.pad(B.repeat_interleave(2, dim=2), (0, 0, 0, 0, 0, padded))
+            b = F.pad(B.repeat_interleave(heads // groups, dim=2), (0, 0, 0, 0, 0, padded))
             u = F.pad(x, (0, 0, 0, 0, 0, padded))
             factor = dt * (dA_cumsum[..., -1:] - dA_cumsum).exp()
             return torch.einsum(
-                "bhct,bcthp,bcthn->bchpn", factor, u.reshape(2, count, c, 4, p), b.reshape(2, count, c, 4, n)
+                "bhct,bcthp,bcthn->bchpn", factor, u.reshape(2, count, c, heads, p), b.reshape(2, count, c, heads, n)
             )
 
         return Case(data, oracle, chunk_state, ("_chunk_state_bwd_dx_kernel", "_chunk_state_bwd_db_kernel"))
@@ -231,26 +264,25 @@ def make_case(op, config, dtype, generated, *, large=False):
     if op == "chunk-scan":
         from mamba_ssm.ops.triton import ssd_chunk_scan as mod
 
-        count, c, n, p = (8, 128, 64, 64) if large else (2, 64, 32, 32)
-        steps = torch.rand(1, 4, count, c)
+        steps = torch.rand(1, heads, count, c)
         data = {
-            "cb": rand(1, count, 2, c, c) * 0.2,
-            "x": rand(1, count * c, 4, p),
+            "cb": rand(1, count, groups, c, c) * 0.2,
+            "x": rand(1, count * c, heads, p),
             "dt": steps,
             "dA_cumsum": -(0.01 + 0.1 * steps).cumsum(-1),
-            "C": rand(1, count * c, 2, n) * 0.2,
-            "states": rand(1, count, 4, p, n) * 0.2,
+            "C": rand(1, count * c, groups, n) * 0.2,
+            "states": rand(1, count, heads, p, n) * 0.2,
         }
         gated = config == "default"
         if gated:
-            data.update(D=torch.randn(4, p), z=rand(1, count * c, 4, p))
+            data.update(D=torch.randn(heads, p), z=rand(1, count * c, heads, p))
 
         def oracle(cb, x, dt, dA_cumsum, C, states, D=None, z=None):
             a = dA_cumsum.transpose(1, 2)
             coeff = (a.unsqueeze(-1) - a.unsqueeze(-2)).exp().tril()
-            weights = cb.repeat_interleave(2, dim=2) * coeff * dt.transpose(1, 2).unsqueeze(-2)
-            local = torch.einsum("bchij,bcjhp->bcihp", weights, x.reshape(1, count, c, 4, p))
-            query = C.repeat_interleave(2, dim=2).reshape(1, count, c, 4, n)
+            weights = cb.repeat_interleave(heads // groups, dim=2) * coeff * dt.transpose(1, 2).unsqueeze(-2)
+            local = torch.einsum("bchij,bcjhp->bcihp", weights, x.reshape(1, count, c, heads, p))
+            query = C.repeat_interleave(heads // groups, dim=2).reshape(1, count, c, heads, n)
             history = torch.einsum("bchi,bcihn,bchpn->bcihp", a.exp(), query, states)
             out = (local + history).reshape_as(x)
             return out if z is None else (out + x * D) * F.silu(z)
@@ -279,8 +311,8 @@ def make_case(op, config, dtype, generated, *, large=False):
             if gated:
                 dz, seed, dD, da = mod._chunk_scan_bwd_dz(x, inputs["z"], out_x, seed, c, D=D)
             dprev = mod._chunk_scan_bwd_dstates(query, a, seed, dtype=prev.dtype)
-            dq = mod._chunk_scan_bwd_dC(prev, a, seed, ngroups=2).to(query.dtype)
-            dcb = mod._chunk_scan_bwd_dcb(x, dt, a, seed, ngroups=2).to(cb.dtype)
+            dq = mod._chunk_scan_bwd_dC(prev, a, seed, ngroups=groups).to(query.dtype)
+            dcb = mod._chunk_scan_bwd_dcb(x, dt, a, seed, ngroups=groups).to(cb.dtype)
             dx, ddt = mod._chunk_scan_bwd_dx(cb, x, dt, a, seed, D=D)
             if gated:
                 da -= ddt * dt

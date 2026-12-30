@@ -134,6 +134,31 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(set(skipped), {"siso", "angle-dt"})
         self.assertEqual(len(selected), 22)
 
+    def test_mamba2_shapes(self):
+        for dtype in ("bf16", "fp16", "fp32"):
+            argv = ["mamba", "--op", "all", "--config", "all", "--mamba2", "--dtype", dtype]
+            with patch.object(sys, "argv", argv), patch.object(benchmark, "compare") as compare:
+                benchmark.main()
+            selected, flags, skipped = compare.call_args.args
+            self.assertEqual(flags.shape, "model")
+            self.assertEqual(set(skipped), {"angle-dt", "siso", "segsum", "segsum-varlen", "swiglu/tail"})
+            self.assertEqual(len(selected), 17)
+            self.assertEqual(len(set(selected)), 17)
+            self.assertIn(("chunk-state", "tail"), selected)
+            self.assertIn(("chunk-scan", "plain"), selected)
+            self.assertNotIn(("swiglu", "tail"), selected)
+
+    def test_mamba2_rejects_unsupported_shapes(self):
+        for other in (["--large"], ["--op", "segsum"], ["--op", "swiglu", "--config", "tail"]):
+            with (
+                patch.object(sys, "argv", ["mamba", "--mamba2", *other]),
+                patch.object(benchmark, "compare") as compare,
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                benchmark.main()
+            compare.assert_not_called()
+
     def test_single_incompatible_precision_is_an_error(self):
         with (
             patch.object(sys, "argv", ["mamba", "--op", "siso", "--dtype", "fp32"]),

@@ -19,10 +19,10 @@ from statistics import median
 from unittest.mock import patch
 
 if __package__:
-    from .cases import CONFIGS, OPERATORS, make_case
+    from .cases import CONFIGS, MAMBA2_CONFIGS, OPERATORS, make_case
     from .inventory import audit, audit_api, audit_fork
 else:
-    from cases import CONFIGS, OPERATORS, make_case
+    from cases import CONFIGS, MAMBA2_CONFIGS, OPERATORS, make_case
     from inventory import audit, audit_api, audit_fork
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -275,11 +275,12 @@ def run(arm, op, config, args):
     torch.manual_seed(args.seed)
     dtype_name = args.dtype or FIXED_DTYPES.get(op, "fp32")
     dtype = getattr(torch, DTYPES[dtype_name])
+    model = getattr(args, "shape", None) == "model"
     flags = {
         "op": op,
         "primal": OPERATORS[op][0],
         "config": config,
-        "large": args.large,
+        "large": args.large or model,
         "seed": args.seed,
         "dtype": dtype_name,
         "phase": args.phase,
@@ -287,6 +288,8 @@ def run(arm, op, config, args):
         # Packed segment indexing reads CUDA offsets on the host.
         "replay": "eager" if op == "segsum-varlen" else "graph",
     }
+    if model:
+        flags["shape"] = "model"
     trials = []
 
     def record(kernel, grid, us):
@@ -308,7 +311,7 @@ def run(arm, op, config, args):
             from kernel_timing import kernel_timing
 
             stack.enter_context(kernel_timing(record))
-        case = make_case(op, config, dtype, arm == "vtc", large=args.large)
+        case = make_case(op, config, dtype, arm == "vtc", large=args.large, mamba2=model)
         flags["seeds"] = (
             "outputs" if case.consumer is None else "exp(prefix), exp(suffix), transpose(exp(segments))"
         )
@@ -431,7 +434,12 @@ def main():
     select.add_argument("--list", action="store_true")
     select.add_argument("--coverage", action="store_true")
     select.add_argument("--op", choices=["all", *CONFIGS], default="swiglu")
-    parser.add_argument("--large", action="store_true", help="use larger shapes for the pure Triton subset")
+    shapes = parser.add_mutually_exclusive_group()
+    shapes.add_argument("--large", action="store_true", help="use larger shapes for the pure Triton subset")
+    shapes.add_argument(
+        "--mamba2", action="store_const", const="model", dest="shape",
+        help="use Mamba2 dimensions with 32 heads, one group and 256-token chunks",
+    )
     parser.add_argument("--no-inline-ptx", action="store_true", help="exclude angle-dt and siso")
     parser.add_argument(
         "--tune-kernels",
@@ -457,8 +465,14 @@ def main():
         return
     selected, skipped = [], {}
     for op in CONFIGS if args.op == "all" else (args.op,):
-        if (args.no_inline_ptx or args.large) and op in INLINE_PTX:
+        if (args.no_inline_ptx or args.large or args.shape) and op in INLINE_PTX:
             reason = f"Original primal uses inline PTX ({INLINE_PTX[op]})"
+            if args.op != "all":
+                parser.error(reason)
+            skipped[op] = reason
+            continue
+        if args.shape == "model" and op not in MAMBA2_CONFIGS:
+            reason = f"No Mamba2 shape for {op}"
             if args.op != "all":
                 parser.error(reason)
             skipped[op] = reason
@@ -474,7 +488,11 @@ def main():
             skipped[op] = reason
             print(f"Skipping {op} for {args.dtype}. {reason}.")
             continue
-        options = CONFIGS[op]
+        options = MAMBA2_CONFIGS[op] if args.shape == "model" else CONFIGS[op]
+        if args.config == "all":
+            for config in CONFIGS[op]:
+                if config not in options:
+                    skipped[f"{op}/{config}"] = "No separate Mamba2 shape for this configuration"
         if args.config not in (None, "all", *options):
             parser.error(f"Unknown configuration {args.config} for {op}")
         selected.extend((op, c) for c in (options if args.config == "all" else (args.config or options[0],)))

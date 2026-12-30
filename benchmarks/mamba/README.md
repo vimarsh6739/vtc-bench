@@ -258,6 +258,20 @@ equations, checks and measurement boundaries. Keep their reports separate.
 | Chunk scan | One batch of 1,024 tokens, four heads, two groups |
 | Segment sums | 2,048 tokens, or 2,041 in the unaligned packed case |
 
+Use `--mamba2` for a separate sweep of 17 operator configurations at
+Mamba2 dimensions. The hidden width is 1,024 with expansion by two,
+32 heads of width 64, a single group, state width 128 and eight chunks
+of 256 tokens. Chunk state and cumsum also cover sequences 25 tokens
+short of the last chunk boundary.
+The sweep covers individual operators. It omits the small SwiGLU tail
+and the Mamba3 operators. Do not combine its ratios with either table
+of smaller shapes.
+
+```sh
+python run-benchmark.py mamba --mamba2 --op all --config all --dtype bf16 \
+  --phase training --tune-kernels --report results/mamba2-bf16.json
+```
+
 BMM, chunk cumsum, chunk state and chunk scan use 128-token chunks.
 Both scan and state use head and state dimensions of 64.
 
