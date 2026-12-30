@@ -36,6 +36,14 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   error 1.1722e-5 against the 1e-5 bound. It was rejected. The selected
   launch changes only the number of independent rows.
 
+* The [fourth caller update](performance.md#caller-changes) covers
+  convolution and attention tiles, linear algebra, sparse operations,
+  renormalization, dropout, interpolation, matrix exponentials,
+  inverse hyperbolic functions and real and complex moments. All 448
+  repeated pairs passed after correcting the packed linear and FP32
+  sparse softmax schedules. A full dev42 rerun isolates the effect of
+  the caller changes before updating the compiler pin.
+
 ### Frozen batch normalization and Triton thread locality
 
 The NVIDIA pullback of `batch_norm_no_update_kernel` on dev42 failed to

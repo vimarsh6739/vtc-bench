@@ -97,6 +97,37 @@ runs of that cached choice had a median of 1.120 µs. The table includes
 this regression. All times refer to derivative kernels. Split weight
 normalization, for example, has multiple launches and is diagnostic.
 
+Four fresh tuning runs per arm on the same GPU selected different tiles.
+Across those runs the col2im tail median was 1.040 µs for both tuners.
+The im2col tail median fell from 4.976 to 2.624 µs. The original and
+new runs retained the same candidates and keys.
+
+The [fourth group](https://github.com/vimarsh6739/FlagGems/compare/fd1a6d8b0...ac66679aa)
+covers 112 cases with two runs per profile. All 448 timed comparisons
+passed. Independent tail checks with seed 43 covered all 112 defaults
+and 52 alternate FP16 or BF16 combinations. The benchmark used exactly
+the same numerical limits for all four groups.
+
+| Case | Dense before | Dense after | Tail before | Tail after |
+|---|---:|---:|---:|---:|
+| FP64 dilated 2D convolution | 132.512 | 8.016 | 98.593 | 6.208 |
+| FP64 staged matrix exponential | 105.345 | 39.009 | 99.201 | 37.601 |
+| FP64 im2col joint gradients | 94.849 | 19.440 | 87.841 | 16.000 |
+| Linear with weight transpose | 85.664 | 64.833 | 55.808 | 51.553 |
+| Causal attention | 48.929 | 26.960 | 35.008 | 12.992 |
+| Matrix-vector product | 38.912 | 11.744 | 2.784 | 1.488 |
+| Strided renormalization | 33.889 | 3.904 | 24.352 | 2.848 |
+| FP64 sparse softmax, dense dimension | 33.120 | 24.800 | 12.640 | 6.240 |
+| FP32 sparse softmax, dense dimension | 2.048 | 2.032 | 1.344 | 1.344 |
+| Complex standard deviation and mean | 50.720 | 45.584 | 20.192 | 17.921 |
+
+The initial four-warp packed linear tile regressed to 98.417 µs dense.
+The selected two-warp pipeline has three stages. The sparse softmax
+change partitions independent inner positions only for FP64. A similar
+partition for FP32 cost 5.248 µs dense, so the original FP32 schedule
+is retained. The normalization and sparse kernels keep their original
+reduction widths and saved values.
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)
