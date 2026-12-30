@@ -114,6 +114,8 @@ an incompatible precision for one operator is an error.
   The handwritten consumer's exponential rejects FP16/BF16 inputs.
   Forward checks cover three raw log outputs. The reverse seeds apply
   to the exponentials, with the segment matrix transposed as in MIMO.
+  An [independent tail check](TRACKING.md#dense-segment-sums-at-a-partial-chunk)
+  isolates a read beyond the logical input length in the original dense forward.
 * `bmm` activates only the second factor by default. `both` compares
   the two one-sided upstream launches with one generated pullback.
   An [additional causal check](TRACKING.md#causal-chunk-bmm)

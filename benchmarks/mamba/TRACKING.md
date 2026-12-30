@@ -599,6 +599,30 @@ done
 python benchmarks/mamba/varlen_rounding.py
 ```
 
+### Dense segment sums at a partial chunk
+
+The frozen forward accepts lengths that are not multiples of the
+chunk size. Its vector load masks time steps beyond the last token,
+but a [second load of the same vector](https://github.com/state-spaces/mamba/blob/e9594ce1c732d97440f0332fdc43170a2294dbfa/mamba_ssm/ops/triton/mamba3/mamba3_mimo_utils.py#L503)
+uses no mask when constructing the lower triangle. This can read
+outside the input view. The [fork](https://github.com/vimarsh6739/mamba/commit/c921fd473)
+broadcasts the first load, which already uses zero padding.
+
+[The diagnostic](segment_tail.py) keeps a 64-element allocation
+and passes only its first 59 elements to the kernel with 32-token
+chunks. Changing the last five values from zero to −0.25 changed
+**145 entries** of the frozen segment matrix by up to 1.25. All
+were in the five padded rows. The same change affected zero entries
+on the fork. All valid rows and both vector outputs matched exact
+FP64 sums in both runs on each side. The test never accesses
+unallocated storage. The first command exits nonzero to report the
+discrepancy. The paired dense consumer requires aligned lengths.
+
+```sh
+python benchmarks/mamba/segment_tail.py ref
+python benchmarks/mamba/segment_tail.py vtc
+```
+
 ### Causal chunk BMM
 
 The private `_bmm_chunk_fwd` docstring promises the upper triangle
