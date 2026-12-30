@@ -1,16 +1,18 @@
 # Mamba validation
 
-All **12 eligible primals** passed the backward-only comparisons
-against CPU FP64. The **72 pairs** cover 30 configurations and
-include 116 forward outputs and 270 input gradients per checkout.
-A second seed checks forward and backward together. These runs,
-the expanded fork suite and the timing checks are still in progress.
+All **12 eligible training primals** passed independent FP64 checks.
+We tested 30 configurations across **72 backward-only pairs** with
+seed 42 and **46 forward-plus-backward pairs** with seed 43. In total
+each checkout passed 594 individual output and gradient comparisons.
+The backward matrix alone checked 116 forward outputs and 270 input
+gradients. The paired results count each configuration and dtype once
+per phase.
 
-The [long BF16 SISO composition](TRACKING.md#long-sequence-siso-gradients)
-exceeds the angle-gradient threshold on both checkouts. The paired
-checks below test the two kernels individually with their actual
-interface tensors. See [the discrepancy notes](TRACKING.md#upstream-discrepancies)
-for the separate long-sequence and upstream results.
+**Long BF16 SISO composition still fails the angle-gradient limit
+on both trees.** The isolated VJPs pass with the actual boundary
+tensors. The split batch also exceeds the initial-angle gradient
+limit on the fork. See [the investigation](TRACKING.md#long-sequence-siso-gradients)
+for the measured errors and separate commands.
 
 The [tested runner](https://github.com/vimarsh6739/vtc-bench/commit/8b9e06e088af669cdc206696d65b8feeb6b44ee8) pairs
 [the frozen upstream tree](https://github.com/state-spaces/mamba/tree/e9594ce1c732d97440f0332fdc43170a2294dbfa) with
@@ -74,6 +76,21 @@ Each generated arm used exactly one reverse Triton launch.
 | `siso/wide` | 5 | — | — | 0.00366 / 0.0036 |
 | `siso/long` | 5 | — | — | 0.00439 / 0.00517 |
 
+## Forward and backward in one call
+
+At the same pins, **46 additional pairs** passed the training phase with
+seed 43. The input hashes differed from seed 42. The runner observed a
+fresh forward and the expected reverse launches, verified zero seeds,
+checked input and saved tensor integrity, and checked two replays.
+These cases cover 208 outputs and gradients per checkout. BF16 was
+checked in the primary backward suite, including its forward results.
+We omitted the second-seed BF16 training run.
+
+| Precision | Pairs | Upstream L2 | Upstream peak | VTC L2 | VTC peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FP32 | 25 | 6.225e-06 | 1.236e-05 | 5.884e-07 | 9.015e-07 |
+| FP16 | 21 | 0.0006689 | 0.001264 | 0.0003664 | 0.0005013 |
+
 ## Double input storage
 
 [Separate compatibility checks](README.md#double-input-storage)
@@ -89,4 +106,81 @@ four wider configurations that fail in both forward implementations.
 The separate gated norm diagnostic also reports a strict FP64
 replay comparison failure on both checkouts. All eight norm cases
 on each checkout passed the independent equations at FP32 bounds.
-These tests are outside the 72 pairs in each phase.
+These tests are separate from the paired matrix.
+
+## Additional correctness tests
+
+The [setup and commands](README.md#additional-tests) include optional
+dependencies. The reference column refers to the original checkout.
+Several tests are diagnostics with disabled assertions or known
+failures. Their exit codes alone do not establish numerical accuracy.
+
+| Test or check | Reference | VTC |
+| --- | --- | --- |
+| Fork-specific FP64 and regression tests | — | 74 passed together, 27 additional cases passed in focused tests |
+| [Wrapper launch checks](compositions.py) | — | 25 cases with expected launch names |
+| Gated normalization | 40 passed, 24 skipped | 40 passed, 24 skipped |
+| SSD | 23 passed, 1 failed | 23 passed, 1 failed |
+| [Causal BMM](TRACKING.md#causal-chunk-bmm), lower triangle | Both factor gradients passed | Both factor gradients passed |
+| Determinism, including three Mamba2 model tests | 35 passed | 35 passed |
+| Generation | 3 passed | 3 passed |
+| SISO training and pruning | 6 completed | 6 completed |
+| Blackwell SISO regression | Original test failed, full-batch check passed | Same |
+| SISO one-token step and step versus forward reference | Step passed, reference diagnostic completed | Same |
+| 2,345-token angle wrap | One raw output mismatch in each dtype, all gradients passed | Same |
+| Long SISO gradient checks on head zero | Both compositions failed, isolated checks passed | Same |
+| Packed versus dense Mamba-3 modules | 2 SISO and 2 MIMO passed | 2 SISO and 2 MIMO passed |
+| [Dense partial tail](TRACKING.md#dense-segment-sums-at-a-partial-chunk) | 145 padded entries changed | No entries changed |
+| Embedded segment-sum checks | 4 passed | 4 passed |
+| [Public MIMO caller](TRACKING.md#fp64-check-of-the-public-mimo-caller) against FP64 | Dense and packed passed | Dense and packed passed |
+| TileLang public N16 schedule | Warp layout error | Same |
+| N16 MIMO backward, including outputs before rank reduction | 4 passed | 4 passed |
+| Large TileLang MIMO smoke cases | 2 failed | 2 failed |
+| Split SSD with a separate SwiGLU branch | 1 passed, 3 failed | 4 passed |
+| Selective state update during decoding | 539 passed, 1 failed | 539 passed, 1 failed |
+| Embedded rotary and two trapezoid helpers | All passed | All passed |
+
+The full 74-test run and 25 wrapper traces used the
+[initial complete fork](https://github.com/vimarsh6739/mamba/commit/69552f7d3d6fbf4e0d736ba60e2c6b6209be5950).
+The traces covered seven scans, six SSD compositions, four split
+branches and eight SISO tests. The 27 added tests cover double input
+storage. Each passed in its operator's focused suite. These counts
+overlap with the public API and model tests. The upstream and
+standalone rows record results during integration. The five paired
+reports above all use the final submodule pins.
+
+The gated-norm skips come from upstream guard clauses for an
+absent gate or an unavailable pre-gate LayerNorm reference. SISO
+training includes two numerical
+diagnostics with disabled assertions and four pruning cases.
+The two standard N16 TileLang comparisons exercise the Triton
+segment kernels with all 14 upstream FP32 gradient checks. Two
+more use unprojected outputs with 11 active gradient checks.
+The large smoke cases exceed the device's shared-memory limit
+before the Triton VJPs.
+
+[The discrepancy log](TRACKING.md#upstream-discrepancies) explains
+the original SSD, decode, SISO and SwiGLU issues and gives independent
+checks. The unchanged inference kernels have no paired backward.
+The three Mamba2 determinism tests run through the generated public
+path. Several lower-level tests exercise the upstream private helpers
+retained in the fork. The wrapper launch checks independently guard
+against re-entering those helpers in training.
+
+## Compiler controls
+
+The [compiler notes](TRACKING.md#compiler-observations) include
+standalone reproducers. Eight intentionally failing invocations
+reproduced the documented compiler diagnostics. Twelve passing
+controls checked the corresponding workarounds against FP64. The
+large isolated gated scan also reproduced the assembler timeout.
+The high-memory promoted tile assembled but exceeded shared-memory
+limits. Both FP16 and BF16 full operators ran with the original
+autotune search intact.
+
+## Timing scope
+
+A [SwiGLU smoke test](README.md#timing) during development exercised
+both timing scopes and produced finite ratios. The focus here is
+functional correctness. We made no performance comparison across
+the suite and did not run a performance sweep.
