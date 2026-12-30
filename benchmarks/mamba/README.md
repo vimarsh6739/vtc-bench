@@ -4,8 +4,9 @@ Each comparison starts from **one Triton forward definition**. The
 [tracking document](TRACKING.md) maps 12 training primals to upstream
 reverse work and accounts for the remaining definitions. Multi-kernel
 wrappers have separate tests in the fork. There are no handwritten
-Triton JVPs in this revision. The [validation record](VALIDATION.md)
-lists the tested commits, numerical errors and upstream test results.
+Triton JVPs in this revision. The [initial validation](VALIDATION.md)
+lists the original checks. The [kernel timings](performance.md) cover
+the optimized fork, its numerical checks and the extra saved tensors.
 
 ## Setup
 
@@ -145,7 +146,10 @@ an incompatible precision for one operator is an error.
   two bytes per output element for FP16 and BF16. Standalone scans with
   chunks longer than 64 and state widths at most 128 also save the
   unscaled history product when gated or running in FP32. This costs
-  four bytes per element. Combined SSD recomputes that product.
+  four bytes per element. As of dev42 the same choice applies to
+  ungated FP16 and BF16 inputs with 129–256 tokens per chunk, 65–128
+  state elements and head width at least 64. Combined SSD recomputes
+  that product.
 * LayerNorm can reuse an unrounded residual sum. When equal-dtype inputs
   enter that sum with identical derivatives, the wrapper returns the
   same generated adjoint for each one. The normalization VJPs replicate

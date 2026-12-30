@@ -1,0 +1,17 @@
+compiler,mode,group,removed,conservative,required
+5d08ff67e,exact,rows,204,1049,1195
+5d08ff67e,exact,terminal,0,1032,1416
+5d08ff67e,and,rows,204,1049,1195
+5d08ff67e,and,terminal,0,0,2448
+5d08ff67e,or,rows,204,0,2244
+5d08ff67e,or,terminal,0,1032,1416
+5d08ff67e,sibling,rows,204,1049,1195
+5d08ff67e,sibling,terminal,0,672,1776
+59b250912,exact,rows,777,476,1195
+59b250912,exact,terminal,264,768,1416
+59b250912,and,rows,204,1049,1195
+59b250912,and,terminal,0,0,2448
+59b250912,or,rows,204,0,2244
+59b250912,or,terminal,0,1032,1416
+59b250912,sibling,rows,777,476,1195
+59b250912,sibling,terminal,0,672,1776

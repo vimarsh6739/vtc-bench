@@ -72,7 +72,9 @@ python run-benchmark.py jvp --op qgdn-pre
 
 The [EquiTriton suite](benchmarks/equitriton/) compares 14 single-kernel
 spherical harmonic VJPs and two controls. See the [kernel inventory and
-numerical findings](benchmarks/equitriton/integration.md).
+numerical findings](benchmarks/equitriton/integration.md). The
+[timing results](benchmarks/equitriton/performance.md) separate
+the effects of launch geometry, autotuning and compiler changes.
 
 ```sh
 git submodule update --init -- equitriton-ref equitriton-vtc
@@ -99,7 +101,9 @@ python run-benchmark.py generative-recommenders --op jagged-reverse
 ## Mamba
 
 The [Mamba suite](benchmarks/mamba/) pairs individual Triton primals
-with upstream and generated reverse work. See the [kernel inventory](benchmarks/mamba/TRACKING.md).
+with upstream and generated reverse work. See the [kernel inventory](benchmarks/mamba/TRACKING.md)
+and the [kernel timings](benchmarks/mamba/performance.md) for the
+pure Triton subset, including the forward cost of saving intermediates.
 
 ```sh
 git submodule update --init -- mamba-ref mamba-vtc

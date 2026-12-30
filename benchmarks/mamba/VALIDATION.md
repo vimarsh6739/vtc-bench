@@ -1,5 +1,9 @@
 # Mamba validation
 
+This page records the initial integration, including operators that use
+inline assembly. For the pure Triton subset on the optimized fork, see
+[kernel timings and validation](performance.md).
+
 All **12 eligible training primals** passed independent FP64 checks.
 We tested 30 configurations across **72 backward-only pairs** with
 seed 42 and **46 forward-plus-backward pairs** with seed 43. In total

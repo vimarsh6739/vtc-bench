@@ -12,3 +12,6 @@ hologram-result/
 
 # Identifiers and SHA-256 hashes of the FiveK input photographs
 !hdrnet/training/fivek/sources.csv
+
+# Verified tables for the Mamba and EquiTriton kernel comparisons
+!kernel-results/*.csv

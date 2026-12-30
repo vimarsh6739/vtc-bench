@@ -123,6 +123,11 @@ evidence of an intrinsic VTC failure on these five kernels.
 
 ## Validation and integration notes
 
+These notes describe the initial integration. The
+[performance study](performance.md) records subsequent changes to the
+primals, schedules and saved values. The [runner guide](README.md#saved-tensors-and-work-outside-the-measured-kernels)
+summarizes the current storage costs.
+
 Seven representative cases use one upstream reverse Triton launch.
 These are SwiGLU, both norms, one-sided BMM, state passing, chunk
 cumsum and angle-dt. Some include PyTorch reductions. The other five

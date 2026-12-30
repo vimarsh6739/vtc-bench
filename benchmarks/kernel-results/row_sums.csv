@@ -1,0 +1,13 @@
+compiler,mode,reduced,retained
+6b1f32c45,signed,0,240
+6b1f32c45,strict,0,240
+6b1f32c45,nonzero,0,240
+6b1f32c45,unsigned,0,240
+6b1f32c45,maximum,0,240
+6b1f32c45,unknown,0,240
+993c6cad7,signed,144,96
+993c6cad7,strict,0,240
+993c6cad7,nonzero,0,240
+993c6cad7,unsigned,0,240
+993c6cad7,maximum,0,240
+993c6cad7,unknown,0,240

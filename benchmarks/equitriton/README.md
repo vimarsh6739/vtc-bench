@@ -4,6 +4,8 @@ This suite compares one handwritten backward with one VTC-generated
 vector-Jacobian product (VJP) for spherical harmonics. The
 [inventory and findings](integration.md) link every primal and its
 integration commit, including the two controls and frozen source errors.
+The [performance study](performance.md) compares the two compiler
+versions, launch policies and low-precision accuracy.
 
 ## Setup
 

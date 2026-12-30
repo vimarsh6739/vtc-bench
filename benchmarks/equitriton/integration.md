@@ -4,6 +4,8 @@ The [archived IntelLabs source](https://github.com/IntelLabs/EquiTriton/tree/c94
 is frozen at `c94411fe522b03c08f3490aaad8651e912bd86b0`. The [fork](https://github.com/vimarsh6739/EquiTriton/tree/vtc)
 contains 16 separate kernel integrations through
 [`15ac3ba`](https://github.com/vimarsh6739/EquiTriton/commit/15ac3ba10249c7711d54d892171236352de92115).
+The [performance study](performance.md) covers subsequent launch
+and compiler changes, including updated low-precision checks.
 The two gitlinks in this benchmark select exact revisions.
 
 **16 of 16 primals integrated and validated at FP32 and FP64 on CUDA.**
