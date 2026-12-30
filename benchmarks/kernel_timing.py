@@ -1,7 +1,57 @@
 """Use the same CUDA activity boundary for tuning and reporting timings."""
 
+import hashlib
+import shutil
+import subprocess
 from contextlib import contextmanager
+from functools import cache
+from importlib.metadata import distribution
+from importlib.util import find_spec
+from pathlib import Path
 from unittest.mock import patch
+
+
+def driver_version():
+    if not shutil.which("nvidia-smi"):
+        return None
+    result = subprocess.run(
+        ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.splitlines()[0] if result.returncode == 0 and result.stdout.strip() else None
+
+
+@cache
+def compiler_info(capability):
+    """Record the actual compiler artifacts and the process-wide fusion policy."""
+    from triton import knobs
+    from triton.backends.nvidia.compiler import get_ptxas, get_ptxas_version
+
+    ptxas = Path(get_ptxas(capability).path)
+    artifacts = {
+        "ptxas": ptxas,
+        "triton": Path(find_spec("triton").origin).parent / "_C/libtriton.so",
+        "vtc": Path(find_spec("vtc").origin).parent / "_autodiff.py",
+        "enzyme": distribution("enzyme-ad").locate_file("enzyme_ad/jax/enzyme_call.so"),
+    }
+    digests = {}
+    for name, path in artifacts.items():
+        if path.is_file():
+            with path.open("rb") as file:
+                digests[name] = hashlib.file_digest(file, "sha256").hexdigest()
+    return {
+        "driver": driver_version(),
+        "ptxas": str(ptxas),
+        "ptxas_version": get_ptxas_version(capability).strip(),
+        "sha256": digests,
+        "fp_fusion": {
+            "allowed": knobs.language.allow_fp_fusion,
+            "default": knobs.language.default_fp_fusion,
+            "enabled_by_default": knobs.language.fp_fusion_enabled(None),
+        },
+    }
 
 
 def trial(events, name, replays, trim, quantiles):

@@ -170,8 +170,10 @@ class ProtocolTest(unittest.TestCase):
 
     def test_infinite_bounds_are_valid_json(self):
         src = SimpleNamespace(fn=SimpleNamespace(arg_names=["X", "BLOCK"]), constants={(1,): 128})
-        kernel = SimpleNamespace(src=src, metadata=object(), asm={"cubin": b"kernel"})
+        meta = SimpleNamespace(enable_fp_fusion=True)
+        kernel = SimpleNamespace(src=src, metadata=meta, asm={"cubin": b"kernel"})
         info = launch_details({"scalars": [1, float("-inf"), float("inf")]}, kernel)
+        self.assertTrue(info["enable_fp_fusion"])
         self.assertEqual(info["constexprs"], {"BLOCK": "128"})
         self.assertEqual(json.loads(json.dumps(info, allow_nan=False))["scalars"], [1, "-inf", "inf"])
 

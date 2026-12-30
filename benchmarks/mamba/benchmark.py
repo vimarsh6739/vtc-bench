@@ -6,7 +6,6 @@ import json
 import math
 import multiprocessing
 import os
-import shutil
 import subprocess
 import sys
 import traceback
@@ -14,9 +13,7 @@ from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack
 from datetime import UTC, datetime
-from functools import cache
-from importlib.metadata import distribution, version
-from importlib.util import find_spec
+from importlib.metadata import version
 from pathlib import Path
 from statistics import median
 from unittest.mock import patch
@@ -41,43 +38,6 @@ def revision(root):
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
 
 
-def driver_version():
-    if not shutil.which("nvidia-smi"):
-        return None
-    result = subprocess.run(
-        ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout.splitlines()[0] if result.returncode == 0 and result.stdout.strip() else None
-
-
-@cache
-def compiler_info(capability):
-    # Use the same toolchain fingerprints as NeMo, including editable installs.
-    from triton.backends.nvidia.compiler import get_ptxas, get_ptxas_version
-
-    ptxas = Path(get_ptxas(capability).path)
-    artifacts = {
-        "ptxas": ptxas,
-        "triton": Path(find_spec("triton").origin).parent / "_C/libtriton.so",
-        "vtc": Path(find_spec("vtc").origin).parent / "_autodiff.py",
-        "enzyme": distribution("enzyme-ad").locate_file("enzyme_ad/jax/enzyme_call.so"),
-    }
-    digests = {}
-    for name, path in artifacts.items():
-        if path.is_file():
-            with path.open("rb") as file:
-                digests[name] = hashlib.file_digest(file, "sha256").hexdigest()
-    return {
-        "driver": driver_version(),
-        "ptxas": str(ptxas),
-        "ptxas_version": get_ptxas_version(capability).strip(),
-        "sha256": digests,
-    }
-
-
 def launch_details(description, kernel):
     meta = kernel.metadata
     src = kernel.src
@@ -87,6 +47,7 @@ def launch_details(description, kernel):
         for key, value in getattr(src, "constants", {}).items()
         if isinstance(key, tuple) and len(key) == 1 and key[0] < len(arg_names)
     }
+    description["enable_fp_fusion"] = meta.enable_fp_fusion
     description["cubin_sha256"] = hashlib.sha256(kernel.asm["cubin"]).hexdigest()
     # Triton scalar bounds can be infinite. Preserve them in strict JSON.
     description["scalars"] = [x if math.isfinite(x) else str(x) for x in description["scalars"]]
@@ -303,6 +264,7 @@ def run(arm, op, config, args):
     os.environ["NVIDIA_TF32_OVERRIDE"] = "0"
     import mamba_ssm
     import torch
+    from kernel_timing import compiler_info
 
     if Path(mamba_ssm.__file__).resolve().parents[1] != checkout:
         raise RuntimeError(f"Wrong Mamba checkout: {mamba_ssm.__file__}")

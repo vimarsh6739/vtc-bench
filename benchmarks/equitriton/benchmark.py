@@ -7,7 +7,6 @@ import math
 import multiprocessing
 import os
 import platform
-import shutil
 import subprocess
 import sys
 import traceback
@@ -48,6 +47,7 @@ def describe(kernel, grid):
         warps=meta.num_warps,
         stages=meta.num_stages,
         shared_bytes=meta.shared,
+        enable_fp_fusion=meta.enable_fp_fusion,
         registers=kernel.n_regs,
         ttir_atomics=kernel.asm["ttir"].count("tt.atomic_rmw"),
         ttir_seed_clears=kernel.asm["ttir"].count("enzyme.dead_seed_clear"),
@@ -135,19 +135,13 @@ def measure(work, kernel):
 @cache
 def environment():
     import torch
+    from kernel_timing import compiler_info
 
     props = torch.cuda.get_device_properties(0)
-    driver = None
-    if shutil.which("nvidia-smi"):
-        result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-            capture_output=True,
-            text=True,
-        )
-        if not result.returncode and result.stdout.strip():
-            driver = result.stdout.splitlines()[0].strip()
+    compiler = compiler_info(props.major * 10 + props.minor)
     return dict(
-        driver=driver,
+        driver=compiler["driver"],
+        compiler=compiler,
         python=platform.python_version(),
         torch=str(torch.__version__),
         cuda=torch.version.cuda,

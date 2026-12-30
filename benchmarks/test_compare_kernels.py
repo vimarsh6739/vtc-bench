@@ -62,6 +62,20 @@ def report(ref, vtc, *, mamba=True, version="1", fingerprint="input-seed"):
 
 
 class CompareTests(unittest.TestCase):
+    def test_reject_different_fusion_settings(self):
+        for mamba in (True, False):
+            baseline = report(2, 4, mamba=mamba)
+            changed = report(2, 3, mamba=mamba)
+            for enabled, run in ((False, baseline), (True, changed)):
+                case = run["results"]["bmm"] if mamba else run["cases"]["fused-2"]
+                for arm in ("ref", "vtc"):
+                    compiler = case[arm]["environment"].setdefault("compiler", {})
+                    compiler["fp_fusion"] = {"allowed": enabled, "default": enabled}
+            with self.assertRaises(ValueError):
+                compare([baseline], [changed])
+            with self.assertRaises(ValueError):
+                compare([baseline], [baseline, changed])
+
     def test_kernel_medians_and_single_kernel_scope(self):
         for mamba in (True, False):
             before = [report(2, 4, mamba=mamba)]
