@@ -724,6 +724,8 @@ def make(op, config, rand, generated):
             lambda x: torch.logsumexp(x, dim),
             generated_launches=2 if multi else 1,
             replay_launches=int(multi),
+            # The frozen multi-axis backward copies CPU sizes and strides to CUDA.
+            capture_graph=not multi,
         )
     if op in NAN_SUM + NAN_MEAN:
         name, _, kind = op.partition("_")

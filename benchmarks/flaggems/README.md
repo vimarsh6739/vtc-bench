@@ -130,7 +130,8 @@ which traces are accepted.
   For half-precision baddbmm autograd reduces the expanded bias. Both
   cases suppress the isolated kernel timing because it omits required work.
 * `backward_gpu` is the sum of GPU event durations in an eager backward.
-  Both arms use this scope for `diag_embed`, `diag_embed_view` and `as_strided_scatter`, where
+  Both arms use this scope for `diag_embed`, `diag_embed_view`, `as_strided_scatter` and
+  `logsumexp_multi`, where
   one backward copies shape metadata from pageable host memory
   and cannot be graphed. This includes GPU copies and excludes host gaps.
   Masked selection also uses this scope because the original length check

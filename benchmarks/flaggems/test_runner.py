@@ -684,3 +684,20 @@ def test_kernel_only_requires_matching_scopes():
             compare(ref, dict(ref, kernel_only=False))
         with pytest.raises(RuntimeError, match="timing scope"):
             compare(ref, dict(ref, runs_us={phase: [1, 2, 3]}))
+
+
+def test_graph_capture_excludes_interleaved_logsumexp(monkeypatch):
+    import importlib
+    from types import SimpleNamespace
+    import torch
+
+    from .reductions import make
+
+    module = SimpleNamespace(logsumexp=torch.logsumexp, logsumexp_vtc=torch.logsumexp)
+    monkeypatch.setattr(importlib, "import_module", lambda name: module)
+    for profile in ("tail", "dense"):
+        for generated in (False, True):
+            assert not make(
+                "logsumexp_multi", profile, torch.empty, generated
+            ).capture_graph
+            assert make("logsumexp", profile, torch.empty, generated).capture_graph
