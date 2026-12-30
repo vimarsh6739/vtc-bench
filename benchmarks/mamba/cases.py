@@ -277,7 +277,10 @@ def make_case(op, config, dtype, generated):
                 da -= ddt * dt
             else:
                 da, _ = mod._chunk_scan_bwd_ddAcs_unstable(x, dt, outputs[0], seed, ddt)
-            return (dcb, dx, ddt, da, dq, dprev) + ((dD, dz) if gated else ())
+            # The raw helpers use FP32 workspaces. ChunkScanFn casts
+            # the log gradient and autograd restores the step input dtype.
+            grads = (dcb, dx, ddt.to(dt.dtype), da.to(a.dtype), dq, dprev)
+            return grads + ((dD, dz) if gated else ())
 
         parts = ["dstates", "dc", "dcb", "dx"]
         parts = ["dz", *parts] if gated else [*parts, "ddAcs_unstable"]

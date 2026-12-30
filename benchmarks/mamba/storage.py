@@ -131,6 +131,9 @@ def main():
             case.inputs[name] = case.inputs[name].double()
         print(f"{op}/{config} {args.arm} with double {', '.join(selected)}", flush=True)
         row = evaluate(case, flags, dtype, generated, check_only=True)
+    if op == "chunk-scan":
+        for name in row["active_inputs"]:
+            assert row["outputs"]["d" + name][1] == str(case.inputs[name].dtype)
     print("Inputs and seeds", row["inputs"])
     for name, error in row["errors"].items():
         print(name, row["outputs"][name][1], "relative L2", error["l2"])
