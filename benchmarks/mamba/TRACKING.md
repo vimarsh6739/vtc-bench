@@ -801,7 +801,8 @@ hardware constraint on the TileLang schedule. The 64-wide rank-2
 MIMO module tests pass. The smaller N16, P64, rank-4, eight-token
 tests call both segment pullbacks. All 14 gradient comparisons with
 the upstream FP32 reference passed in dense and packed mode on both
-trees. See
+trees. The two versions returning output before the reduction over
+MIMO ranks also passed, with 11 input gradients checked in each. See
 [optional MIMO tests](README.md#optional-mimo-caller-checks).
 
 The [test harness](upstream.py) also checks the four Boolean return

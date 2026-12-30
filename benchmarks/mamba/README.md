@@ -239,7 +239,7 @@ the paired suite. With the same PyTorch and CUDA installation we used
 the following packages for these additional tests. Use a separate
 environment if TileLang is already installed. The two large smoke
 cases require more shared memory per block than the RTX 5090 offers.
-Both N16 backward comparisons use the original numerical checks.
+All four N16 backward comparisons use the original numerical checks.
 The separate [public MIMO check](TRACKING.md#fp64-check-of-the-public-mimo-caller)
 tests the full output and all 14 gradients against a CPU FP64 token
 recurrence. It uses the rank-2 configuration from the module tests.
@@ -257,5 +257,7 @@ for arm in ref vtc; do
     tests/ops/tilelang/test_mamba3_mimo.py -k 'True or smoke')
   (cd "mamba-$arm" && python -m pytest -q --tb=short tests/ops/tilelang/test_mamba3_mimo.py \
     -k 'N16_P64_R4_C8_BB128 and (test_mamba_mimo_bwd_combined_relative or test_bwd_varlen_relative)')
+  (cd "mamba-$arm" && python -m pytest -q --tb=short tests/ops/tilelang/test_mamba3_mimo.py \
+    -k 'N16_P64_R4_C8_BB128 and bwd and prereduce')
 done
 ```
