@@ -913,7 +913,9 @@ def _transpose2d(op, config, rand, generated):
             reference,
             generated_launches={"static": 4, "holes": 2}.get(key, 1),
             handwritten_launches=count,
-            preprocess=copy * 4,
+            # CUDA loads FP16/BF16 directly and only rounds the three
+            # shared FP32 shadows after the four residue pullbacks.
+            preprocess=() if fg.runtime.device.vendor_name == "nvidia" else copy * 4,
             postprocess=copy * 3,
         )
     return Case(

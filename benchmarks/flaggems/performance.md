@@ -163,7 +163,7 @@ complete traces with every event in the same order.
 
 ## Caller choices after the compiler pilot
 
-[These caller changes](https://github.com/vimarsh6739/FlagGems/compare/ac66679aa99f3ddf105d1973cffccdcd1b010a47...9e915dfc1ef958ac33782e457efdc6e5a6719fe2)
+[These caller changes](https://github.com/vimarsh6739/FlagGems/compare/ac66679aa99f3ddf105d1973cffccdcd1b010a47...fd041104a36a0cb575c9d3ced3d71d3e9c1675ab)
 were timed on the same RTX 5090s. The two numbers
 in each cell are dense and tail microseconds. Each trial ran the same
 input through both checked workers. These trials compare one change at a
@@ -174,6 +174,7 @@ time. The full-suite speedups come from the full sweeps.
 | Packed Cartesian product | 6.74 / 6.50 | 4.42 / 3.04 | One warp of 32 rows per packed pullback |
 | cuDNN large batch norm, sum of three derivatives | 12.80 / 20.27 | 11.54 / 13.66 | 256 elements per reverse apply, original statistics grid |
 | Incomplete gamma | 69.19 / 67.36 | 22.46 / 26.78 | Evaluate the diagonal transpose product with one VTC forward-mode launch |
+| Static transposed convolution, sum of four derivatives | 79.46 / 77.76 | 45.22 / 44.99 | Native FP16 inputs with FP32 gradients and 32 input channels per reverse tile |
 
 The first two comparisons use the compiler's new local gradient reductions
 on both sides. The gamma baseline comes from the full dev42 caller sweep.
@@ -204,6 +205,14 @@ operands. Its cancellation probe passed 64 repetitions. The two cuDNN
 test modules passed 229 cases with nine skips on both dev42 and the
 compiler candidate. The added layouts cover FP64 training and a spatial
 dimension of 291 in evaluation.
+
+The static NVIDIA transpose2d path had widened four tensors before the
+reverse launch. Loading FP16 and BF16 operands directly also enables the
+low-precision dot instructions inside each derivative. Each residue still
+accumulates into the same FP32 buffers. The timings exclude all casts
+on both sides. Each profile passed two checked runs per dtype. The 32
+upstream quick tests include a partial channel tile, noncontiguous
+layouts and subsets of the requested gradients.
 
 ## Reproduce
 

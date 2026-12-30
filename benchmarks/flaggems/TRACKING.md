@@ -53,10 +53,11 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   [the address analysis](https://github.com/EnzymeAD/Enzyme-JAX/commit/87109fb44d94d573700bb1bf9dd2891c91846e09)
   reduces the tile before the shared update. Both profiles then passed
   200 repetitions each. No error criterion changed.
-* [Three further caller changes](performance.md#caller-choices-after-the-compiler-pilot)
-  address packed Cartesian products, cuDNN batch norm, and the diagonal
-  incomplete-gamma pullback. The last uses forward AD for a VJP. The
-  source ledger still identifies the original integration commits.
+* [Four further caller changes](performance.md#caller-choices-after-the-compiler-pilot)
+  address packed Cartesian products, cuDNN batch norm, static transpose2d
+  and the diagonal incomplete-gamma pullback. The last uses forward AD for
+  a VJP. The source ledger still identifies the original integration
+  commits.
 
 ### Frozen batch normalization and Triton thread locality
 

@@ -482,6 +482,25 @@ def test_scatter_initialization_and_residue_count():
         verify_dispatch(manifest()[row["op"]], dict(row, forward=row["forward"][1:]))
 
 
+@pytest.mark.parametrize("vendor, conversions", [("nvidia", 0), ("other", 4)])
+def test_static_transpose2d_only_counts_actual_casts(monkeypatch, vendor, conversions):
+    from types import SimpleNamespace
+
+    import torch
+
+    from .convolutions import _transpose2d
+
+    device = SimpleNamespace(vendor_name=vendor)
+    runtime = SimpleNamespace(device=device)
+    monkeypatch.setitem(sys.modules, "flag_gems", SimpleNamespace(runtime=runtime))
+    case = _transpose2d("transpose2d_static", "tail", torch.empty, True)
+    cast = ("_copy_value_kernel_rank_1",)
+    assert case.preprocess == conversions * cast
+    assert case.postprocess == 3 * cast
+    assert case.generated_launches == 4
+    assert case.handwritten_launches == 2
+
+
 def test_matrix_exp_replay_includes_integer_schedule():
     entry = manifest()["matrix_exp_staged"]
     primals = [launch(k.rsplit(":", 1)[1]) for k in entry["primal"].split("|")]
