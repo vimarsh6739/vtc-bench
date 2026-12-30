@@ -147,9 +147,9 @@ needs unshifted chunk inputs, as described below.
   gradients passed FP64 checks in FP32, FP16 and BF16.
 - **Gated norm** binds the two pointer-presence heuristics explicitly for
   reverse. Existing FP32 mean and reciprocal standard deviation are passive
-  saved outputs. Shared affine gradients accumulate in FP32. The upstream
-  suite passed 40 cases with 24 upstream skips. Four FP64 configurations
-  in each reduction mode cover padded recomputation, both gate orders,
+  saved outputs. Shared affine gradients use at least FP32. The upstream
+  suite passed 40 cases with 24 upstream skips. Four configurations per storage dtype
+  and reduction mode cover padded recomputation, both gate orders,
   saved-statistic integrity and pre-gate LayerNorm without bias.
 - **LayerNorm** passes the three pointer heuristics directly at both
   launch sites to put the existing autotuner directly over the JIT
@@ -259,7 +259,7 @@ needs unshifted chunk inputs, as described below.
   as in the public API. A raw FP32 fork test remains independently
   checked. Additional cases cover initial-only and terminal-only
   state handling with BF16 biases, both gate and skip, and partial
-  heads. All eight fork tests compare against FP64. Individual losses
+  heads. All nine fork tests compare against FP64. Individual losses
   also exercise every returned terminal state in isolation. The long
   single-kernel comparison uses one Q/K group with eight value
   heads over 2,345 tokens, 64-token chunks and 128×64 head
@@ -269,7 +269,7 @@ needs unshifted chunk inputs, as described below.
 - **State-passing determinism** now has a [separate regression](https://github.com/vimarsh6739/mamba/commit/da25adac0).
   Repeated VJPs at width 1024 showed a 5.96e−8 change in the log
   decay gradient. Deterministic mode gives feature blocks independent
-  copies of the decay and sums their FP32 gradients. The width-4099
+  copies of the decay and sums their gradients in order. The width-4099
   test checks exact repeats plus both seeds against FP64.
 - **Gated-norm determinism** uses a [per-row layout](https://github.com/vimarsh6739/mamba/commit/d670539bc)
   for the two shared affine inputs only in deterministic mode.
@@ -299,9 +299,9 @@ needs unshifted chunk inputs, as described below.
 - **Parallel LayerNorm determinism** uses [per-row affine copies](https://github.com/vimarsh6739/mamba/commit/b93efec5d)
   for both branches. Repeating a 321×256 pullback showed differences
   of up to 4.96e−5 in shared parameter adjoints. The same inputs now
-  give exact repeats. Both modes pass 12 fork cases covering plain,
-  parallel, dropout, row scaling, linear recomputation and FP16 input
-  with FP32 residual.
+  give exact repeats. The two modes pass 14 fork cases covering
+  plain, parallel, dropout, row scaling, linear recomputation, FP16
+  input with FP32 residual and double parallel branches.
 - **Composed SSD** uses [five generated VJPs](https://github.com/vimarsh6739/mamba/commit/9a268ca62)
   in Mamba2, recomputing the four inputs to the final scan as in
   upstream. It adds contributions from the scan, state, product
@@ -316,6 +316,58 @@ needs unshifted chunk inputs, as described below.
   absence of both RMSNorm and the projection, including nonuniform
   output and terminal-state seeds. They use the optional convolution
   extension and stay outside the single-kernel comparisons.
+
+### Double input storage
+
+The extra [storage checks](storage.py) use the existing FP64
+oracles, launch counts, mutation and zero-seed checks. The normal
+runner still uses FP32, FP16 and BF16. A double input tensor does
+not change a primal's explicit casts to FP32 or BF16. These tests
+use the thresholds for that arithmetic. They are separate from the
+paired counts and timings.
+
+Early bindings unconditionally allocated shared or widened input
+gradients in FP32. This gave VTC a double primal and a narrower
+shadow, which raised `Unsupported derivative dtype`. This was a
+**caller error**. The fork now allocates a compatible type for
+each active input. It keeps FP32 accumulation for half and single
+precision and still returns FP32 where the original Python helpers
+require it, including the cumsum parameter gradients and MIMO's
+log-input gradient. The individual changes cover
+[gated norm](https://github.com/vimarsh6739/mamba/commit/e128e09),
+[parallel LayerNorm](https://github.com/vimarsh6739/mamba/commit/3396ad3),
+[state passing](https://github.com/vimarsh6739/mamba/commit/60e2621),
+[chunk cumsum](https://github.com/vimarsh6739/mamba/commit/b4a40af),
+[chunk state](https://github.com/vimarsh6739/mamba/commit/bc9f432),
+[chunk scan](https://github.com/vimarsh6739/mamba/commit/af1d0ce),
+[BMM](https://github.com/vimarsh6739/mamba/commit/81dc0f9),
+[both segment kernels](https://github.com/vimarsh6739/mamba/commit/db3d9d9)
+and [SISO](https://github.com/vimarsh6739/mamba/commit/38f5901).
+
+The generated BMM passed FP64 with a double first factor and FP32
+second factor, including both input gradients. The largest relative
+L2 error was 1.35e−7. The frozen forward ran on these inputs, but
+the handwritten backward reported a 491,520-byte shared-memory
+request on a device limited to 101,376 bytes. No paired double BMM
+timing is reported.
+
+The gated norm computes in FP32 even for double destinations. In
+a separate check requiring the default FP64 `assert_close` tolerance
+of 1e−7 between original and recomputed values, six configurations
+failed on each tree. The maximum absolute differences were 1.43e−6
+upstream and 9.54e−7 on the fork. The generated reverse with and
+without output recomputation also differed in low bits for one
+double case. Each specialization repeated bitwise in deterministic
+mode. The tests compare each to the same independent FP64 equations
+with the FP32 error bounds.
+
+The `--wide` controls widen **all** FP32 inputs. Four configurations
+failed in the original forward and the fork's forward, before AD.
+The BMM and scan reported shared-memory requests of 491,520 and
+460,800 bytes respectively. For chunk state and SISO, Triton
+rejected a loop-carried accumulator changing from FP32 to FP64.
+These are upstream type or resource constraints on this device.
+See [the separate commands](README.md#double-input-storage).
 
 ## Compiler observations
 

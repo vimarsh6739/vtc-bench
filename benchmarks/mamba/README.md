@@ -127,6 +127,39 @@ an incompatible precision for one operator is an error.
   prefix. Upstream performs a separate reverse cumulative sum before
   calling its Triton kernel. That work is included in `gpu_step`.
 
+### Double input storage
+
+Run the [supplemental diagnostic](TRACKING.md#double-input-storage)
+once per checkout and operator. It uses the first configuration,
+except for parallel LayerNorm and two-sided BMM. Chunk state widens
+B, steps and log decays. Scan widens steps, log decays and D. SISO
+widens Q/K biases and D. The other cases widen all FP32 inputs.
+BMM widens just the first factor.
+
+```sh
+for arm in ref vtc; do
+  for op in swiglu gated-norm layer-norm state-passing chunk-cumsum chunk-state \
+            chunk-scan angle-dt segsum segsum-varlen siso; do
+    python benchmarks/mamba/storage.py "$arm" "$op"
+  done
+done
+python benchmarks/mamba/storage.py vtc bmm
+```
+
+On our GPU these controls exit with the original type or resource
+errors or fail the strict FP64 comparison between FP32 norm replays.
+Run each independently to reproduce the failures.
+
+```sh
+python benchmarks/mamba/storage.py ref bmm
+for arm in ref vtc; do
+  python benchmarks/mamba/storage.py "$arm" gated-norm --recompute
+  for op in bmm chunk-state chunk-scan siso; do
+    python benchmarks/mamba/storage.py "$arm" "$op" --wide
+  done
+done
+```
+
 ## Timing
 
 ```sh

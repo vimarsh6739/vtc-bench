@@ -24,7 +24,15 @@ buffers, mixed precision and model integration.
   for the original SSD, SISO and TileLang test failures, and the
   extra SwiGLU branch checks.
 
-## Clean checkout verification
+## Additional storage checks
+
+The [updated fork](https://github.com/vimarsh6739/mamba/commit/af1d0ce20b4504a40935eb6bfd64ec3117af6074)
+adds 27 tests of double inputs, including selected mixed-dtype
+operations. The new focused tests passed. Separate controls for
+unsupported double configurations and strict replay comparisons
+are in [the storage notes](TRACKING.md#double-input-storage).
+
+## Clean checkout verification of the preceding pin
 
 The [paired runner](https://github.com/vimarsh6739/vtc-bench/commit/000f94250140bf04e726e63b4fcfecd4e0a8a65f)
 has passed all FP32 and FP16 cases in both phases. This covers 416
