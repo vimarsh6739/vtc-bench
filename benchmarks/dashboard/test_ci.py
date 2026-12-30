@@ -245,7 +245,10 @@ class Trigger(unittest.TestCase):
     def test_actions_checks_medians_against_the_native_artifacts(self):
         import collect
 
-        with TemporaryDirectory() as tmp, patch.dict(collect.QUICK, {"jvp": ["qgdn-pre"]}, clear=True):
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict(collect.QUICK, {"jvp": collect.QUICK["jvp"]}, clear=True),
+        ):
             from reports import rows
 
             root = Path(tmp)

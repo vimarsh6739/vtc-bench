@@ -55,7 +55,55 @@ def point(suite, op, config, scope, a, b, ratio, control):
     }
 
 
+def fla_backwards(report):
+    """Validate the full Based backward and the two named loss kernels separately."""
+    for op, result in report.items():
+        ref, vtc = result["ref"], result["vtc"]
+        a, b = ref["signature"], vtc["signature"]
+        match(a, b, "inputs", "device")
+        if not a["inputs"] or any(r.get("reused") or r.get("history") for r in (ref, vtc)):
+            raise ValueError(f"Expected fresh paired FLA results for {op}")
+        if op == "based":
+            match(a, b, "op", "tokens", "first_seed", "seeds")
+            if (a["op"], a["tokens"], a["first_seed"], a["seeds"]) != ("based", 1024, 100, 12):
+                raise ValueError("Unexpected Based validation seeds or shape")
+            for arm in (ref, vtc):
+                errors = arm["errors"]
+                if set(errors) != {"out", "dq", "dk", "dv"} or not all(
+                    0 <= x < 0.005 for x in errors.values()
+                ):
+                    raise ValueError("Based FP64 checks failed")
+            scope, config, samples = "backward", "B2_T1024_H8_D32 · fp16", 57
+        else:
+            match(a, b, "torch", "triton")
+            stem, config = {
+                "ce": ("cross_entropy", "1024 × 16384 · bf16 · saved LSE"),
+                "grpo": ("grpo", "4 × 257 × 8192 · bf16"),
+            }[op]
+            if (a["kernel"], b["kernel"]) != (f"{stem}_bwd_kernel", f"revdiffe{stem}_fwd_kernel"):
+                raise ValueError(f"Unexpected FLA kernel for {op}")
+            for arm in (ref, vtc):
+                if not (0 <= arm["relative_l2"] < 0.006 and 0 <= arm["relative_linf"] < 0.01):
+                    raise ValueError(f"FLA {op} FP64 checks failed")
+            scope, samples = "kernel", 3
+        if any(len(arm["runs_us"]) != samples for arm in (ref, vtc)):
+            raise ValueError(f"Missing FLA trials for {op}")
+        yield point(
+            "fla",
+            op,
+            config,
+            scope,
+            ref["runs_us"],
+            vtc["runs_us"],
+            result["vtc_over_ref"],
+            (a["inputs"], samples, "graph-12" if op == "based" else "central-17-of-59"),
+        )
+
+
 def rows(suite, path):
+    if suite == "fla" and path.suffix == ".json":
+        yield from fla_backwards(load(path))
+        return
     if suite == "fla":
         with path.open(newline="") as f:
             for r in csv.DictReader(f):

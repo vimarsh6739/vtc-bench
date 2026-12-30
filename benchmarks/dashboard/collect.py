@@ -18,11 +18,11 @@ from reports import rows
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = [sys.executable, "run-benchmark.py"]
-QUICK = {"liger": ["layer_norm", "rms_norm", "geglu", "softmax"], "jvp": ["qgdn-pre"], "nemo": ["rnnt-kl"]}
-QUICK_SCOPES = {
-    "liger": {"kernel", "gpu_step"},
-    "jvp": {"jvp"},
-    "nemo": {"kernel", "backward", "forward-backward"},
+QUICK = {
+    "liger": {op: {"kernel", "gpu_step"} for op in ("layer_norm", "rms_norm", "geglu", "softmax")},
+    "jvp": {"qgdn-pre": {"jvp"}},
+    "nemo": {"rnnt-kl": {"kernel", "backward", "forward-backward"}},
+    "fla": {"based": {"backward"}, "ce": {"kernel"}, "grpo": {"kernel"}},
 }
 SUITES = runpy.run_path(str(ROOT / "run-benchmark.py"))["BENCHMARKS"]
 
@@ -33,6 +33,8 @@ def command(suite, quick, out):
     args = [arg for name in names for arg in ("--op", name)]
     path = out / f"{suite}.json"
     if suite == "fla":
+        if quick:
+            return [sys.executable, "benchmarks/fla/quick.py", *args, "--output", str(path)], path
         path = path.with_suffix(".csv")
         args = ["--full", "--output", str(path)]
     elif suite == "liger":
@@ -82,14 +84,9 @@ def check_coverage(suite, quick, measurements):
         for op in expected:
             case = [r for r in measurements if r["op"] == op]
             scopes = {r["scope"] for r in case}
-            if (
-                scopes != QUICK_SCOPES[suite]
-                or len(case) != len(scopes)
-                or len({r["config"] for r in case}) != 1
-            ):
-                raise ValueError(
-                    f"Expected one configuration and scopes {sorted(QUICK_SCOPES[suite])} for {suite}/{op}"
-                )
+            required = QUICK[suite][op]
+            if scopes != required or len(case) != len(scopes) or len({r["config"] for r in case}) != 1:
+                raise ValueError(f"Expected one configuration and scopes {sorted(required)} for {suite}/{op}")
     return len(expected)
 
 
@@ -193,9 +190,15 @@ def main():
         run["order"] = int(git("-C", str(compiler), "rev-list", "--first-parent", "--count", "HEAD"))
     run["method"] = (
         "Paired medians in microseconds after compilation and tuning. Each runner uses its default "
-        "inputs and checks. FLA measures a training call and checks finiteness only. "
-        "The other suites check against independent numerical references. See the raw reports for trials."
+        "inputs and checks. See the raw reports for trials."
     )
+    if "fla" in suites:
+        run["method"] += (
+            " FLA checks both implementations against FP64 and times the full Based backward "
+            "and isolated cross-entropy and GRPO backward kernels."
+            if quick
+            else " The full FLA sweep measures training calls and checks finiteness only."
+        )
     if os.environ.get("GITHUB_RUN_ID"):
         run["run_id"] = os.environ["GITHUB_RUN_ID"]
     if args.suite:

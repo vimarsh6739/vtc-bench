@@ -5,7 +5,9 @@ import subprocess
 from pathlib import Path
 
 MODULES = tuple(
-    f"{project}-{arm}" for project in ("liger", "reward-hacking-propensity", "nemo") for arm in ("ref", "vtc")
+    f"{project}-{arm}"
+    for project in ("liger", "reward-hacking-propensity", "nemo", "fla")
+    for arm in ("ref", "vtc")
 )
 
 

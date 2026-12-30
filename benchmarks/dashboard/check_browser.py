@@ -31,6 +31,64 @@ def serve(docs):
 
 
 class Browser(unittest.TestCase):
+    def test_fla_group_starts_at_its_first_measurement(self):
+        from playwright.sync_api import sync_playwright
+
+        with TemporaryDirectory() as tmp, sync_playwright() as playwright:
+            site = Path(tmp)
+            old = dict(run(1), vtc_commit="a" * 40, pool="H100", ptxas="13.5", gpu="NVIDIA H100")
+            first = dict(
+                old,
+                order=2,
+                vtc_commit="b" * 40,
+                commit="c" * 40,
+                pins={**old["pins"], "fla-ref": "d" * 40, "fla-vtc": "e" * 40},
+                coverage={"liger": 1, "fla": 3},
+                rows=[
+                    record(),
+                    dict(record(), suite="fla", op="based", scope="backward"),
+                    dict(record(), suite="fla", op="ce"),
+                    dict(record(), suite="fla", op="grpo"),
+                ],
+            )
+            build(site, [old, first], False)
+            export(site, png=False)
+            browser = playwright.chromium.launch(
+                executable_path=shutil.which("google-chrome") or shutil.which("chromium")
+            )
+            page = browser.new_page(offline=True, viewport={"width": 375, "height": 760})
+            page.goto((site / "docs/benchmarks/index.html").as_uri())
+            page.click('a.toc-item[href="#benchmark-fla"]')
+            page.wait_for_selector("#benchmark-fla svg a")
+            self.assertEqual(page.locator("#benchmark-liger svg a").count(), 4)
+            group = page.locator("#benchmark-fla")
+            self.assertEqual(group.locator(".chartCard").count(), 3)
+            self.assertEqual(group.locator("svg a").count(), 6)
+            self.assertIn("BASED ATTENTION / FULL BACKWARD", group.inner_text().upper())
+            repo = "https://github.com/vimarsh6739/flash-linear-attention"
+            self.assertEqual(
+                group.locator(".source-pair a").evaluate_all("links=>links.map(a=>a.href)"),
+                [repo, repo + "/tree/" + "d" * 40, repo + "/tree/" + "e" * 40],
+            )
+            self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
+            page.click('a.toc-item[href="#speedups"]')
+            page.select_option("#suite", "fla")
+            page.reload()
+            self.assertEqual(page.locator("#values tr").count(), 3)
+            page.click("details > summary")
+            self.assertIn("FP64", page.inner_text("#method"))
+            with page.expect_download() as download:
+                page.click("#download")
+            self.assertIn("fla-overview", download.value.suggested_filename)
+            self.assertEqual(int.from_bytes(download.value.path().read_bytes()[16:20], "big"), 3480)
+            page.select_option("#scope", "kernel")
+            self.assertEqual(page.locator("#values tr").count(), 2)
+            page.select_option("#scope", "backward")
+            self.assertEqual(page.locator("#values tr").count(), 1)
+            page.click("#values .link")
+            self.assertEqual(page.inner_text("#values a"), "bbbbbbb")
+            browser.close()
+
     def test_public_site_and_pinned_source_links(self):
         from playwright.sync_api import sync_playwright
 

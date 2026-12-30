@@ -121,7 +121,7 @@ def cached_times(cached, signature):
     return (hits[-1] if hits else None), [entry for entry in entries if entry["signature"] != signature]
 
 
-def run(checkout, name, cached, check_only, combined):
+def run(checkout, name, cached, check_only, combined, *, check_ref=False):
     os.environ.update(FLA_DISABLE_BACKEND_DISPATCH="1", FLA_CACHE_MODE="disabled", FLA_CACHE_RESULTS="0")
     sys.path.insert(0, str(ROOT / checkout))
     sys.path.append(str(ROOT / "benchmarks"))
@@ -168,8 +168,9 @@ def run(checkout, name, cached, check_only, combined):
             scratch=getattr(meta, "global_scratch_size", 0), torch=str(torch.__version__), triton=version("triton"),
         )
         row = dict(signature=signature, reductions=compiled.asm["ttir"].count('"tt.reduce"'))
-        if vtc:
+        if vtc or check_ref:
             row.update(check_gradient(torch, name, values, grad))
+        if vtc:
             row.update(compiler=version("enzyme-ad"), vtc=vtc_version())
         if fingerprint(values) != inputs or fingerprint([saved]) != saved_digest:
             raise AssertionError("The backward mutated its inputs, seed or saved tensor")
@@ -185,7 +186,7 @@ def run(checkout, name, cached, check_only, combined):
                     graph.replay()
                 torch.cuda.synchronize()
                 row.update(runs_us=measure(torch, graph, kernel), reused=False)
-                if vtc:
+                if vtc or check_ref:
                     check_gradient(torch, name, values, captured)
                 if fingerprint(values) != inputs or fingerprint([saved]) != saved_digest:
                     raise AssertionError("Graph replay mutated its inputs, seed or saved tensor")

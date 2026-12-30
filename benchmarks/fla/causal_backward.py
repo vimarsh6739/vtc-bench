@@ -33,7 +33,7 @@ def reference(op, inputs, seed):
     return y.detach(), *torch.autograd.grad(y, leaves, seed.double())
 
 
-def measure(checkout, op, tokens, first, seeds, check_only):
+def measure(checkout, op, tokens, first, seeds, check_only, *, report=False):
     os.environ.update(FLA_CACHE_MODE="disabled", FLA_DISABLE_BACKEND_DISPATCH="1")
     sys.path.insert(0, str(ROOT / checkout))
     import fla
@@ -65,15 +65,15 @@ def measure(checkout, op, tokens, first, seeds, check_only):
                 raise ValueError(f"{checkout} {op} seed {index} relative L2 errors {values}")
             return values
 
-        return backward, check
+        return backward, check, saved
 
     with torch.cuda.stream(torch.cuda.Stream()):
         for i in range(first, first + seeds):
-            step, check = prepare(i)
+            step, check, _ = prepare(i)
             errors.append(check(step()))
         if check_only:
             return [[checkout, op, tokens, i, *row] for i, row in enumerate(errors, first)]
-        step, check = prepare(first)
+        step, check, saved = prepare(first)
         for _ in range(3):
             step()
         graph = torch.cuda.CUDAGraph()
@@ -96,6 +96,18 @@ def measure(checkout, op, tokens, first, seeds, check_only):
         torch.cuda.synchronize()
         times = [a.elapsed_time(b) * 1000 / 12 for a, b in pairs]
         check(grads)
+    if report:
+        from loss_backward import fingerprint
+
+        return {
+            "runs_us": times,
+            "signature": {
+                "inputs": fingerprint(saved),
+                "device": str(torch.cuda.get_device_properties(0).uuid),
+                "op": op, "tokens": tokens, "first_seed": first, "seeds": seeds,
+            },
+            "errors": dict(zip(("out", "dq", "dk", "dv"), map(max, zip(*errors, strict=True)), strict=True)),
+        }
     quartiles = statistics.quantiles(times, n=4, method="inclusive")
     return [checkout, op, tokens, first, seeds, *quartiles, *map(max, zip(*errors, strict=True))]
 

@@ -105,7 +105,7 @@ body:has(#catalog:not([hidden])) { background:white }
 .device-section { margin-bottom:16px }
 .device-header { background:#ecf0f1; color:#34495e; border-radius:4px; display:inline-block; padding:4px 8px; font-size:14px; font-weight:600; margin:0 0 8px }
 .device-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(max(200px,20vw),1fr)); padding:clamp(4px,1vw,8px); gap:clamp(6px,1vw,12px) }
-.chart-container { min-width:0; margin-bottom:8px }
+.chart-container { min-width:0; width:100%; max-width:350px; justify-self:center; margin-bottom:8px }
 .chart-title { margin:30px 0 4px; text-transform:uppercase; padding:0 0 2px; border-bottom:1px solid #3273dc; color:#333; font-size:13px; text-align:center; font-weight:600 }
 .chartCard { height:clamp(280px,35vh,400px); max-width:min(95vw,350px); background:#fafafa; border:1px solid #e0e0e0; border-radius:6px; padding:clamp(6px,1vw,12px); box-shadow:0 1px 3px #0001; display:flex; flex-direction:column }
 .chartCard:hover { box-shadow:0 4px 8px #0002 }
@@ -121,7 +121,7 @@ body:has(#catalog:not([hidden])) { background:white }
 #catalog footer small { margin-left:auto }
 @media (max-width:768px) {
   .device-charts { grid-template-columns:1fr; gap:6px; padding:3px }
-  .chartCard { max-width:none }
+  .chart-container,.chartCard { max-width:none }
   #catalog .table-of-contents,.benchmark-section { padding:10px }
   .chart-title { margin-top:16px }
   #catalog .toc-item { padding:4px 8px; font-size:13px }
@@ -187,7 +187,7 @@ body:has(#catalog:not([hidden])) { background:white }
 "use strict";
 const runs = /*RUNS*/;
 const $ = id => document.getElementById(id);
-const names = {liger:"Liger", jvp:"JVP", fla:"Flash Linear Attention", nemo:"NeMo Speech",
+const names = {liger:"Liger", jvp:"JVP", fla:"FLA", nemo:"NeMo Speech",
   mamba:"Mamba", equitriton:"EquiTriton", flaggems:"FlagGems", "generative-recommenders":"Generative Recommenders"};
 const scopes = {overview:"All comparisons", kernel:"Backward kernel", joint:"Joint value + gradient", jvp:"JVP kernel",
   backward:"Full backward", "forward-backward":"Forward + backward", gpu_step:"GPU step", backward_triton:"Backward Triton launches",
@@ -207,7 +207,9 @@ const label = run => run.vtc_commit ? "VTC "+short(run)+" · bench "+run.commit.
   (run.label || (run.profile === "full" ? "Full sweep" : "Selected")) + " · " + short(run) + " · " + ver(run);
 const scopeLabel = scope => scopes[scope] || scope.replaceAll("_"," ");
 const unique = arr => [...new Set(arr)];
-const byCase = r => [names[r.suite], r.op, r.config].join(" · ");
+const flaOps = {based:"Based attention",ce:"Cross-entropy",grpo:"GRPO"};
+const opLabel = r => (r.suite==="fla" && flaOps[r.op]) || r.op;
+const byCase = r => [names[r.suite], opLabel(r), r.config].join(" · ");
 const caseId = (run,r) => JSON.stringify([r.suite,r.op,r.config,r.scope,r.control,
   run.device,run.triton,run.torch,run.cuda,run.driver,run.pins[r.suite+"-ref"],!!run.archived,
   ...(run.vtc_commit?["vtc",run.ptxas]:[])]);
@@ -250,7 +252,7 @@ function subset(run=active) {
 }
 function resetScopes(scope) {
   const available = unique(subset().map(r=>r.scope));
-  if ($("suite").value==="all") available.push("overview");
+  if ($("suite").value==="all" || ($("suite").value==="fla" && available.length>1)) available.push("overview");
   const order = Object.keys(scopes);
   available.sort((a,b) => (order.includes(a)?order.indexOf(a):100) - (order.includes(b)?order.indexOf(b):100));
   options("scope",available.map(k=>[k,scopeLabel(k)]),scope);
@@ -384,7 +386,7 @@ function renderTable() {
     ["Benchmark",allScopes?"Configuration · Scope":"Configuration","Handwritten (µs)","VTC (µs)","Speedup"];
   let rows = history ? trend.slice() : data.map(r=>({run:active,r}));
   const filter = $("find").value.toLowerCase().trim();
-  if (filter) rows = rows.filter(({r,run})=>(byCase(r)+" "+(run.pool||"")).toLowerCase().includes(filter));
+  if (filter) rows = rows.filter(({r,run})=>(byCase(r)+" "+r.op+" "+(run.pool||"")).toLowerCase().includes(filter));
   $("count").textContent = rows.length;
   const header = document.createElement("tr");
   columns.forEach((title,index)=>{
@@ -406,7 +408,7 @@ function renderTable() {
       row.insertCell().textContent = run.vtc_commit ? ver(run)+" · bench "+run.commit.slice(0,7) : (run.label || run.profile)+" · "+ver(run);
     } else {
       const link = document.createElement("button");
-      link.className="link"; link.textContent = ($("suite").value==="all" ? names[r.suite]+" / " : "")+r.op;
+      link.className="link"; link.textContent = ($("suite").value==="all" ? names[r.suite]+" / " : "")+opLabel(r);
       link.onclick=()=>{ setView("history",caseId(run,r)); window.scrollTo(0,0); };
       row.insertCell().append(link);
       row.insertCell().textContent = r.config+(allScopes?" · "+scopeLabel(r.scope):"");
@@ -444,11 +446,11 @@ function painter(canvas,w,h,scale) {
 }
 const niceOp = op => op.replace(/^rnnt-/,"RNN-T ").replace(/^ctc$/,"CTC")
   .replace(/joint-kl/,"joint KL").replace(/ kl$/," KL").replace(/^subsampling$/,"Subsampling");
-// Label each kernel directly in the six-case figure used for slides.
+// Label each case and timing boundary directly in the figure used for slides.
 function drawQuick(canvas,width,scale,targets) {
   const w=width || $("plot").clientWidth, mobile=w<750;
   const pad=mobile?14:30, edge=w-pad;
-  const top=mobile?117:108, rowHeight=mobile?72:59;
+  const top=mobile?117:108, rowHeight=mobile?86:59;
   const base=top+rowHeight*data.length, h=base+(mobile?113:94);
   const {text,line,dot,rect}=painter(canvas,w,h,scale||Math.max(2,window.devicePixelRatio||1));
   if (!width) canvas.style.height=h+"px";
@@ -460,7 +462,9 @@ function drawQuick(canvas,width,scale,targets) {
   const x=v=>center+(right-left)*Math.log2(v)/(4*Math.log2(step));
   const namesForOp={layer_norm:"LayerNorm",rms_norm:"RMSNorm",geglu:"GEGLU",softmax:"Softmax",
     "qgdn-pre":"QGDN preprocessing","rnnt-kl":"RNN-T KL"};
-  text("Kernel speedups",pad,34,mobile?19:23,ink,"left",700);
+  const title=$("suite").value==="fla" ? "FLA backward speedups" :
+    data.some(r=>r.scope==="backward") ? "Backward and JVP speedups" : "Kernel speedups";
+  text(title,pad,34,mobile?19:23,ink,"left",700,w-2*pad);
   text("Handwritten time / VTC time   ·   "+data.length+" cases",pad,58,mobile?14:16,gray,"left",400,w-2*pad);
   if (!mobile) {
     text("Benchmark",pad,top-14,14,gray,"left",600);
@@ -477,11 +481,13 @@ function drawQuick(canvas,width,scale,targets) {
   }
   line(pad,top,edge,top);
   data.forEach((r,index)=>{
-    const y=top+index*rowHeight, mid=mobile?y+49:y+rowHeight/2;
+    const y=top+index*rowHeight, mid=mobile?y+61:y+rowHeight/2;
     const detail=r.suite==="jvp"?"Forward-mode JVP":names[r.suite]+" · "+scopeLabel(r.scope);
     const value=ratio(r), xx=x(value), color=value>1?colors.up:value<1?colors.down:gray;
-    text(namesForOp[r.op]||niceOp(r.op),pad,mobile?y+23:y+25,mobile?14:16,ink,"left",650,mobile?w-116:left-pad-12);
-    if (!mobile) {
+    text(namesForOp[r.op]||niceOp(opLabel(r)),pad,mobile?y+23:y+25,mobile?14:16,ink,"left",650,mobile?w-116:left-pad-12);
+    if (mobile) {
+      text(detail,pad,y+39,12,gray,"left",400,w-2*pad);
+    } else {
       text(detail,pad,y+44,13,gray,"left",400,left-pad-10);
       text(micros(r.ref_us),edge-180,mid+5,15,ink,"right");
       text(micros(r.vtc_us),edge-93,mid+5,15,ink,"right");
@@ -527,7 +533,7 @@ function draw(canvas=$("chart"),width,scale) {
   const groups=new Map();
   for (const r of data) {
     const key=allScopes ? names[r.suite]+" · "+scopeLabel(r.scope) :
-      groupBySuite ? names[r.suite] : niceOp(r.op);
+      groupBySuite ? names[r.suite] : niceOp(opLabel(r));
     if (!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(r);
   }
@@ -541,7 +547,7 @@ function draw(canvas=$("chart"),width,scale) {
   const gray=colors.muted, teal=colors.up, orange=colors.down, ink=colors.ink;
   const color=v=>v>1?teal:v<1?orange:gray;
   text(title,pad,34,mobile?17:21,ink,"left",700,mobile?w-2*pad:w-337);
-  const subtitle=history ? trend[0].r.op+"  ·  "+trend[0].r.config :
+  const subtitle=history ? opLabel(trend[0].r)+"  ·  "+trend[0].r.config :
     "Handwritten time / VTC time   ·   "+data.length+" "+(data.length===1?"case":"cases");
   text(subtitle,pad,57,mobile?13:15,gray,"left",400,mobile?w-2*pad:w-325);
   if (!history) {

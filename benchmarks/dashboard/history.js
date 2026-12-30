@@ -104,7 +104,8 @@ function sources(section,run,suite) {
   const repo={
     liger:["liger","Liger-Kernel"],
     jvp:["reward-hacking-propensity","reward-hacking-propensity"],
-    nemo:["nemo","Speech"]
+    nemo:["nemo","Speech"],
+    fla:["fla","flash-linear-attention"]
   }[suite];
   if (!repo) return;
   const [module,name]=repo;
@@ -128,7 +129,7 @@ function renderGroups() {
     const section=element($("benchmarks"),"section","benchmark-section");
     section.id="benchmark-"+suite;
     element($("groups"),"a","toc-item",names[suite]).href="#"+section.id;
-    element(section,"h3","benchmark-header",names[suite]);
+    element(section,"h3","benchmark-header",suite==="fla"?"Flash Linear Attention (FLA)":names[suite]);
     sources(section,current,suite);
     const group=element(section,"div","device-section");
     element(group,"div","device-header",current.pool||current.gpu);
@@ -138,7 +139,7 @@ function renderGroups() {
     for (const scope of order) {
       for (const r of rows.filter(r=>r.scope===scope).sort((a,b)=>a.op.localeCompare(b.op))) {
         const points=cases.get(caseId(current,r)).slice(-20);
-        const title=r.op+" / "+scopeLabel(scope);
+        const title=opLabel(r)+" / "+scopeLabel(scope);
         timePlot(charts,title,points);
       }
     }

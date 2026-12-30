@@ -53,6 +53,62 @@ class Reports(unittest.TestCase):
             (r,) = rows("fla", path)
         self.assertEqual((r["scope"], r["ref_us"], r["vtc_us"]), ("training", 120, 240))
 
+    def test_fla_quick_uses_fresh_validated_backwards_and_keeps_training_separate(self):
+        def arm(op, vtc):
+            sig = {"inputs": "fixed", "device": "h100", "torch": "pt", "triton": "tr"}
+            times = [5, 4, 2] if vtc else [8, 9, 1]
+            if op == "based":
+                sig.update(op=op, tokens=1024, first_seed=100, seeds=12)
+                return {
+                    "signature": sig,
+                    "runs_us": times * 19,
+                    "errors": dict.fromkeys(("out", "dq", "dk", "dv"), 0.001),
+                }
+            stem = "cross_entropy" if op == "ce" else "grpo"
+            sig["kernel"] = f"revdiffe{stem}_fwd_kernel" if vtc else f"{stem}_bwd_kernel"
+            return {
+                "signature": sig,
+                "runs_us": times,
+                "relative_l2": 0.001,
+                "relative_linf": 0.002,
+                "reused": False,
+            }
+
+        report = {
+            op: {"ref": arm(op, False), "vtc": arm(op, True), "vtc_over_ref": 0.5}
+            for op in ("based", "ce", "grpo")
+        }
+        with TemporaryDirectory() as tmp:
+            quick, path = command("fla", True, Path(tmp))
+            full, csv = command("fla", False, Path(tmp))
+            self.assertNotIn("--full", quick)
+            self.assertIn("--full", full)
+            self.assertEqual((path.suffix, csv.suffix), (".json", ".csv"))
+            path.write_text(json.dumps(report))
+            cases = list(rows("fla", path))
+            self.assertEqual(check_coverage("fla", True, cases), 3)
+            self.assertEqual(
+                {r["op"]: r["scope"] for r in cases}, {"based": "backward", "ce": "kernel", "grpo": "kernel"}
+            )
+            self.assertEqual({(r["ref_us"], r["vtc_us"]) for r in cases}, {(8, 4)})
+            with self.assertRaisesRegex(ValueError, "scopes"):
+                check_coverage("fla", True, [dict(cases[0], scope="kernel"), *cases[1:]])
+            for target, field, value in (
+                (report["based"]["ref"]["errors"], "dq", 0.005),
+                (report["based"]["vtc"]["signature"], "first_seed", 101),
+                (report["ce"]["ref"]["signature"], "kernel", "forward"),
+                (report["ce"]["vtc"], "relative_l2", 0.006),
+                (report["grpo"]["ref"], "relative_linf", 0.01),
+                (report["grpo"]["vtc"], "reused", True),
+                (report["grpo"]["vtc"], "runs_us", [4]),
+                (report["ce"]["vtc"]["signature"], "inputs", "different"),
+                (report["ce"], "vtc_over_ref", 2),
+            ):
+                with self.subTest(field=field), patch.dict(target, {field: value}):
+                    path.write_text(json.dumps(report))
+                    with self.assertRaises(ValueError):
+                        list(rows("fla", path))
+
     def test_invalid_samples_including_outliers(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):

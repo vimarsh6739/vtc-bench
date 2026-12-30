@@ -9,7 +9,7 @@ Click to open the compiler commit. Each group links to the reference
 and VTC benchmark sources. Toggle a legend entry to hide a series.
 
 Select [Speedups](https://enzymead.github.io/vtc/benchmarks/#speedups) for the
-latest six-case figure. **Download PNG** exports it at 3,480 pixels wide
+latest nine-case figure. **Download PNG** exports it at 3,480 pixels wide
 with the compiler SHA, benchmark SHA, VTC version, GPU and CUDA version.
 Click a point or a case name to see both latencies and speedup over time.
 On a web server, copy the URL to link directly to that view. A snapshot
@@ -26,9 +26,9 @@ GPU. Use a fresh directory for every invocation. To inspect the commands
 without touching CUDA, append `--plan`.
 
 ```sh
-git submodule update --init --jobs 4 -- liger-ref liger-vtc nemo-ref nemo-vtc \
+git submodule update --init --jobs 4 -- liger-ref liger-vtc nemo-ref nemo-vtc fla-ref fla-vtc \
     reward-hacking-propensity-ref reward-hacking-propensity-vtc
-python -m pip install -r benchmarks/nemo/requirements.txt
+python -m pip install -r benchmarks/nemo/requirements.txt -r benchmarks/fla/requirements.txt
 export CUDA_VISIBLE_DEVICES=0  # choose the dedicated GPU
 python benchmarks/dashboard/collect.py quick --out results/first
 python benchmarks/dashboard/build.py results/first/run.json --site results/site
@@ -78,7 +78,15 @@ equally within its group. There is no pooled mean across libraries.
 Searching and sorting the table never changes the exported population.
 
 The quick selection covers Liger GEGLU, LayerNorm, RMSNorm and softmax,
-the QGDN preprocessing JVP and NeMo's symmetric RNN-T KL case.
+the QGDN preprocessing JVP, NeMo's symmetric RNN-T KL case and three
+[FLA workloads](https://enzymead.github.io/vtc/benchmarks/#benchmark-fla).
+The [FLA figure](https://enzymead.github.io/vtc/benchmarks/#suite=fla&scope=overview)
+includes Based attention's complete normalized backward pass and the
+cross-entropy and GRPO backward kernels. Both implementations are checked
+against FP64. Based checks seeds 100–111 and times seed 100 using 57
+batches of 12 replays. The two loss cases use the median of three trial
+medians from the central 17 of 59 kernel launches per trial.
+
 The full profile follows the paired cases in [the comparison drivers](../../run-benchmark.py).
 It uses every named configuration for NeMo and paired Generative Recommenders
 backwards. Other suites use one default profile per entry.
@@ -86,15 +94,15 @@ Mamba records both the full backward GPU step and the sum of
 Triton backward launches for each of its 12 operators. FlagGems uses
 the tail configuration and its default dispatch precision. This excludes
 unpaired checks, model studies and parameter sweeps. EquiTriton controls
-have a separate scope. FLA measures a training call and checks finiteness
+have a separate scope. In the full sweep, FLA measures a training call and checks finiteness
 only. Run its numerical tests before citing those results.
 
 ## Provenance and failure handling
 
 The collector runs the existing drivers sequentially. They isolate the
 two implementations, warm compilation and autotuning, and run their own
-checks. Liger and JVP use fresh timings. The adapters validate the native
-ratios, convert FLA milliseconds to microseconds, and reject missing,
+checks. The quick suite always collects fresh timings. The adapters validate
+the native ratios, convert the full FLA sweep from milliseconds to microseconds, and reject missing,
 cached, skipped, failed or nonpositive timings. Raw reports remain under
 `--out`. A failed command or incomplete inventory prevents the final
 `run.json` from being written.
@@ -106,7 +114,8 @@ editable checkout to order by VTC first-parent depth and record both commits.
 Otherwise the local driver checks `requirements.txt` and uses benchmark history. History separates
 different devices, CUDA drivers, PyTorch and Triton versions, timing scopes
 and reference pins. It uses input fingerprints where the driver provides
-them. FLA supplies only the shape. The full figure keeps its actual SHA
+them. FLA's quick cases fingerprint the inputs and cotangents. Its full
+sweep supplies only the shape. The full figure keeps its actual SHA
 when quick results are newer.
 
 To test the reporting code without a GPU, run
@@ -146,7 +155,7 @@ checks only. Full sweeps are local and there is no nightly GPU schedule.
    matches the model and software versions. The individual device fingerprint
    is recorded separately. Treat small changes as candidates for a repeat run.
 5. The GitHub job recomputes the medians from the native reports. It checks
-   all 12 timing pairs across six cases, both source SHAs and the wheel pin.
+   all 15 timing pairs across nine cases, both source SHAs and the wheel pin.
    A missing kernel or whole-step measurement stops publication.
    Reports include the exact Enzyme-JAX build revision and wheel SHA-256.
    The latest 50 runs are stored on [the results branch](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
@@ -199,9 +208,12 @@ pause them. GitHub's [concurrency queue](https://docs.github.com/en/actions/refe
 keeps pending push tips in order.
 
 The workflow runs only on VTC `main`.
-`benchmark-source` holds `VTC_BENCH_READ_KEY` (a read-only deploy key for
-this repository) and `VTC_MODAL_PROXY` (the dedicated proxy ID and secret
-joined by a period). The latter is scoped to the benchmark environment only
+`benchmark-source` holds separate read-only deploy keys for this repository
+(`VTC_BENCH_READ_KEY`) and the private FLA fork (`VTC_FLA_READ_KEY`).
+Both FLA checkouts use the pinned revisions from the resolved vtc-bench
+commit. The `auth` profile verifies both checkouts.
+`VTC_MODAL_PROXY` combines the dedicated proxy ID and secret with a period.
+It is scoped to the benchmark environment only
 and has no scheduled expiry. GitHub mints a fresh short-lived OIDC token
 for each request, including each poll during long builds.
 If a credential is revoked, replace only that environment secret. The

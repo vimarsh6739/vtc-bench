@@ -22,6 +22,24 @@ Both checkouts import as `fla`. Leave them uninstalled and select one
 checkout per Python process. To inspect the integration history, run
 `git -C fla-vtc log --oneline "$(git -C fla-ref rev-parse HEAD)..HEAD"`.
 
+## Dashboard quick suite
+
+[History by compiler commit](https://enzymead.github.io/vtc/benchmarks/#benchmark-fla) ·
+[Latest FLA speedups and PNG](https://enzymead.github.io/vtc/benchmarks/#suite=fla&scope=overview)
+
+The quick suite checks the handwritten and VTC implementations against FP64.
+Based measures the complete normalized backward pass, including gradient
+initialization. Cross-entropy (saved LSE) and GRPO each measure one backward
+kernel. The two timing scopes are labeled separately. Values above 1× mean
+VTC was faster. Each run collects fresh samples in separate processes.
+
+To collect just this group on one GPU, use a fresh output directory.
+
+```sh
+python benchmarks/dashboard/collect.py quick --suite fla --out results/fla-quick
+python benchmarks/dashboard/build.py results/fla-quick/run.json --site results/fla-site
+```
+
 ## Compare training operators
 
 Run these commands from the repository root.

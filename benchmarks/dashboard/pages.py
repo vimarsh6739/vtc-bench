@@ -56,6 +56,11 @@ def public_run(run):
         "Paired median times after compilation and tuning. Each comparison checks its numerical results. "
         "Speedup is handwritten time divided by VTC time. Modal assigns an available H100 for each run."
     )
+    if "fla" in run["coverage"]:
+        result["method"] += (
+            " Both FLA implementations are checked against FP64. Based includes the complete backward "
+            "pass and gradient initialization. Cross-entropy and GRPO time only the named backward kernel."
+        )
     if "run_id" not in run:
         result["note"] = "Initial Modal baseline"
     return result
