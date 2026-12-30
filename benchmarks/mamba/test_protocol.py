@@ -28,6 +28,21 @@ else:
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_training_kernel_scopes(self):
+        events = ["fill", "fwd", "zero", "grad", "copy", "grad", "reduce"]
+        scopes = benchmark.timing_scopes(events, ["grad", "grad"], "fwd")
+        self.assertEqual(scopes["gpu_step"], list(range(len(events))))
+        self.assertEqual(scopes["forward_triton"], [1])
+        self.assertEqual(scopes["backward_triton"], [3, 5])
+        self.assertEqual(scopes["training_triton"], [1, 3, 5])
+        self.assertEqual(
+            benchmark.timing_scopes(events[2:], ["grad", "grad"], None),
+            {"gpu_step": list(range(5)), "backward_triton": [1, 3]},
+        )
+        for bad in (events[2:], events + ["fwd"], events + ["grad"], ["grad", "fwd", "grad"]):
+            with self.assertRaises(RuntimeError):
+                benchmark.timing_scopes(bad, ["grad", "grad"], "fwd")
+
     def test_inventory(self):
         self.assertEqual(
             audit(),

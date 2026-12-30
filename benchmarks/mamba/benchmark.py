@@ -144,7 +144,21 @@ def prepare_replay(step, replay):
     return run
 
 
-def time_step(run, expected, dtype, targets):
+def timing_scopes(names, targets, primal):
+    """Check multiplicity before counting, including two launches of the same BMM."""
+    training = ([primal] if primal else []) + targets
+    if [name for name in names if name in training] != training:
+        raise RuntimeError(f"Cannot identify {training} in CUDA trace {names}")
+    scopes = {"gpu_step": names, "backward_triton": targets}
+    if primal:
+        scopes.update(forward_triton=[primal], training_triton=training)
+    return {
+        scope: [i for i, name in enumerate(names) if name in wanted]
+        for scope, wanted in scopes.items()
+    }
+
+
+def time_step(run, expected, dtype, targets, primal):
     """Profile fully warmed backward or training work, including initialization."""
     from kernel_timing import profile
     from liger.measurement import check
@@ -152,9 +166,8 @@ def time_step(run, expected, dtype, targets):
     for _ in range(5):
         run()
     names = [e.name for e in profile(run, 1)]
-    if [name for name in names if name in targets] != targets:
-        raise RuntimeError(f"Cannot identify {targets} in CUDA trace {names}")
-    samples = {"gpu_step": [], "backward_triton": []}
+    scopes = timing_scopes(names, targets, primal)
+    samples = {scope: [] for scope in scopes}
     for _ in range(3):
         events = profile(run, 29)
         if [e.name for e in events] != names * 29:
@@ -162,10 +175,9 @@ def time_step(run, expected, dtype, targets):
         batch = {scope: [] for scope in samples}
         for i in range(6, 23):
             group = events[i * len(names) : (i + 1) * len(names)]
-            batch["gpu_step"].append(sum(e.time_range.elapsed_us() for e in group))
-            batch["backward_triton"].append(
-                sum(e.time_range.elapsed_us() for e in group if e.name in targets)
-            )
+            times = [e.time_range.elapsed_us() for e in group]
+            for scope, indices in scopes.items():
+                batch[scope].append(sum(times[j] for j in indices))
         for scope, values in batch.items():
             samples[scope].append(median(values))
     check(run(), expected, dtype)
@@ -273,7 +285,8 @@ def evaluate(case, flags, dtype, generated, check_only):
         for _ in range(2):
             check(replay(), expected, dtype)
     else:
-        row["runs_us"], row["events"] = time_step(replay, expected, dtype, targets)
+        primal = flags["primal"] if flags["phase"] == "training" else None
+        row["runs_us"], row["events"] = time_step(replay, expected, dtype, targets, primal)
     row["replay_checked"] = True
     if fingerprint(original) != frozen:
         raise AssertionError("Measured step changed inputs, seeds or saved outputs")

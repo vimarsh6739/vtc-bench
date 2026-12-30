@@ -178,6 +178,13 @@ The ratio for each scope is **VTC time divided by handwritten time**.
 | --- | --- |
 | `gpu_step` | All device activity in the requested phase, including allocation initialization, reductions and type conversion |
 | `backward_triton` | Sum of named reverse kernels, even in training mode |
+| `forward_triton` | In training mode, the single forward kernel, including any writes to saved tensors |
+| `training_triton` | In training mode, the forward and reverse kernels summed **within each replay** |
+
+Use `backward_triton` for the derivative comparison. The two additional
+kernel scopes in training mode show how saving an intermediate affects
+the forward pass. None of these three scopes count PyTorch buffer setup,
+gradient casts or post-kernel reductions.
 
 Use `gpu_step` to compare different launch boundaries. These are sums
 of GPU event durations and exclude host latency and idle gaps.
