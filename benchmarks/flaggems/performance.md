@@ -54,6 +54,21 @@ both profiles. Times below are medians of those two runs in µs.
 | In-place general division | 671.847 | 1.776 | 56.801 | 1.328 |
 | In-place scalar tensor division | 116.641 | 1.312 | 5.248 | 1.183 |
 
+The [recurrence and reflector changes](https://github.com/vimarsh6739/FlagGems/compare/756f704f8...4e2be36e1)
+passed another 112 paired runs under the same protocol. Each tiled
+Householder program handles eight independent vectors and retains
+the original 128-element reduction. For the special functions, limiting
+the number of live recurrences reduced spills or reverse cache traffic.
+
+| Case | Dense before | Dense after | Tail before | Tail after |
+|---|---:|---:|---:|---:|
+| ORMQR tiled left | 28.417 | 3.024 | 347.780 | 3.520 |
+| ORMQR tiled right | 24.544 | 2.992 | 129.344 | 4.016 |
+| In-place igamma | 125.345 | 9.136 | 122.593 | 9.023 |
+| Special gammainc | 195.682 | 68.896 | 193.634 | 66.752 |
+| Psi FP64 | 139.809 | 19.184 | 21.824 | 20.592 |
+| Zeta FP64 | 125.857 | 62.977 | 157.153 | 73.120 |
+
 ## Reproduce
 
 * [VTC dev42](https://github.com/EnzymeAD/vtc/commit/3e402f6ac9f59481149d6f083aba7dbf9ac9038a)

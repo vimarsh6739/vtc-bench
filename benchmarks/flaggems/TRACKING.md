@@ -17,6 +17,29 @@ caller changes. Work continues on [optimize/flaggems](https://github.com/vimarsh
   All thirteen division and Hadamard cases passed two timed repeats on
   both profiles. See [the timing notes](performance.md#caller-changes).
 
+* Smaller reverse programs reduce spills and the size of the loop cache
+  for the two tiled ORMQR kernels, igamma, in-place igamma, gammainc,
+  polygamma zeta, psi and zeta. All 112 paired reruns passed, including
+  adjacent specializations that retained their original schedules.
+
+### Static bounds on pointwise recurrences
+
+When an outer grid-stride loop runs a runtime number of visits to the
+two gammainc recurrences, Enzyme reports that `memref.alloc` cannot prove
+a constant upper bound for the Triton tape length. This is a loop bound
+limitation. A small reverse tile hits the grid limit sooner. The caller
+now increases the tile at that limit and keeps one visit per program.
+The forward kernel, its numerical approximation and strong-zero policy
+are unchanged. To exercise the boundary, run the capped test below.
+For the original failure, use a tile of 32 with 527 elements and a grid
+of eight, passing runtime `tiles_per_cta=3` and `one_tile_per_cta=False`
+to the generated reverse. Specializing the trip count at launch could
+avoid the tile increase.
+
+```bash
+(cd flaggems-vtc && PYTHONPATH=src python -m pytest -q --quick tests/test_vtc_aliases.py -k special_gammainc)
+```
+
 ## Validated scope
 
 [Validated integrations](integrations.csv) gives each operator's exact source
