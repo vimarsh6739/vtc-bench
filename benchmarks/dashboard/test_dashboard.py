@@ -173,7 +173,26 @@ class Reports(unittest.TestCase):
     def test_quick_coverage(self):
         with self.assertRaises(ValueError):
             check_coverage("liger", True, [record()])
-        self.assertEqual(check_coverage("jvp", True, [{"op": "qgdn-pre"}]), 1)
+        self.assertEqual(check_coverage("jvp", True, [dict(record(), op="qgdn-pre", scope="jvp")]), 1)
+
+    def test_require_every_quick_timing_even_when_all_operators_are_present(self):
+        cases = {
+            "liger": ["kernel", "gpu_step"],
+            "nemo": ["kernel", "backward", "forward-backward"],
+        }
+        for suite, scopes in cases.items():
+            timings = [
+                dict(record(), suite=suite, op=op, scope=scope) for op in QUICK[suite] for scope in scopes
+            ]
+            self.assertEqual(check_coverage(suite, True, timings), len(QUICK[suite]))
+            for bad in (
+                timings[1:],
+                timings[:-1],
+                timings + [timings[0]],
+                [dict(timings[0], config="other"), *timings[1:]],
+            ):
+                with self.subTest(suite=suite), self.assertRaisesRegex(ValueError, "scopes"):
+                    check_coverage(suite, True, bad)
 
     def test_entry_point_needs_no_gpu_to_inspect_plan(self):
         cmd = [sys.executable, "benchmarks/dashboard/collect.py", "full", "--plan"]

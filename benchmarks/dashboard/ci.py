@@ -107,9 +107,23 @@ def authenticate():
     print(f"Modal verified {REPO} run {expected['run_id']} attempt {expected['attempt']}", flush=True)
 
 
+def verify_reports(dest, run):
+    """Recompute each reported timing from the native artifacts on the Actions runner."""
+    from collect import QUICK, check_coverage, command
+    from reports import rows
+
+    if set(run["coverage"]) != set(QUICK):
+        raise ValueError("Unexpected H100 suite selection")
+    for suite in QUICK:
+        expected = [r for r in run["rows"] if r["suite"] == suite]
+        check_coverage(suite, True, expected)
+        _, path = command(suite, True, dest)
+        if list(rows(suite, path)) != expected:
+            raise ValueError(f"Native {suite} timings disagree with run.json")
+
+
 def save(dest, result, compiler, bench, run_id):
     from build import validate
-    from collect import QUICK, check_coverage
 
     dest.mkdir(parents=True)
     (dest / "benchmark.log").write_text(result["log"])
@@ -138,11 +152,9 @@ def save(dest, result, compiler, bench, run_id):
         or run["pool"] != "H100"
         or "H100" not in run["gpu"]
         or min(int(run[k].split(".")[0]) for k in ("cuda", "ptxas")) < 13
-        or set(run["coverage"]) != set(QUICK)
     ):
         raise ValueError("Unexpected H100 report")
-    for suite in QUICK:
-        check_coverage(suite, True, [r for r in run["rows"] if r["suite"] == suite])
+    verify_reports(dest, run)
     # Only the Actions checkout has the complete VTC commit graph.
     run["order"] = int(git(compiler, "rev-list", "--first-parent", "--count", "HEAD"))
     run["subject"] = git(compiler, "show", "-s", "--format=%s", "HEAD").decode().strip()[:240]

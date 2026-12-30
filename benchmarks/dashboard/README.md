@@ -145,7 +145,9 @@ checks only. Full sweeps are local and there is no nightly GPU schedule.
    worker times out after six minutes. Modal assigns GPUs from a pool. History
    matches the model and software versions. The individual device fingerprint
    is recorded separately. Treat small changes as candidates for a repeat run.
-5. The GitHub job checks the report against the source SHAs, wheel pin and required cases.
+5. The GitHub job recomputes the medians from the native reports. It checks
+   all 12 timing pairs across six cases, both source SHAs and the wheel pin.
+   A missing kernel or whole-step measurement stops publication.
    Reports include the exact Enzyme-JAX build revision and wheel SHA-256.
    The latest 50 runs are stored on [the results branch](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
    A fresh measurement with the same source pair replaces the prior one.

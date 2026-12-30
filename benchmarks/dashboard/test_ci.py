@@ -242,6 +242,31 @@ class Trigger(unittest.TestCase):
             self.assertTrue((root / "two/liger-cache/softmax.json").exists())
             self.assertFalse((root / "two/run.json").exists())
 
+    def test_actions_checks_medians_against_the_native_artifacts(self):
+        import collect
+
+        with TemporaryDirectory() as tmp, patch.dict(collect.QUICK, {"jvp": ["qgdn-pre"]}, clear=True):
+            from reports import rows
+
+            root = Path(tmp)
+            folder = root / "jvp"
+            folder.mkdir()
+            sig = {"op": "qgdn-pre", "seed": 42, "inputs": "x", "device": "d", "torch": "t", "triton": "tr"}
+            arms = [
+                {"errors": {"dy": 0}, "commit": "r", "runs_us": [t], "signature": dict(sig, arm=arm)}
+                for arm, t in (("ref", 8), ("vtc", 4))
+            ]
+            raw = folder / "qgdn-pre.json"
+            raw.write_text(json.dumps({"measurements": arms, "vtc_over_ref": 0.5}))
+            run = {"rows": list(rows("jvp", folder)), "coverage": {"jvp": 1}}
+            ci.verify_reports(root, run)
+            run["rows"][0]["vtc_us"] = 2
+            with self.assertRaisesRegex(ValueError, "Native jvp"):
+                ci.verify_reports(root, run)
+            raw.unlink()
+            with self.assertRaisesRegex(ValueError, "Native jvp"):
+                ci.verify_reports(root, run)
+
     def test_two_compiler_commits_with_same_version_remain_distinct(self):
         first = dict(run(1), vtc_commit="a" * 40, pool="H100", physical_device="first")
         second = dict(first, order=2, vtc_commit="b" * 40)

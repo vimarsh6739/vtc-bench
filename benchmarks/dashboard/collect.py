@@ -19,6 +19,11 @@ from reports import rows
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = [sys.executable, "run-benchmark.py"]
 QUICK = {"liger": ["layer_norm", "rms_norm", "geglu", "softmax"], "jvp": ["qgdn-pre"], "nemo": ["rnnt-kl"]}
+QUICK_SCOPES = {
+    "liger": {"kernel", "gpu_step"},
+    "jvp": {"jvp"},
+    "nemo": {"kernel", "backward", "forward-backward"},
+}
 SUITES = runpy.run_path(str(ROOT / "run-benchmark.py"))["BENCHMARKS"]
 
 
@@ -71,6 +76,20 @@ def check_coverage(suite, quick, measurements):
         raise ValueError(
             f"Incomplete {suite} coverage. Missing {expected - actual}, unexpected {actual - expected}"
         )
+    if quick:
+        # Each figure uses one timing boundary per case. A whole step must
+        # never silently replace a missing isolated kernel.
+        for op in expected:
+            case = [r for r in measurements if r["op"] == op]
+            scopes = {r["scope"] for r in case}
+            if (
+                scopes != QUICK_SCOPES[suite]
+                or len(case) != len(scopes)
+                or len({r["config"] for r in case}) != 1
+            ):
+                raise ValueError(
+                    f"Expected one configuration and scopes {sorted(QUICK_SCOPES[suite])} for {suite}/{op}"
+                )
     return len(expected)
 
 
