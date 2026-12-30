@@ -1,6 +1,5 @@
 """CPU-only tests for the timing, history and publication contracts."""
 
-import hashlib
 import json
 import math
 import subprocess
@@ -12,7 +11,6 @@ from unittest.mock import patch
 
 from build import build, merge, validate
 from collect import QUICK, ROOT, SUITES, check_coverage, command
-from publish import publish
 from reports import checked, point, rows
 
 
@@ -142,19 +140,6 @@ class Reports(unittest.TestCase):
 
 
 class Publication(unittest.TestCase):
-    def test_private_publisher_verifies_the_readback(self):
-        data = b"[]"
-        receipt = json.dumps({"digest": hashlib.sha256(data).hexdigest(), "runs": 1})
-        with patch("publish.request", side_effect=[receipt, data]) as request:
-            publish(data, "access", "write")
-            put, get = request.call_args_list
-            self.assertEqual(put.args[0], "PUT")
-            self.assertEqual(put.args[2], data)
-            self.assertEqual(get.args[0], "GET")
-            self.assertNotIn("X-VTC-Publish-Key", get.args[1])
-        with patch("publish.request", side_effect=[receipt, b"other"]), self.assertRaises(RuntimeError):
-            publish(data, "access", "write")
-
     def test_refresh_reuses_existing_measurements(self):
         with TemporaryDirectory() as tmp:
             dest = Path(tmp)

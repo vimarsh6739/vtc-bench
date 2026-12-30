@@ -1,5 +1,6 @@
 """Run with Playwright and Chrome or Chromium. Uses only local test measurements."""
 
+import json
 import shutil
 import unittest
 from pathlib import Path
@@ -10,6 +11,61 @@ from test_dashboard import record, run
 
 
 class Browser(unittest.TestCase):
+    def test_compiler_history_grid(self):
+        from playwright.sync_api import sync_playwright
+
+        with TemporaryDirectory() as tmp, sync_playwright() as playwright:
+            dest = Path(tmp)
+            measurements = [
+                dict(
+                    run(1),
+                    order=i,
+                    vtc_commit=f"{i:040x}",
+                    pool="H100",
+                    ptxas="13.5",
+                    gpu="NVIDIA H100",
+                    physical_device=str(i),
+                    subject="A change <b>in VTC</b>",
+                )
+                for i in range(1, 24)
+            ]
+            build(
+                dest,
+                [*measurements, dict(measurements[0], order=0, driver="another", vtc_commit="a" * 40)],
+                False,
+            )
+            browser = playwright.chromium.launch(
+                executable_path=shutil.which("google-chrome") or shutil.which("chromium")
+            )
+            page = browser.new_page(offline=True)
+            errors = []
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.goto((dest / "index.html").as_uri())
+            page.wait_for_selector(".chartCard svg a")
+            self.assertEqual(page.inner_text(".device-header"), "H100")
+            self.assertEqual(page.locator(".chartCard svg a").count(), 40)
+            point = page.locator(".chartCard svg a").last
+            self.assertEqual(
+                point.get_attribute("href"),
+                "https://github.com/EnzymeAD/vtc/commit/" + measurements[-1]["vtc_commit"],
+            )
+            point.focus()
+            self.assertIn("<b>in VTC</b>", page.inner_text("#chart-tip"))
+            page.locator(".keys button").first.click()
+            self.assertEqual(page.locator(".chartCard svg a").count(), 20)
+            with page.expect_download() as download:
+                page.click("#dl-button")
+            self.assertEqual(len(json.loads(download.value.path().read_bytes())), 24)
+            page.set_viewport_size({"width": 360, "height": 700})
+            self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
+            page.click('a.toc-item[href="#speedups"]')
+            page.wait_for_selector("#chart")
+            self.assertIn("VTC", page.inner_text("#byline"))
+            page.click("#catalog-link")
+            page.wait_for_selector(".chartCard")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_offline_chart_bookmarks_and_export(self):
         from playwright.sync_api import sync_playwright
 

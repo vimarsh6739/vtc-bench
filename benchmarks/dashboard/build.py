@@ -16,6 +16,8 @@ def validate(run):
         raise ValueError("Expected a completed timing run")
     if not re.fullmatch(r"[0-9a-f]{40}", run["commit"]):
         raise ValueError("Expected the full benchmark commit")
+    if "vtc_commit" in run and not re.fullmatch(r"[0-9a-f]{40}", run["vtc_commit"]):
+        raise ValueError("Expected the full compiler commit")
     if not all(run[k] for k in ("device", "gpu", "vtc", "enzyme", "triton", "torch", "pins")):
         raise ValueError("Missing build or device metadata")
     seen = set()
@@ -39,7 +41,14 @@ def merge(runs):
     by_build = {}
     for run in runs:
         validate(run)
-        key = tuple(run[k] for k in ("profile", "commit", "vtc", "enzyme", "device"))
+        key = (
+            run.get("vtc_commit"),
+            run["profile"],
+            run["commit"],
+            run["vtc"],
+            run["enzyme"],
+            run.get("pool", run["device"]),
+        )
         if run["profile"] == "sample":
             key += (tuple(sorted({r["suite"] for r in run["rows"]})),)
         by_build[key] = run
@@ -56,11 +65,16 @@ def render_png(page_path):
         chrome = shutil.which("google-chrome") or shutil.which("chromium")
         browser = playwright.chromium.launch(executable_path=chrome)
         page = browser.new_page(offline=True)
-        page.goto(page_path.as_uri())
+        page.goto(page_path.as_uri() + "#speedups")
         with page.expect_download(timeout=10000) as download:
             page.get_by_role("button", name="Download PNG").click()
         download.value.save_as(page_path.with_name("speedups.png"))
         browser.close()
+
+
+def template():
+    source = Path(__file__).with_name("dashboard.html").read_text()
+    return source.replace("/*HISTORY*/", Path(__file__).with_name("history.js").read_text())
 
 
 def build(dest, incoming, png):
@@ -70,8 +84,7 @@ def build(dest, incoming, png):
     if not runs:
         raise ValueError("Provide a measured run or an existing site with state.json")
     data = json.dumps(runs, allow_nan=False, separators=(",", ":"))
-    template = Path(__file__).with_name("dashboard.html").read_text()
-    html = template.replace("/*RUNS*/", data.replace("<", r"\u003c"))
+    html = template().replace("/*RUNS*/", data.replace("<", r"\u003c"))
     # Finish the browser export before touching a previous working dashboard.
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
         out = Path(tmp).resolve()

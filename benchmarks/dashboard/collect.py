@@ -8,6 +8,7 @@ import runpy
 import shlex
 import subprocess
 import sys
+import tomllib
 from datetime import UTC, datetime
 from importlib.metadata import requires, version
 from pathlib import Path
@@ -95,11 +96,20 @@ def pins(suites, quick):
     return links
 
 
-def environment():
+def environment(compiler=None):
     import torch
 
     vtc, enzyme = version("vtc"), version("enzyme-ad")
-    if f"vtc=={vtc}" not in (ROOT / "requirements.txt").read_text().splitlines():
+    if compiler:
+        from importlib.util import find_spec
+
+        project = tomllib.loads((compiler / "pyproject.toml").read_text())["project"]
+        if (
+            vtc != project["version"]
+            or Path(find_spec("vtc").origin).resolve() != compiler / "vtc/__init__.py"
+        ):
+            raise ValueError("Install the measured VTC checkout in editable mode")
+    elif f"vtc=={vtc}" not in (ROOT / "requirements.txt").read_text().splitlines():
         raise ValueError("Install the VTC build pinned in requirements.txt")
     if not any(req.replace(" ", "") == f"enzyme-ad=={enzyme}" for req in requires("vtc")):
         raise ValueError("Install the exact enzyme-ad wheel required by VTC")
@@ -125,6 +135,9 @@ def environment():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=("quick", "full"))
+    parser.add_argument(
+        "--compiler", type=Path, help="use this clean, editable VTC checkout instead of requirements.txt"
+    )
     parser.add_argument("--suite", choices=SUITES, help="test one suite without updating the full snapshot")
     parser.add_argument("--out", type=Path, default=Path("results/dashboard-run"), help="a fresh directory")
     parser.add_argument("--plan", action="store_true", help="print commands without importing CUDA")
@@ -142,16 +155,23 @@ def main():
         return
     if git("status", "--porcelain", "--ignore-submodules=all"):
         parser.error("Use a clean vtc-bench revision for published measurements")
+    compiler = args.compiler.resolve() if args.compiler else None
     run = dict(
         profile="sample" if args.suite else args.profile,
         commit=git("rev-parse", "HEAD"),
         order=int(git("rev-list", "--first-parent", "--count", "HEAD")),
         date=datetime.now(UTC).date().isoformat(),
+        measured=datetime.now(UTC).isoformat(timespec="seconds"),
         pins=pins(suites, quick),
         rows=[],
         coverage={},
-        **environment(),
+        **environment(compiler),
     )
+    if compiler:
+        if git("-C", str(compiler), "status", "--porcelain"):
+            raise ValueError("Use a clean VTC checkout")
+        run["vtc_commit"] = git("-C", str(compiler), "rev-parse", "HEAD")
+        run["order"] = int(git("-C", str(compiler), "rev-list", "--first-parent", "--count", "HEAD"))
     run["method"] = (
         "Paired medians in microseconds after compilation and tuning. Each runner uses its default "
         "inputs and checks. FLA measures a training call and checks finiteness only. "
@@ -176,6 +196,11 @@ def main():
         or git("status", "--porcelain", "--ignore-submodules=all", "--untracked-files=no")
     ):
         raise ValueError("Benchmark sources changed during measurement")
+    if compiler and (
+        git("-C", str(compiler), "rev-parse", "HEAD") != run["vtc_commit"]
+        or git("-C", str(compiler), "status", "--porcelain")
+    ):
+        raise ValueError("VTC sources changed during measurement")
     validate(run)
     path = out / "run.json"
     path.with_suffix(".tmp").write_text(json.dumps(run, allow_nan=False, indent=2) + "\n")

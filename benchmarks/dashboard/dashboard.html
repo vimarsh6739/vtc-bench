@@ -87,12 +87,70 @@ tr .down { color:var(--orange); font-weight:650 }
   main,header>div { padding-left:10px; padding-right:10px }
   nav { gap:10px }
 }
+/* The collection view follows Enzyme-JAX's groups and time charts. */
+body:has(#catalog:not([hidden])) { background:white }
+#catalog { margin:4px; color:#4a4a4a; font:14px/1.2 Roboto,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased }
+#catalog a { color:#3273dc; text-decoration:none }
+#catalog a:hover { color:#000 }
+#catalog .metadata { font-size:.9em; display:grid; gap:2px; padding-bottom:4px }
+#catalog b { margin-right:4px }
+#catalog .table-of-contents,.benchmark-section { background:#f8f9fa; padding:16px; margin:16px 0 24px; border:1px solid #e9ecef; border-radius:8px }
+#catalog h2,.benchmark-header { border-bottom:2px solid #3498db; padding-bottom:8px; color:#2c3e50; letter-spacing:normal; font-size:20px; margin:0 0 12px }
+.toc-list { display:flex; gap:8px; flex-wrap:wrap }
+#catalog .toc-item { padding:6px 12px; border:1px solid #3498db; background:white; border-radius:4px; color:#3498db; font-weight:500; overflow-wrap:anywhere }
+#catalog .toc-item:hover { background:#3498db; color:white }
+.benchmark-section { border-color:#ddd; background:#f9f9f9; margin-top:0 }
+.benchmark-header { font-size:18px; margin-bottom:16px; text-transform:uppercase }
+.device-section { margin-bottom:16px }
+.device-header { background:#ecf0f1; color:#34495e; border-radius:4px; display:inline-block; padding:4px 8px; font-size:14px; font-weight:600; margin:0 0 8px }
+.device-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(max(200px,20vw),1fr)); padding:clamp(4px,1vw,8px); gap:clamp(6px,1vw,12px) }
+.chart-container { min-width:0; margin-bottom:8px }
+.chart-title { margin:30px 0 4px; text-transform:uppercase; padding:0 0 2px; border-bottom:1px solid #3273dc; color:#333; font-size:13px; text-align:center; font-weight:600 }
+.chartCard { height:clamp(280px,35vh,400px); max-width:min(95vw,350px); background:#fafafa; border:1px solid #e0e0e0; border-radius:6px; padding:clamp(6px,1vw,12px); box-shadow:0 1px 3px #0001; display:flex; flex-direction:column }
+.chartCard:hover { box-shadow:0 4px 8px #0002 }
+.chartCard .keys { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:7px 0 3px }
+#catalog .keys button { display:flex; gap:6px; align-items:center; border:0; padding:0; color:#666; background:none; font:12px Arial,sans-serif }
+.keys button::before { content:""; display:block; box-sizing:border-box; width:40px; height:12px; border:3px solid var(--series) }
+.keys button[aria-pressed=false] { text-decoration:line-through }
+.chartCard svg { display:block; width:100%; flex:1; min-height:0; font:12px Arial,sans-serif; fill:#666 }
+.chartCard svg a:focus circle,.chartCard svg a:hover circle { r:5px; fill:currentColor }
+#chart-tip { position:fixed; z-index:4; pointer-events:none; max-width:min(95vw,355px); padding:9px; border-radius:5px; color:white; background:#000d; white-space:pre-line; overflow-wrap:anywhere; font:13px/1.45 Arial,sans-serif }
+#catalog footer { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding-bottom:6px }
+#catalog footer button { color:white; background:#3298dc; border:0; padding:6px 10px; border-radius:3px; font-size:13px }
+#catalog footer small { margin-left:auto }
+@media (max-width:768px) {
+  .device-charts { grid-template-columns:1fr; gap:6px; padding:3px }
+  .chartCard { max-width:none }
+  #catalog .table-of-contents,.benchmark-section { padding:10px }
+  .chart-title { margin-top:16px }
+  #catalog .toc-item { padding:4px 8px; font-size:13px }
+  #catalog h2,.benchmark-header { font-size:16px }
+}
 </style>
 </head>
 <body>
+<div id="catalog" hidden>
+  <div class="metadata">
+    <div><b>Last Update:</b> <span id="last-update"></span></div>
+    <div><b>Repository:</b> <a id="repository-link" href="https://github.com/EnzymeAD/vtc">https://github.com/EnzymeAD/vtc</a></div>
+  </div>
+  <section class="table-of-contents">
+    <h2>Benchmark Groups</h2>
+    <div class="toc-list" id="groups"></div>
+  </section>
+  <div id="benchmarks"></div>
+  <footer>
+    <button id="dl-button">Download data as JSON</button>
+    <a href="#speedups">Speedup figure and PNG</a>
+    <small>Layout based on <a href="https://enzymead.github.io/Enzyme-JAX/benchmarks/">Enzyme-JAX</a></small>
+  </footer>
+  <div id="chart-tip" hidden></div>
+</div>
+<div id="detail">
 <header><div>
   <strong><span class="mark" aria-hidden="true">V</span>vtc-bench</strong>
   <nav aria-label="View"><button id="snapshot" aria-pressed="true">Speedups</button><button id="history" aria-pressed="false">History</button></nav>
+  <a id="catalog-link" href="#groups">All benchmarks</a>
   <a id="source" href="https://github.com/vimarsh6739/vtc-bench">Repository</a>
 </div></header>
 <main>
@@ -121,6 +179,7 @@ tr .down { color:var(--orange); font-weight:650 }
   <div class="panel table"><table><thead id="columns"></thead><tbody id="values"></tbody></table></div>
   <p id="foot"></p>
 </main>
+</div>
 <script>
 "use strict";
 const runs = /*RUNS*/;
@@ -138,14 +197,17 @@ const micros = x => x.toLocaleString("en-US", {maximumFractionDigits:3,minimumFr
 const ratio = r => Math.abs(r.ref_us/r.vtc_us-1)<1e-9 ? 1 : r.ref_us / r.vtc_us;
 const geo = list => Math.exp(list.reduce((s,r) => s + Math.log(ratio(r)),0) / list.length);
 const wins = list => list.filter(r => ratio(r) > 1).length;
-const short = run => run.commit.slice(0,7);
+const revision = run => run.vtc_commit || run.commit;
+const short = run => revision(run).slice(0,7);
 const ver = run => run.vtc.replace(/^0\.1\.0\./,"");
-const label = run => (run.label || (run.profile === "full" ? "Full sweep" : "Selected")) + " · " + short(run) + " · " + ver(run);
+const label = run => run.vtc_commit ? "VTC "+short(run)+" · bench "+run.commit.slice(0,7)+" · "+ver(run) :
+  (run.label || (run.profile === "full" ? "Full sweep" : "Selected")) + " · " + short(run) + " · " + ver(run);
 const scopeLabel = scope => scopes[scope] || scope.replaceAll("_"," ");
 const unique = arr => [...new Set(arr)];
 const byCase = r => [names[r.suite], r.op, r.config].join(" · ");
 const caseId = (run,r) => JSON.stringify([r.suite,r.op,r.config,r.scope,r.control,
-  run.device,run.triton,run.torch,run.cuda,run.driver,run.pins[r.suite+"-ref"],!!run.archived]);
+  run.device,run.triton,run.torch,run.cuda,run.driver,run.pins[r.suite+"-ref"],!!run.archived,
+  ...(run.vtc_commit?["vtc",run.ptxas]:[])]);
 const sortedRuns = runs.slice().sort((a,b) => a.order - b.order);
 const latest = runs.at(-1);
 const cases = new Map();
@@ -155,7 +217,8 @@ for (const run of sortedRuns) for (const r of run.rows) {
   const key = caseId(run,r);
   if (!cases.has(key)) cases.set(key, []);
   const series=cases.get(key);
-  if (!series.some(p=>p.run.commit===run.commit && p.run.vtc===run.vtc && p.run.enzyme===run.enzyme))
+  if (!series.some(p=>revision(p.run)===revision(run) && p.run.commit===run.commit &&
+    p.run.vtc===run.vtc && p.run.enzyme===run.enzyme))
     series.push({run,r});
 }
 let mode = "snapshot", active = latest, data, trend, hits = [], sortColumn = 4, ascending = true;
@@ -164,10 +227,12 @@ function options(id, entries, value) {
   sel.replaceChildren(...entries.map(([k,v]) => new Option(v,k)));
   if (entries.some(([k]) => k === value)) sel.value = value;
 }
-function commitLink(run) {
+function commitLink(run,benchmark=false) {
   const a = document.createElement("a");
-  a.href = "https://github.com/vimarsh6739/vtc-bench/commit/" + run.commit;
-  a.textContent = short(run);
+  const compiler=run.vtc_commit && !benchmark;
+  const sha=compiler?run.vtc_commit:run.commit;
+  a.href = "https://github.com/"+(compiler?"EnzymeAD/vtc":"vimarsh6739/vtc-bench")+"/commit/"+sha;
+  a.textContent = sha.slice(0,7);
   return a;
 }
 function resetSuites(suite,scope) {
@@ -177,8 +242,8 @@ function resetSuites(suite,scope) {
   $("librarySelect").hidden = suites.length<2;
   resetScopes(scope);
 }
-function subset() {
-  return active.rows.filter(r => $("suite").value==="all" || r.suite===$("suite").value);
+function subset(run=active) {
+  return run.rows.filter(r => $("suite").value==="all" || r.suite===$("suite").value);
 }
 function resetScopes(scope) {
   const available = unique(subset().map(r=>r.scope));
@@ -212,14 +277,14 @@ function setView(view,key) {
     const list = [...cases].sort((a,b)=>Number(current.has(b[0]))-Number(current.has(a[0])) || b[1].length-a[1].length);
     options("case",list.map(([id,points]) => {
       const {r,run} = points.at(-1);
-      return [id,byCase(r)+" · "+scopeLabel(r.scope)+" · "+points.length+" run"+(points.length===1?"":"s")+" · "+short(run)];
+      return [id,(run.pool?run.pool+" · ":"")+byCase(r)+" · "+scopeLabel(r.scope)+" · "+points.length+" run"+(points.length===1?"":"s")+" · "+short(run)];
     }),key || (current.has($("case").value) ? $("case").value : ""));
   }
   sortColumn = history ? -1 : 4; ascending = true;
   update();
 }
-function selection() {
-  const rows=subset();
+function selection(run=active) {
+  const rows=subset(run);
   return $("scope").value==="overview" ? overview(rows) : rows.filter(r=>r.scope===$("scope").value);
 }
 function update() {
@@ -231,10 +296,13 @@ function update() {
   const n = history ? trend.length : data.length;
   $("title").textContent = history ? "Performance history" : "Speedup over handwritten code";
   const profile = {sample:run.archived ? "Archived sample" : "Sample",full:"Full sweep",quick:"Selected benchmarks"}[run.profile];
-  $("byline").replaceChildren(profile+" · ",commitLink(run)," · VTC "+ver(run)+" · "+run.gpu+" · "+run.date);
+  if (run.vtc_commit) {
+    $("byline").replaceChildren("VTC ",commitLink(run)," · "+ver(run)+" · vtc-bench ",commitLink(run,true),
+      " · "+run.gpu+" · CUDA "+run.cuda+" · "+run.date);
+  } else $("byline").replaceChildren(profile+" · ",commitLink(run)," · VTC "+ver(run)+" · "+run.gpu+" · "+run.date);
   if (/^[0-9]+$/.test(run.run_id)) {
     const link=document.createElement("a");
-    link.href="https://github.com/vimarsh6739/vtc-bench/actions/runs/"+run.run_id;
+    link.href="https://github.com/"+(run.vtc_commit?"EnzymeAD/vtc":"vimarsh6739/vtc-bench")+"/actions/runs/"+run.run_id;
     link.textContent="CI run";
     $("byline").append(" · ",link);
   }
@@ -245,8 +313,11 @@ function update() {
   $("status").textContent = status;
   $("status").hidden = !status;
   $("method").textContent = run.method;
-  $("metadata").textContent = ["vtc-bench  "+run.commit, "VTC  "+run.vtc+"    enzyme-ad  "+run.enzyme,
+  $("metadata").textContent = [...(run.vtc_commit?["VTC commit  "+run.vtc_commit]:[]),
+    "vtc-bench  "+run.commit, "VTC  "+run.vtc+"    enzyme-ad  "+run.enzyme,
     "Triton  "+run.triton+"    PyTorch  "+run.torch+"    CUDA  "+run.cuda+"    Driver  "+run.driver,
+    ...[run].filter(r=>r.pool).map(r=>
+      "Modal  "+r.gpu+"    instance  "+r.physical_device+"    driver  "+r.driver+"    ptxas  "+r.ptxas),
     ...Object.entries(run.pins).map(([name,pin])=>name+"  "+pin)].join("\n");
   $("explain").textContent = history ?
     "Each point is a matched run. A shorter latency is better. Speedup is handwritten time divided by VTC time." :
@@ -262,7 +333,7 @@ function update() {
 }
 
 // Keep the URL portable across rebuilds. A run's index changes as history rolls.
-const runId = r => [r.profile,r.commit,ver(r),r.enzyme,r.device,
+const runId = r => [r.profile,...(r.vtc_commit?[r.vtc_commit]:[]),r.commit,ver(r),r.enzyme,r.device,
   ...(r.profile==="sample"?unique(r.rows.map(p=>p.suite)).sort():[])].join("-");
 let restoring=false;
 function saveView() {
@@ -273,6 +344,18 @@ function saveView() {
   if (hash!==location.hash) window.history.pushState(null,"",hash);
 }
 function restoreView() {
+  const grid=published.length>0 && (!location.hash || location.hash==="#groups" || location.hash.startsWith("#benchmark-"));
+  $("catalog").hidden=!grid;
+  $("detail").hidden=grid;
+  $("catalog-link").hidden=!published.length;
+  if (grid) {
+    $("chart-tip").hidden=true;
+    const section=$(location.hash.slice(1));
+    if (section?.classList.contains("benchmark-section")) section.scrollIntoView();
+    else window.scrollTo(0,0);
+    return;
+  }
+  if (location.hash==="#speedups") window.scrollTo(0,0);
   const p=new URLSearchParams(location.hash.slice(1));
   const key=p.get("history");
   const point=cases.get(key)?.at(-1);
@@ -297,7 +380,7 @@ function renderTable() {
     ["Benchmark",allScopes?"Configuration · Scope":"Configuration","Handwritten (µs)","VTC (µs)","Speedup"];
   let rows = history ? trend.slice() : data.map(r=>({run:active,r}));
   const filter = $("find").value.toLowerCase().trim();
-  if (filter) rows = rows.filter(({r})=>byCase(r).toLowerCase().includes(filter));
+  if (filter) rows = rows.filter(({r,run})=>(byCase(r)+" "+(run.pool||"")).toLowerCase().includes(filter));
   $("count").textContent = rows.length;
   const header = document.createElement("tr");
   columns.forEach((title,index)=>{
@@ -308,7 +391,7 @@ function renderTable() {
     th.append(btn); header.append(th);
   });
   $("columns").replaceChildren(header);
-  const field = ({r,run}) => [history?run.commit:byCase(r),history?run.vtc:r.config,r.ref_us,r.vtc_us,ratio(r)][sortColumn];
+  const field = ({r,run}) => [history?revision(run):byCase(r),history?run.vtc:r.config,r.ref_us,r.vtc_us,ratio(r)][sortColumn];
   if (sortColumn>=0) rows.sort((a,b)=> (ascending?1:-1) *
     (sortColumn<2 ? field(a).localeCompare(field(b)) : field(a)-field(b)));
   const body = document.createDocumentFragment();
@@ -316,7 +399,7 @@ function renderTable() {
     const row = document.createElement("tr");
     if (history) {
       row.insertCell().append(commitLink(run));
-      row.insertCell().textContent = (run.label || run.profile)+" · "+ver(run);
+      row.insertCell().textContent = run.vtc_commit ? ver(run)+" · bench "+run.commit.slice(0,7) : (run.label || run.profile)+" · "+ver(run);
     } else {
       const link = document.createElement("button");
       link.className="link"; link.textContent = ($("suite").value==="all" ? names[r.suite]+" / " : "")+r.op;
@@ -357,10 +440,76 @@ function painter(canvas,w,h,scale) {
 }
 const niceOp = op => op.replace(/^rnnt-/,"RNN-T ").replace(/^ctc$/,"CTC")
   .replace(/joint-kl/,"joint KL").replace(/ kl$/," KL").replace(/^subsampling$/,"Subsampling");
+// Label each kernel directly in the six-case figure used for slides.
+function drawQuick(canvas,width,scale,targets) {
+  const w=width || $("plot").clientWidth, mobile=w<750;
+  const pad=mobile?14:30, edge=w-pad;
+  const top=mobile?117:108, rowHeight=mobile?72:59;
+  const base=top+rowHeight*data.length, h=base+(mobile?113:94);
+  const {text,line,dot,rect}=painter(canvas,w,h,scale||Math.max(2,window.devicePixelRatio||1));
+  if (!width) canvas.style.height=h+"px";
+  const ink=colors.ink, gray=colors.muted;
+  const left=mobile?pad+6:pad+Math.min(222,w*.235), right=mobile?edge-6:edge-322;
+  const center=(left+right)/2, range=Math.max(.12,...data.map(r=>Math.abs(Math.log2(ratio(r)))));
+  const step=[1.05,1.10,1.15,1.2,1.25,1.5,2,3,4,8,16,32,64,128,256]
+    .find(v=>Math.log2(v)*1.88>=range) || 2**(range/1.88);
+  const x=v=>center+(right-left)*Math.log2(v)/(4*Math.log2(step));
+  const namesForOp={layer_norm:"LayerNorm",rms_norm:"RMSNorm",geglu:"GEGLU",softmax:"Softmax",
+    "qgdn-pre":"QGDN preprocessing","rnnt-kl":"RNN-T KL"};
+  text("Kernel speedups",pad,34,mobile?19:23,ink,"left",700);
+  text("Handwritten time / VTC time   ·   "+data.length+" cases",pad,58,mobile?14:16,gray,"left",400,w-2*pad);
+  if (!mobile) {
+    text("Benchmark",pad,top-14,14,gray,"left",600);
+    text("Handwritten (µs)",edge-180,top-14,14,gray,"right",600);
+    text("VTC (µs)",edge-93,top-14,14,gray,"right",600);
+    text("Speedup",edge,top-14,14,gray,"right",600);
+    text(wins(data)+" / "+data.length,edge,33,23,ink,"right",700);
+    text("VTC faster",edge,54,14,gray,"right");
+  }
+  for (let i=-2;i<=2;i++) {
+    const value=step**i, xx=x(value);
+    text(i===0?"1×":fmt(value),xx,top-14,mobile?12:14,i===0?ink:gray,
+      i===-2?"left":i===2?"right":"center",i===0?700:400);
+  }
+  line(pad,top,edge,top);
+  data.forEach((r,index)=>{
+    const y=top+index*rowHeight, mid=mobile?y+49:y+rowHeight/2;
+    const detail=r.suite==="jvp"?"Forward-mode JVP":names[r.suite]+" · "+scopeLabel(r.scope);
+    const value=ratio(r), xx=x(value), color=value>1?colors.up:value<1?colors.down:gray;
+    text(namesForOp[r.op]||niceOp(r.op),pad,mobile?y+23:y+25,mobile?14:16,ink,"left",650,mobile?w-116:left-pad-12);
+    if (!mobile) {
+      text(detail,pad,y+44,13,gray,"left",400,left-pad-10);
+      text(micros(r.ref_us),edge-180,mid+5,15,ink,"right");
+      text(micros(r.vtc_us),edge-93,mid+5,15,ink,"right");
+    }
+    for (let i=-2;i<=2;i++) {
+      const pos=x(step**i);
+      line(pos,mobile?mid-15:y,pos,mobile?mid+15:y+rowHeight,i===0?"#748791":"#e5ecee",i===0?1.35:1,i===0?[4,3]:[]);
+    }
+    if (mobile) line(left,mid,right,mid,"#e0eaed",1.2);
+    rect(Math.min(xx,center),mid-2,Math.abs(xx-center),4,color);
+    dot(xx,mid,6,color);
+    text(fmt(value),edge,mobile?y+23:mid+5,mobile?14:16,color,"right",650);
+    targets.push({x:xx,y:mid,r,run:active});
+    line(pad,y+rowHeight,edge,y+rowHeight);
+  });
+  text("Handwritten faster",left,base+23,mobile?13:14,gray,"left",500);
+  text("VTC faster",right,base+23,mobile?13:14,gray,"right",500);
+  if (right-left>380) text("1× parity   ·   log scale",center,base+23,13,gray,"center");
+  line(pad,base+45,edge,base+45);
+  const provenance="VTC "+short(active)+"  ·  "+ver(active)+"  ·  vtc-bench "+active.commit.slice(0,7);
+  text(provenance,pad,base+72,mobile?13:14,gray,"left",400,mobile?w-2*pad:w*.51);
+  text(active.gpu+"  ·  CUDA "+active.cuda+"  ·  "+active.date,
+    mobile?pad:edge,base+(mobile?94:72),mobile?13:14,gray,mobile?"left":"right",400,mobile?w-2*pad:w*.45);
+}
+
 function draw(canvas=$("chart"),width,scale) {
+  if (!width && $("detail").hidden) return;
   const w=width || $("plot").clientWidth;
   if (!width) { hits=[]; $("tip").hidden=true; }
   const targets=width ? [] : hits;
+  if (mode==="snapshot" && active.vtc_commit && active.profile==="quick" && $("scope").value==="overview")
+    return drawQuick(canvas,width,scale,targets);
   const dpr=scale || Math.max(2,window.devicePixelRatio || 1);
   const history=mode==="history";
   const run=history ? trend.at(-1).run : active;
@@ -522,7 +671,9 @@ function draw(canvas=$("chart"),width,scale) {
     text("Cases ranked by speedup (log scale)",mid(left,right),base+38,13,gray,"center");
   }
   line(pad,base+56,edge,base+56);
-  const provenance = "vtc-bench "+short(run)+"    ·    VTC "+ver(run)+"    ·    "+run.gpu.replace("NVIDIA GeForce ","");
+  const provenance = run.vtc_commit ?
+    "VTC "+short(run)+" · "+ver(run)+" · bench "+run.commit.slice(0,7)+" · "+(run.pool||run.gpu) :
+    "vtc-bench "+short(run)+"    ·    VTC "+ver(run)+"    ·    "+run.gpu.replace("NVIDIA GeForce ","");
   const note = run.note || (run.profile==="full"?"Full sweep":run.profile==="sample"?"Single-suite run":"Selected cases");
   text(provenance,pad,base+78,mobile?11:13,gray,"left",400,mobile?w-2*pad:w*.51);
   text(note,mobile?pad:edge,base+(mobile?97:78),mobile?11:13,gray,mobile?"left":"right",400,mobile?w-2*pad:w*.41);
@@ -562,7 +713,7 @@ $("download").onclick=()=>{
   canvas.toBlob(blob=>{
     const link=document.createElement("a");
     link.href=URL.createObjectURL(blob);
-    link.download=("vtc-"+id+"-"+short(run)+"-"+ver(run)+".png").replace(/[^a-zA-Z0-9_.-]/g,"-");
+    link.download=("vtc-"+id+"-"+short(run)+"-"+ver(run)+(run.pool?"-"+run.pool:"")+".png").replace(/[^a-zA-Z0-9_.-]/g,"-");
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   },"image/png");
@@ -577,7 +728,8 @@ $("run").onchange=()=>{
 $("suite").onchange=()=>{ resetScopes($("scope").value); update(); };
 $("scope").onchange=$("case").onchange=$("metric").onchange=update;
 $("find").oninput=renderTable;
-options("run",runs.map((r,i)=>[String(i),label(r)]).reverse(), String(runs.length-1));
+options("run",runs.map((r,i)=>[String(i),label(r)]).reverse(),String(runs.length-1));
+/*HISTORY*/
 window.addEventListener("hashchange",restoreView);
 restoreView();
 new ResizeObserver(()=>draw()).observe($("plot"));

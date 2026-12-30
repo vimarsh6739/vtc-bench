@@ -1,8 +1,15 @@
 # Benchmark dashboard
 
-Open `index.html` directly in a browser. The charts, table and measurements are
-in that file. The **Download PNG** button exports just the current figure at
-3,480 pixels wide, including its benchmark revision, VTC version and GPU.
+[Open the private dashboard](https://vtc-bench.modal-2150.chatgpt.site/) or
+[download the self-contained HTML](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
+The first page follows the [Enzyme-JAX charts](https://enzymead.github.io/Enzyme-JAX/benchmarks/).
+Each group shows handwritten and VTC time in seconds over up to 20 comparable
+VTC commits. Hover or focus a point for both times and the change description.
+Click to open the compiler commit. Toggle a legend entry to hide a series.
+
+Select [Speedups](https://vtc-bench.modal-2150.chatgpt.site/#speedups) for the
+latest six-case figure. **Download PNG** exports it at 3,480 pixels wide
+with the compiler SHA, benchmark SHA, VTC version, GPU and CUDA version.
 Click a point or a case name to see both latencies and speedup over time.
 On a web server, copy the URL to link directly to that view. A snapshot
 link identifies a particular run. A history link follows one case as new
@@ -86,8 +93,9 @@ cached, skipped, failed or nonpositive timings. Raw reports remain under
 
 Rebuild in the same site directory to append history. `state.json` keeps
 the latest full sweep plus up to 50 quick or sample runs. Retries replace
-the same benchmark SHA, VTC build, Enzyme wheel and device. The benchmark
-checkout supplies the ordering by first-parent depth. History separates
+the same benchmark SHA, VTC build, Enzyme wheel and device. Use `--compiler /path/to/vtc` with a clean
+editable checkout to order by VTC first-parent depth and record both commits.
+Otherwise the local driver checks `requirements.txt` and uses benchmark history. History separates
 different devices, CUDA drivers, PyTorch and Triton versions, timing scopes
 and reference pins. It uses input fingerprints where the driver provides
 them. FLA supplies only the shape. The full figure keeps its actual SHA
@@ -98,80 +106,68 @@ To test the reporting code without a GPU, run
 browser dependencies, run `python benchmarks/dashboard/check_browser.py`
 to test navigation, history matching, mobile layout and the PNG download.
 
-## Running on GitHub Actions
+## CI on Modal
 
-The [workflow](../../.github/workflows/benchmarks.yml) runs on trusted
-`main` revisions. The hosted job tests the dashboard and publishes
-measurements to the [private site](https://vtc-bench.modal-2150.chatgpt.site).
-The site is owner-only. Repository readers can use the
-[figure and downloadable HTML](https://github.com/vimarsh6739/vtc-bench/tree/benchmark-results).
-Without a GPU runner, pushes refresh the existing measurements and
-retain their original dates and commits. The initial data consists of
-ten separately labeled samples across seven suites. History keeps
-archived timings separate from new measurements.
+The [EnzymeAD/vtc workflow](https://github.com/EnzymeAD/vtc/blob/main/.github/workflows/benchmarks.yml)
+runs the quick suite on each push to its `main` branch. It measures the pushed
+tip, including when a push contains several commits. Each job resolves
+`vimarsh6739/vtc-bench` main once and uses its six pinned submodules. This
+repository's [workflow](../../.github/workflows/benchmarks.yml) runs CPU
+checks only. Full sweeps are local and there is no nightly GPU schedule.
 
-| Trigger | Work |
-| --- | --- |
-| Push to `main` | Run the six quick cases when a GPU runner is configured. A push containing several commits records one point. |
-| Nightly at 05:23 UTC | Measure the latest `main` once. Skip a superseded revision or a SHA with a successful full sweep. |
-| Manual on `main` | Use **refresh** to rebuild from stored data. Choose **quick** or **full** for new measurements with a GPU runner. |
+1. The GitHub-hosted runner checks out both repositories. It sends a Git pack
+   containing just the tracked Git tips, with no credentials or previous commits.
+2. Modal authenticates the proxy token for the dedicated restricted
+   `vim-vtc-bench` environment. The HTTP function also verifies a fresh
+   GitHub Actions identity token for the expected repository, workflow,
+   environment, revision and run attempt. A repeated request in the same
+   attempt reuses the existing call.
+3. A single-use H100 container has networking and Modal API access disabled.
+   It installs VTC from the pushed source in editable mode, checks the Enzyme
+   pin and uses CUDA 13.2 with Triton's bundled CUDA 13.5 assembler. The
+   worker times out after six minutes. Modal assigns GPUs from a pool. History
+   matches the model and software versions. The individual device fingerprint
+   is recorded separately. Treat small changes as candidates for a repeat run.
+4. The GitHub job checks the report against the source SHAs and required cases.
+   The latest 50 runs are stored on [the private results branch](https://github.com/EnzymeAD/vtc/tree/benchmark-results).
+   A fresh measurement with the same source pair replaces the prior one.
+   Native reports and diagnostics are Actions artifacts for 30 days. Save
+   those files and cite the immutable results commit for a paper.
+5. A separate publisher saves the HTML, PNG and JSON before sending only
+   the JSON to the owner-only dashboard. The publisher reads it back and
+   verifies the content. The ten earlier studies remain available in the
+   site's **Speedups → Run** menu. The compiler repository stores the new
+   H100 series separately.
 
-At `1ffcf5b` the full profile requests 1,301 configurations. This includes
-1,009 FlagGems cases, 121 Generative Recommenders cases, 58 NeMo cases,
-46 FLA cases, 37 Liger cases, 16 EquiTriton cases and 14 JVPs. The collector
-checks the inventory at the measured revision. The 12-hour GPU timeout is
-a starting budget. Measure the first full sweep before choosing a cadence.
+### Operations
 
-1. Register a dedicated Linux x64 self-hosted Actions runner with an extra
-   label such as `vtc-5090`. Restrict the machine to trusted code. Provide
-   Git, jq, `nvidia-smi`, CUPTI tracing and a CUDA GPU suitable for all
-   kernels, including TMA. Use one fixed idle device for the entire series.
-2. In the runner service environment, set `CUDA_VISIBLE_DEVICES`,
-   `VTC_PYTHON` (absolute Python path with CUDA PyTorch, pinned Triton and
-   the suite dependencies above) and `VTC_WHEELS` (absolute wheel directory
-   containing the pinned VTC and matching enzyme-ad wheels). Leave VTC and
-   enzyme-ad out of the base environment. Each job installs the pinned pair
-   offline in a temporary environment. For Blackwell, set
-   `TRITON_PTXAS_PATH` and `TRITON_PTXAS_BLACKWELL_PATH` if needed.
-3. For a full run, set the repository Actions secret `BENCH_READ_TOKEN` to a
-   fine-grained token with read-only contents access to this repository
-   and its private submodules, including `flash-linear-attention`. The quick
-   profile uses the built-in token and public submodules only.
-4. Allow the GitHub-hosted rendering job to write the `benchmark-results`
-   branch with its built-in token. Set the Actions repository variable
-   `VTC_BENCH_RUNNER` to the runner's extra label to enable measurement.
-   In **Actions → VTC benchmarks → Run workflow**, choose `main` and
-   `quick` to check the setup. Then run `full` to seed the overview.
+Use **Run workflow → quick** on VTC main to measure again, or **refresh**
+to rebuild and retry publication without using a GPU. Set the VTC repository
+variable `VTC_BENCHMARKS` to `enabled` to run measurements. Clear it to
+pause them. GitHub's [concurrency queue](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
+keeps pending push tips in order.
 
-The workflow uses GitHub's [`queue: max`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)
-to keep up to 100 pending runs. Older versions of actionlint may report
-the `queue` field as unknown. Removing it allows a later push to cancel
-a waiting measurement.
+The two VTC Actions environments allow only the `main` branch.
+`benchmark-source` holds `VTC_BENCH_READ_KEY` (a read-only deploy key for
+this repository) and `VTC_MODAL_PROXY` (the dedicated proxy ID and secret
+joined by a period). The latter is scoped to the benchmark environment only.
+`benchmark-dashboard` holds `VTC_SITE_TOKEN` and `VTC_PUBLISH_KEY`.
+If a credential is revoked, replace only that environment secret. The site
+has a separately deployed copy of the template returned by `build.template()`.
 
-### Viewing and retaining results
-
-The GPU job saves raw reports and failure diagnostics as Actions artifacts
-for 30 days. Only a successful measurement reaches the separate rendering
-job on GitHub's Ubuntu runner. Its summary links to the dashboard artifact
-and the **benchmark-results** branch. The branch README displays the
-latest figure directly in GitHub. To retrieve the self-contained HTML
-even after an artifact expires, run
+The Modal image pins the Enzyme and Triton wheels by SHA-256 in
+[modal_image.py](modal_image.py). For a new pin, update the wheel name and
+digest there, place the matching release wheels in a local wheelhouse,
+and deploy the image using a contributor account in the benchmark
+environment. An unmatched pin fails the run before timing. A change to
+the deployed worker, auth policy or source unpacker also needs a deployment.
+Ordinary VTC source and benchmark updates are picked up by the next run.
 
 ```sh
-git fetch origin benchmark-results
-mkdir -p results
-git show FETCH_HEAD:index.html > results/dashboard.html
+cd benchmarks/dashboard
+export VTC_WHEELS=/absolute/path/to/wheelhouse
+uvx --from modal==1.7.1 modal deploy --env vim-vtc-bench modal_app.py
 ```
 
-The `benchmark-dashboard` deployment environment accepts only `main`.
-It holds the site-specific `VTC_SITE_TOKEN` and `VTC_PUBLISH_KEY`
-secrets. The final step sends only `state.json` to the private site and
-compares the data read back with the local bytes. If that request fails,
-the results branch and artifact remain available. Run **refresh** to retry.
-The installed site uses its own HTML template. A data upload does not
-replace its code. The downloadable HTML uses the template from this repo.
-GitHub Pages publication is off.
-
-For a paper, archive the raw reports before they expire and cite the
-specific results-branch commit alongside the benchmark revision and
-compiler versions. A later run may move the branch tip.
+Confirm the returned URL matches `HOST` in [ci.py](ci.py). A personal
+Modal API token is only needed by the deployer.

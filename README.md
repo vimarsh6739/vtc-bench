@@ -6,11 +6,11 @@ Benchmarks for [VTC](https://github.com/EnzymeAD/vtc), which differentiates Trit
 
 ## Performance dashboard
 
-[Private dashboard](https://vtc-bench.modal-2150.chatgpt.site) · [Latest figure and offline HTML](https://github.com/vimarsh6739/vtc-bench/tree/benchmark-results) · [Actions runs](https://github.com/vimarsh6739/vtc-bench/actions/workflows/benchmarks.yml)
+[Private dashboard](https://vtc-bench.modal-2150.chatgpt.site) · [Latest figure and offline HTML](https://github.com/EnzymeAD/vtc/tree/benchmark-results) · [Actions runs](https://github.com/EnzymeAD/vtc/actions/workflows/benchmarks.yml)
 
-[Collect and view speedups](benchmarks/dashboard/) for a fixed selection or
-the full set of paired comparisons. Select a case to see its commit history,
-or download the current figure as a PNG. Above 1×, VTC is faster.
+Each push to [VTC main](https://github.com/EnzymeAD/vtc) runs six cases on a
+Modal H100 using the latest benchmark checkout. [View speedups](https://vtc-bench.modal-2150.chatgpt.site/#speedups)
+or [collect a quick or full run locally](benchmarks/dashboard/). Above 1×, VTC is faster.
 
 ## Flash Linear Attention
 

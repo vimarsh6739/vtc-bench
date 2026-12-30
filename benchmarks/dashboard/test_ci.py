@@ -1,0 +1,127 @@
+"""Exercise the CI boundary with temporary Git repositories and no external credentials."""
+
+import json
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import ci
+from build import merge
+from source import MODULES, git, restore, rev, snapshot
+from test_dashboard import run
+
+
+def commit(repo, subject):
+    git(repo, "add", ".")
+    git(repo, "-c", "user.name=CI", "-c", "user.email=test@example.com", "commit", "-qm", subject)
+
+
+def project(root, name):
+    repo = root / name
+    git(root, "init", "-q", name)
+    (repo / "file").write_text(name)
+    commit(repo, name)
+    return repo
+
+
+class GitSource(unittest.TestCase):
+    def test_checkout_is_clean_shallow_and_only_tracked(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bench, compiler = project(root, "src"), project(root, "vtc")
+            (compiler / "file").write_text("second")
+            commit(compiler, "new release")
+            repo = project(root, "upstream")
+            for module in MODULES:
+                git(bench, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(repo), module)
+            commit(bench, "pin modules")
+            (bench / "local").write_text("private")
+            (compiler / "file").write_text("dirty")
+            git(compiler, "config", "test.local", "not shared")
+            pack = snapshot(bench, compiler)
+            target = root / "worker"
+            target.mkdir()
+            b, c = restore(target, pack, rev(bench), rev(compiler))
+            self.assertEqual(git(b, "status", "--porcelain"), b"")
+            self.assertEqual((c / "file").read_text(), "second")
+            self.assertFalse((b / "local").exists())
+            self.assertNotIn("not shared", (c / ".git/config").read_text())
+            self.assertEqual(git(c, "rev-list", "--count", "HEAD"), b"1\n")
+            self.assertEqual([rev(b / n) for n in MODULES], [rev(repo)] * len(MODULES))
+            (bench / MODULES[0] / "file").write_text("new pin")
+            commit(bench / MODULES[0], "changed")
+            with self.assertRaisesRegex(ValueError, "Wrong commit"):
+                snapshot(bench, compiler)
+
+
+class Trigger(unittest.TestCase):
+    def test_only_vtc_main_can_trigger_a_run(self):
+        claims = {
+            "repository": "EnzymeAD/vtc",
+            "repository_id": "1491807832",
+            "repository_owner_id": "91081904",
+            "workflow_ref": ci.WORKFLOW,
+            "workflow_sha": "c" * 40,
+            "sha": "c" * 40,
+            "ref": "refs/heads/main",
+            "event_name": "push",
+            "run_id": "23",
+            "run_attempt": "1",
+            "runner_environment": "github-hosted",
+            "environment": "benchmark-source",
+        }
+        self.assertEqual(ci.identity(claims), ("c" * 40, "23", "1"))
+        self.assertEqual(ci.identity(dict(claims, event_name="workflow_dispatch")), ci.identity(claims))
+        for key in claims:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ci.identity({**claims, key: "invalid"})
+
+    def test_polls_use_a_fresh_identity_and_do_not_forward_credentials(self):
+        env = {
+            "ACTIONS_ID_TOKEN_REQUEST_URL": "https://host.actions.githubusercontent.com/oidc?api=1",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "actions",
+            "VTC_MODAL_PROXY": "proxy",
+        }
+        with patch.dict(os.environ, env), patch("ci.http.client.HTTPSConnection") as connect:
+            conn = connect.return_value
+            conn.getresponse.return_value.status = 200
+            conn.getresponse.return_value.read.side_effect = [
+                b'{"value":"first"}',
+                b"{}",
+                b'{"value":"second"}',
+                b"{}",
+            ]
+            ci.request("POST", "/quick/test", b"pack")
+            ci.request("GET", "/quick")
+            a, b, c, d = [call.kwargs["headers"] for call in conn.request.call_args_list]
+            self.assertEqual(a, c)
+            self.assertEqual(a, {"Authorization": "Bearer actions"})
+            self.assertEqual(b["Authorization"], "Bearer proxy")
+            self.assertEqual(b["X-GitHub-Identity"], "Bearer first")
+            self.assertEqual(d["X-GitHub-Identity"], "Bearer second")
+            conn.getresponse.return_value.status = 302
+            with self.assertRaisesRegex(RuntimeError, "302"):
+                ci.request("GET", "/quick")
+
+    def test_receiving_invalid_files_and_partial_measurements(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = {"code": 1, "log": "trace", "files": {"../outside.json": "bad"}}
+            with self.assertRaisesRegex(ValueError, "path"):
+                ci.save(root / "one", result, root, root, "77")
+            self.assertFalse((root / "outside.json").exists())
+            result["files"] = {"liger-cache/softmax.json": json.dumps({"ok": True})}
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                ci.save(root / "two", result, root, root, "77")
+            self.assertTrue((root / "two/liger-cache/softmax.json").exists())
+            self.assertFalse((root / "two/run.json").exists())
+
+    def test_two_compiler_commits_with_same_version_remain_distinct(self):
+        first = dict(run(1), vtc_commit="a" * 40, pool="H100", physical_device="first")
+        second = dict(first, order=2, vtc_commit="b" * 40)
+        retry = dict(second, physical_device="second")
+        self.assertEqual(merge([second, first, retry]), [first, retry])
+        with self.assertRaisesRegex(ValueError, "compiler commit"):
+            merge([dict(first, vtc_commit="short")])

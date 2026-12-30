@@ -1,0 +1,142 @@
+"""GitHub Actions client and validation for VTC's H100 quick suite."""
+
+import http.client
+import json
+import os
+import re
+import time
+import urllib.parse
+from pathlib import Path
+
+from source import MODULES, git, rev, snapshot
+
+ISSUER = "https://token.actions.githubusercontent.com"
+AUDIENCE = "https://modal.com/modal-labs/vim-vtc-bench/vtc-bench"
+REPO = "EnzymeAD/vtc"
+WORKFLOW = f"{REPO}/.github/workflows/benchmarks.yml@refs/heads/main"
+HOST = "modal-labs-vim-vtc-bench--vtc-bench-ci.us-east.modal.run"
+
+
+def identity(claims):
+    """Accept only this GitHub-hosted, main-branch workflow after signature verification."""
+    expected = {
+        "repository": REPO,
+        "repository_id": "1491807832",
+        "repository_owner_id": "91081904",
+        "ref": "refs/heads/main",
+        "workflow_ref": WORKFLOW,
+        "environment": "benchmark-source",
+        "runner_environment": "github-hosted",
+    }
+    if (
+        any(claims.get(k) != v for k, v in expected.items())
+        or claims.get("event_name") not in ("push", "workflow_dispatch")
+        or not re.fullmatch("[a-f0-9]{40}", claims.get("sha", ""))
+        or claims["sha"] != claims.get("workflow_sha")
+        or not all(re.fullmatch("[0-9]+", claims.get(k, "")) for k in ("run_id", "run_attempt"))
+    ):
+        raise ValueError("Unexpected GitHub Actions identity")
+    return claims["sha"], claims["run_id"], claims["run_attempt"]
+
+
+def exchange(host, method, path, token, data=None):
+    headers = {"Authorization": "Bearer " + token}
+    if host == HOST:
+        headers = {
+            "Authorization": "Bearer " + os.environ["VTC_MODAL_PROXY"],
+            "X-GitHub-Identity": "Bearer " + token,
+            "Content-Type": "application/octet-stream",
+        }
+    # Never forward a credential to a redirect target.
+    conn = http.client.HTTPSConnection(host, timeout=145)
+    try:
+        conn.request(method, path, body=data, headers=headers)
+        response = conn.getresponse()
+        if response.status not in (200, 202):
+            raise RuntimeError(f"{host} returned HTTP {response.status} on {method}")
+        return response.status, json.loads(response.read())
+    finally:
+        conn.close()
+
+
+def request(method, path, data=None):
+    # Polling may span multiple token lifetimes. Ask Actions for a fresh ID each time.
+    url = urllib.parse.urlsplit(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"])
+    if url.scheme != "https" or not url.hostname.endswith(".actions.githubusercontent.com"):
+        raise ValueError("Unexpected GitHub identity service")
+    query = url.query + "&" + urllib.parse.urlencode({"audience": AUDIENCE})
+    _, token = exchange(
+        url.hostname, "GET", url.path + "?" + query, os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+    )
+    return exchange(HOST, method, path, token["value"], data)
+
+
+def save(dest, result, compiler, bench, run_id):
+    from build import validate
+    from collect import QUICK, check_coverage
+
+    dest.mkdir(parents=True)
+    (dest / "benchmark.log").write_text(result["log"])
+    for name, contents in result["files"].items():
+        if not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*\.json", name) or ".." in name.split("/"):
+            raise ValueError("Unexpected report path")
+        path = dest / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(contents)
+    if result["code"] or not (dest / "run.json").exists():
+        raise RuntimeError("H100 quick suite failed. See the raw artifact for diagnostics.")
+    run = json.loads((dest / "run.json").read_text())
+    validate(run)
+    if (
+        run["commit"] != rev(bench)
+        or run["vtc_commit"] != rev(compiler)
+        or run["run_id"] != run_id
+        or run["profile"] != "quick"
+        or run["pins"] != {name: rev(bench, f"HEAD:{name}") for name in MODULES}
+        or run["pool"] != "H100"
+        or "H100" not in run["gpu"]
+        or min(int(run[k].split(".")[0]) for k in ("cuda", "ptxas")) < 13
+        or set(run["coverage"]) != set(QUICK)
+    ):
+        raise ValueError("Unexpected H100 report")
+    for suite in QUICK:
+        check_coverage(suite, True, [r for r in run["rows"] if r["suite"] == suite])
+    # Only the Actions checkout has the complete VTC commit graph.
+    run["order"] = int(git(compiler, "rev-list", "--first-parent", "--count", "HEAD"))
+    run["subject"] = git(compiler, "show", "-s", "--format=%s", "HEAD").decode().strip()[:240]
+    run["committed"] = git(compiler, "show", "-s", "--format=%cI", "HEAD").decode().strip()
+    (dest / "run.json").write_text(json.dumps(run, indent=2, allow_nan=False) + "\n")
+    print(
+        f"{run['gpu']} · CUDA {run['cuda']} · ptxas {run['ptxas']} · {len(run['rows'])} timings "
+        f"in {result['seconds']} s",
+        flush=True,
+    )
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    bench = Path(__file__).resolve().parents[2]
+    if rev(args.compiler) != os.environ["GITHUB_SHA"]:
+        raise ValueError("Expected the triggering compiler revision")
+    print(f"VTC {rev(args.compiler)} · vtc-bench {rev(bench)}", flush=True)
+    data = snapshot(bench, args.compiler)
+    print(f"Submitting one {len(data) / 1e6:.1f} MB checkout for H100", flush=True)
+    request("POST", "/quick/" + rev(bench), data)
+    deadline = time.monotonic() + 15 * 60
+    while time.monotonic() < deadline:
+        status, result = request("GET", "/quick")
+        if status == 200:
+            save(args.out, result, args.compiler, bench, os.environ["GITHUB_RUN_ID"])
+            return
+        print("Waiting for Modal quick suite", flush=True)
+        time.sleep(10)
+    raise TimeoutError("Timed out waiting for Modal")
+
+
+if __name__ == "__main__":
+    main()
