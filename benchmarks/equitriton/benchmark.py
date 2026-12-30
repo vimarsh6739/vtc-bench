@@ -102,7 +102,7 @@ def trial(events, kernel, full_backward):
 def measure(work, kernel):
     """Time one named VJP. The PyTorch control gets full backward GPU activity."""
     import torch
-    from torch.profiler import ProfilerActivity, profile
+    from kernel_timing import profile
 
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
@@ -111,15 +111,9 @@ def measure(work, kernel):
     for _ in range(TRIALS):
         for _ in range(5):
             graph.replay()
-        torch.cuda.synchronize()
-        with profile(activities=[ProfilerActivity.CUDA]) as capture:
-            for _ in range(REPLAYS):
-                graph.replay()
-            torch.cuda.synchronize()
-        events = sorted(
-            (e for e in capture.events() if e.device_type == torch.autograd.DeviceType.CUDA),
-            key=lambda e: e.time_range.start,
-        )
+        # Require a visible start marker before any timed replay. Kineto
+        # can miss an initial launch when switching between CUDA graphs.
+        events = profile(graph.replay, REPLAYS)
         pattern, duration = trial(events, kernel, work.special)
         if runs and pattern != names:
             raise RuntimeError("GPU launch sequence changed between trials")
@@ -164,7 +158,7 @@ def run(arm, op, rows, dtype, seed, check_only, check_columns):
     checkout = ROOT / f"equitriton-{arm}"
     src = checkout / "src"
     if str(src) not in sys.path:
-        sys.path.insert(0, str(src))
+        sys.path[:0] = [str(src), str(ROOT / "benchmarks")]
     os.environ.pop("PATCH_E3NN", None)
     import torch
 
