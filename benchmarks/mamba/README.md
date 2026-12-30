@@ -122,12 +122,34 @@ an incompatible precision for one operator is an error.
   verifies the lower triangle, which the original docstring reverses.
   `chunk-scan` takes the CB product as an input and returns its
   cotangent. Neither arm includes the separate BMM backward.
-  [Gated FP16/BF16 replay](TRACKING.md#compiler-observations) uses
-  FP32 dot products after the original operand rounding to avoid a
-  CUDA 12.9 assembler stall. Both autotuners retain all 11 candidates.
+  The [CUDA 12.9 assembler workaround](TRACKING.md#compiler-observations)
+  remains on the history replay of gated FP16/BF16 scans and on the
+  causal replay for state widths above 128. Smaller state tiles use
+  native causal products. The generated reverse has its own nine tiles.
 * `chunk-cumsum` seeds both the processed time steps and the log
   prefix. Upstream performs a separate reverse cumulative sum before
   calling its Triton kernel. That work is included in `gpu_step`.
+
+### Saved tensors and work outside the measured kernels
+
+* State passing reuses the output history when it preserves the FP32
+  recurrence. Standalone FP16 and BF16 training saves an additional
+  FP32 entering state for each chunk, four bytes per output element.
+  Combined SSD reuses unrounded states when available.
+* A gated scan keeps the accumulator before the gate in FP32. This adds
+  two bytes per output element for FP16 and BF16. Standalone scans with
+  chunks longer than 64 and state widths at most 128 also save the
+  unscaled history product when gated or running in FP32. This costs
+  four bytes per element. Combined SSD recomputes that product.
+* LayerNorm can reuse an unrounded residual sum. When equal-dtype inputs
+  enter that sum with identical derivatives, the wrapper returns the
+  same generated adjoint for each one. The normalization VJPs replicate
+  the affine parameters across partial gradient rows. The final sum and
+  the parameter copies are PyTorch work. The partial count follows the
+  handwritten SM-based bounds, or one per row in deterministic mode.
+
+Use `--phase training` to include the forward writes in `training_triton`.
+Use `gpu_step` to inspect additional GPU work in the wrapper.
 
 ### Double input storage
 
